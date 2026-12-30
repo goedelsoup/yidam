@@ -78,12 +78,12 @@ The test that decides all three is not new. `prelude/GRAPH.md` already licenses 
 epistemic commit written outside a resolution event, and licenses it on exactly this ground:
 
 > It is carriage and not synthesis, which is what makes it legal outside a resolution event.
-> — [`GRAPH.md:746`](../../yidam/prelude/GRAPH.md#L746), on `transport`
+> — [`GRAPH.md:746`](https://github.com/goedelsoup/yidam/blob/e814108b78b35a489c2e2549a2f0262ab9484575/yidam/prelude/GRAPH.md#L746), on `transport`
 
 The reason sits in the evidence beside it: *"`transport` is legal outside a resolution event
 because Article V confines synthesis to resolutions, and copying a file verbatim introduces no
 node, edge or claim that its author did not hold"*
-([`GRAPH.evidence.md:549-551`](../../yidam/prelude/GRAPH.evidence.md#L549-L551)).
+([`GRAPH.evidence.md:549-551`](https://github.com/goedelsoup/yidam/blob/e814108b78b35a489c2e2549a2f0262ab9484575/yidam/prelude/GRAPH.evidence.md#L549-L551)).
 
 `propose` inherits that test and this RFC makes it mechanical: **a proposal's commit body must
 contain the finding's own words, verbatim.** That is the constitutional rule expressed as
@@ -109,7 +109,7 @@ each of those is a decision that leaves a trace.
 Three corrections, each measured.
 
 **(a) The ontology names a class, not a node.** `ClassEdge` carries `relationship`, `target`
-and `direction` ([`class.rs:76-85`](../../yidam/cli/src/corpus/class.rs#L76-L85)), and
+and `direction` ([`class.rs:76-85`](https://github.com/goedelsoup/yidam/blob/94cea0921be4512b1274ad70456ca8b6770e672c/yidam/cli/src/corpus/class.rs#L76-L85)), and
 `target` is *"the class at the other end"*. So for an orphaned node the ontology narrows the
 candidates to a set of classes, and every instance of those classes is equally licensed.
 
@@ -125,7 +125,7 @@ is authoring an edge, and an edge is a claim.
 
 **(b) In the worked example the check cannot fire at all.** `is_source_class` reads only the
 class's *own* edge list, and is true when that list is non-empty and holds no `direction: in`
-entry ([`class.rs:107-114`](../../yidam/cli/src/corpus/class.rs#L107-L114)). Every class in
+entry ([`class.rs:107-114`](https://github.com/goedelsoup/yidam/blob/94cea0921be4512b1274ad70456ca8b6770e672c/yidam/cli/src/corpus/class.rs#L107-L114)). Every class in
 `examples/streamflow` declares outbound edges only, so all three derive as source classes and
 every instance is exempt.
 
@@ -147,9 +147,9 @@ defect in #255's derivation rather than in this RFC's scope, and is filed as **#
 people what good looks like, and that has to be said here.
 
 **(c) `orphan-in` is the only check that carries an age.** `Violation::age` is `None` for every
-finding except those `orphan_in_dated` decorates
-([`orphan_in_dated`](../../yidam/cli/src/cmd/lint/mod.rs#L1151-L1175),
-[`Violation::age`](../../yidam/cli/src/cmd/lint/model.rs#L100)). "Past its residence threshold" is
+finding except those `date_orphans` decorates
+([`date_orphans`](https://github.com/goedelsoup/yidam/blob/e814108b78b35a489c2e2549a2f0262ab9484575/yidam/cli/src/cmd/lint/mod.rs#L1201-L1237),
+[`Violation::age`](https://github.com/goedelsoup/yidam/blob/e814108b78b35a489c2e2549a2f0262ab9484575/yidam/cli/src/cmd/lint/model.rs#L100)). "Past its residence threshold" is
 therefore well-defined for exactly one check today. That is not a problem to fix here — it is a
 bound on how much of the corpus `propose` can speak about, and the command should say so rather
 than imply generality it does not have.
@@ -168,9 +168,9 @@ catalog's own bookkeeping against the corpus's citations. None of them looks ups
 **And the built machinery for this exact case deliberately does not retag.** E3 shipped it one
 epic ago for dependency citations: `citations::moved` compares two surveys and emits a
 `Movement` whose payload is a *question* —
-`/// Phrased as a question, deliberately. The answer is a person's.` ([`Movement`](../../yidam/cli/src/cmd/lint/citations.rs#L891-L903)).
+`/// Phrased as a question, deliberately. The answer is a person's.` ([`Movement`](https://github.com/goedelsoup/yidam/blob/e814108b78b35a489c2e2549a2f0262ab9484575/yidam/cli/src/cmd/lint/citations.rs#L891-L903)).
 The renderer is explicit about the temptation it is refusing
-([`render_movements`](../../yidam/cli/src/cmd/lint/citations.rs#L1013-L1019)):
+([`render_movements`](https://github.com/goedelsoup/yidam/blob/e814108b78b35a489c2e2549a2f0262ab9484575/yidam/cli/src/cmd/lint/citations.rs#L1013-L1019)):
 
 ```text
 3 question(s) opened by this update — nothing was changed, and no claim was re-tagged:
@@ -191,14 +191,14 @@ and #271's expiry both collapse into the same act.
 #### 3. A question whose answer already landed — deciding that is the resolution event
 
 `claims::is_open_question` finds open questions (renamed by RFC-0037 to
-[`has_open_claim`](../../yidam/cli/src/claims.rs#L1910)). Nothing finds answers, and
+[`has_open_claim`](https://github.com/goedelsoup/yidam/blob/e814108b78b35a489c2e2549a2f0262ab9484575/yidam/cli/src/claims/open.rs#L64)). Nothing finds answers, and
 nothing could: an open question in this corpus is a paragraph of prose tagged `[open]`, and
 deciding that some later paragraph answers it is a judgment about content.
 
 `.yidam/decisions/` records decisions, but matching a decision to a question is the same
 judgment wearing a filename. Article V is unambiguous that this belongs to a resolution event,
 and `cmd/sangha.rs` already treats the read-only limit as constitutional rather than
-convenient ([`sangha.rs:14-16`](../../yidam/cli/src/cmd/sangha.rs#L14-L16)).
+convenient ([`sangha.rs:14-16`](https://github.com/goedelsoup/yidam/blob/e814108b78b35a489c2e2549a2f0262ab9484575/yidam/cli/src/cmd/sangha.rs#L14-L16)).
 
 The row does not survive as stated. What survives is a strictly narrower thing that is not a
 judgment at all, and it is the closing half of this design: **`propose` may close a question
@@ -208,7 +208,7 @@ human's question. See [The three acts](#the-three-acts).
 #### 4. An oversized node — no finding, and a split authors nodes
 
 There is no oversized-node check. `[lint]` in `.yidam/config.toml` declares exactly one field,
-`escalate_after` ([`config.rs:25-43`](../../yidam/cli/src/config.rs#L25-L43)), and no check in
+`escalate_after` ([`config.rs:25-43`](https://github.com/goedelsoup/yidam/blob/52e299289ac5fc4663f8a2a6f72c4c71d6133753/yidam/cli/src/config.rs#L25-L43)), and no check in
 `checks.rs` measures a node's length.
 
 Even given one, a split names two nodes that did not exist, divides the original's claims
@@ -528,6 +528,25 @@ the kuten measurement still read nodes. Listing it there is a contract change an
   words. Where the two no longer agree, a person wrote or edited it, and it stays. Where the block
   holds anything `propose` would not have written, such as a comment, it stays too. The report says
   so in both cases.
+
+### A record in a decision record
+
+*Added 2026-12-29 (#2963).* A lint finding can be on a decision record: a link in its `summary:` that
+lands nowhere is one. A question went into the file, and nothing closed it. A lander refused the draft.
+`cli/v0.37.0` stopped asking there. A decision record may hold a question again, and both halves now
+read it. A decision record here is a `.yml` file directly in `.yidam/decisions/`, which is what every
+other reader takes for one.
+
+- **When it is closed is a node's rule.** A question is about one finding, and it closes when that
+  finding stops failing the gate. Another finding of the same check in the file is then asked about.
+- **What may be removed is a class file's rule.** A record a person settled, reworded or wrote a
+  comment beside stays, and the report says so.
+- **What may be written is stricter than either.** A decision record is what somebody decided. A
+  question that would change anything but the records in its `yidam:` block is not drafted, and the
+  finding is listed as skipped.
+- **The lander holds a draft to the same.** `cluster land --drafts` takes a commit on a decision
+  record that adds one question or removes one, and refuses it where anything else in the file
+  differs. It never takes a `withdraw:` or a `revise:` there.
 
 ## What a reviewer does
 

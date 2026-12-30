@@ -7,17 +7,19 @@
     its read tools.
   - #918, which keeps `--root` and `YIDAM_ROOT` away from a command that commits. This RFC
     keeps that line, and §2.3 leans on it.
-  - #421 and #1000, which gave `serve` a `--root` and made a named root with no `.yidam/` a
-    refusal. §4.1 extends the second half of that to the working directory in one case.
+  - #421, which gave `serve` a `--root`.
+  - #1000, which made a named root with no `.yidam/` a refusal. §4.1 extends that to the working directory in one case.
   - #1520, which shares one corpus across projects through `YIDAM_ROOT`. §1.3 says what a
     session shows when that is in force.
   - #1444, the session-start hook. §1.2 changes the first line it prints.
-  - RFC-0079 and RFC-0086, which read a rule corpus over one subject and over many. They are
-    the reason a person has several corpora open at once. Neither is changed.
-  - RFC-0083, which declines a registry of corpora. §2.4 gives the same answer for a list of
-    the corpora on a machine, for the same reason.
-  - RFC-0033 §4.8 and #835 (`retrieve.corpora`), and `query.across`. §2.2 says how the new
-    argument sits beside them.
+  - RFC-0079 (a rule corpus over one subject).
+  - RFC-0086 (a rule corpus over many subjects). They are the reason a person has several corpora open at once. Neither is changed.
+  - The [RFC-0083 draft](https://github.com/goedelsoup/yidam/blob/510400335a377dfba8284d486b9fbd55b6f69bcb/docs/rfcs/0083-tonpa-has-no-registry.md)
+    argued against a registry that resolves dependency names to addresses.
+    [PR #2331](https://github.com/goedelsoup/yidam/pull/2331) closed without merging.
+  - RFC-0033 §4.8 (the spanning filter)
+  - #835 (`retrieve.corpora`)
+  - `query.across`. §2.2 says how the new argument sits beside these.
   - #2326, where a path dependency is absent on a cluster pod. §4.2 is the same absence on a
     laptop, in a linked worktree.
 - **Versioning layers touched:**
@@ -224,8 +226,8 @@ wants to change a dependency opens a session in that dependency.
 they stay with the host too. `check_citation` already takes a `package`.
 
 There is no tool that lists the corpora on a machine, and no file that records them.
-RFC-0083 declined a registry because a dependency is declared by where its bytes are. The
-same holds here. The corpora a session can reach are the ones its host declares.
+The RFC-0083 draft argued that a dependency already declares where its bytes are.
+Which corpora can a session reach? Only the ones its host declares.
 
 ### 3. A server may hold several roots
 
@@ -310,9 +312,10 @@ under one server name, and a skill may only name contract words. The `.mcpb` bun
 once, so the chat app gets nothing from it.
 
 **A list of corpora under the home directory.** `yidam corpora` would list them and a tool
-would switch between them. It is a pointer outside git that goes stale when a directory
-moves, which is what RFC-0023 and RFC-0083 both declined. It also gives a session a corpus
-nobody declared a reason to read.
+would switch between them. The list would go stale when a directory moves.
+[RFC-0023](0023-remote-vaults.md#rejected-mutable-refs) rejected mutable vault refs for a
+related reason. They put a pointer outside git.
+It also gives a session a corpus nobody declared a reason to read.
 
 **Letting `corpus` reach the act tier.** A session could then propose into a dependency.
 This reverses #918. It would also put a commit on a branch in a checkout the session is not

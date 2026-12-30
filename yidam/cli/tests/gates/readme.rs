@@ -37,7 +37,7 @@ const FIRST_COMMAND_BY: usize = 15;
 /// The first row of the table that maps git onto the graph. `docs_site.rs` requires the table
 /// in the README word for word, so it is the one line a rewrite cannot move out from under this
 /// gate, and the section it sits in is the first that defines a term of the model.
-const MODEL_TABLE: &str = "| Git | Graph |";
+const MODEL_TABLE: &str = "| In Git | In the knowledge graph |";
 
 /// The clone of the template, however the line around it is written.
 const TEMPLATE_CLONE: &str = "git clone https://github.com/goedelsoup/yidam";

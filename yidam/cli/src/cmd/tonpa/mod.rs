@@ -5,6 +5,7 @@ pub(crate) mod install;
 pub(crate) mod pinned;
 mod query;
 mod remove;
+mod split;
 
 pub use config::{LockFile, LockedPackage, TonpaConfig};
 
@@ -27,6 +28,10 @@ pub enum TonpaCommand {
         /// .yidam/tonpa/<name>/export/ and lock
         #[arg(long)]
         export: Option<String>,
+        /// A git URL that holds a pinned path dependency's commit, for `tonpa install` to
+        /// fetch it from on a machine with no sibling at the path, such as a CI runner
+        #[arg(long)]
+        remote: Option<String>,
     },
     /// Install all dependencies declared in .yidam/tonpa.toml
     Install,
@@ -48,6 +53,27 @@ pub enum TonpaCommand {
         /// Package name to update (omit to update all)
         name: Option<String>,
     },
+    /// Report what moving classes into a new corpus would cross, and write nothing: the
+    /// nodes that move, the edges that cross by relationship and direction, the shared
+    /// sources, and which side would hold the seams
+    Split {
+        /// The classes to move. Every instance of a named class moves, and no other does
+        #[arg(required = true, value_name = "CLASS")]
+        classes: Vec<String>,
+        /// Report only. Required: the split that moves files is not built
+        #[arg(long)]
+        dry_run: bool,
+        /// Where the new corpus would be written. Optional on a dry run, which reports
+        /// whether it exists
+        #[arg(long, value_name = "DIR")]
+        into: Option<std::path::PathBuf>,
+        /// Which side depends on the other, and so holds the seams: `dependent` for the
+        /// new corpus, `dependency` for this one. Required, with no default
+        #[arg(long = "as", value_enum, value_name = "SIDE")]
+        side: Option<split::Side>,
+        #[command(flatten)]
+        format: crate::cmd::FormatArg,
+    },
 }
 
 pub async fn run(sub: TonpaCommand, root: Option<&std::path::Path>) -> Result<()> {
@@ -61,11 +87,13 @@ pub async fn run(sub: TonpaCommand, root: Option<&std::path::Path>) -> Result<()
             source,
             name,
             export,
+            remote,
         } => {
             add::cmd_add(
                 &source,
                 name.as_deref(),
                 export.as_deref(),
+                remote.as_deref(),
                 &dir,
                 &config_path,
                 &lock_path,
@@ -80,6 +108,20 @@ pub async fn run(sub: TonpaCommand, root: Option<&std::path::Path>) -> Result<()
         TonpaCommand::Update { name } => {
             query::cmd_update(name.as_deref(), &dir, &config_path, &lock_path).await
         }
+        TonpaCommand::Split {
+            classes,
+            dry_run,
+            into,
+            side,
+            format,
+        } => split::cmd_split(
+            &root,
+            &classes,
+            into.as_deref(),
+            side,
+            dry_run,
+            format.value,
+        ),
     }
 }
 
@@ -123,7 +165,7 @@ mod args_tests {
     }
 
     #[test]
-    fn tonpa_declares_root_and_seven_subcommands_one_of_which_is_required() {
+    fn tonpa_declares_root_and_eight_subcommands_one_of_which_is_required() {
         assert_eq!(
             crate::cmd::args::declared::<TonpaArgsHarness>(),
             [crate::cmd::args::ROOT_DECLARED]
@@ -132,7 +174,7 @@ mod args_tests {
         assert!(required);
         assert_eq!(
             names,
-            ["add", "install", "remove", "list", "status", "verify", "update"]
+            ["add", "install", "remove", "list", "status", "verify", "update", "split"]
         );
     }
 
@@ -156,6 +198,7 @@ mod args_tests {
                 source,
                 name,
                 export,
+                ..
             } => {
                 assert_eq!(source, "../sibling");
                 assert_eq!(name.as_deref(), Some("s"));
@@ -167,6 +210,53 @@ mod args_tests {
             tonpa_args(&["update"]).unwrap().sub,
             TonpaCommand::Update { name: None }
         ));
+    }
+
+    #[test]
+    fn split_takes_classes_a_side_and_an_optional_directory() {
+        let argv = [
+            "split",
+            "--dry-run",
+            "parameter",
+            "profile-point",
+            "--into",
+            "../params",
+            "--as",
+            "dependent",
+        ];
+        match tonpa_args(&argv).unwrap().sub {
+            TonpaCommand::Split {
+                classes,
+                dry_run,
+                into,
+                side,
+                format,
+            } => {
+                assert_eq!(classes, ["parameter", "profile-point"]);
+                assert!(dry_run);
+                assert_eq!(into.as_deref(), Some(Path::new("../params")));
+                assert_eq!(side, Some(super::split::Side::Dependent));
+                assert!(!format.value.is_json());
+            }
+            other => panic!("split parsed as {other:?}"),
+        }
+        // `--as` and `--dry-run` are the command's own refusals, so each can say why.
+        match tonpa_args(&["split", "model"]).unwrap().sub {
+            TonpaCommand::Split {
+                dry_run,
+                into,
+                side,
+                ..
+            } => {
+                assert!(!dry_run);
+                assert_eq!((into, side), (None, None));
+            }
+            other => panic!("split parsed as {other:?}"),
+        }
+        let e = tonpa_args(&["split", "--dry-run", "--as", "dependent"]).unwrap_err();
+        assert_eq!(e.kind(), ErrorKind::MissingRequiredArgument);
+        let e = tonpa_args(&["split", "model", "--as", "peer"]).unwrap_err();
+        assert_eq!(e.kind(), ErrorKind::InvalidValue);
     }
 
     #[test]

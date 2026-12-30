@@ -240,25 +240,27 @@ struct Position {
     head: Option<String>,
 }
 
-fn read_position(root: &Path) -> Position {
+/// The baseline is asked for strictly: a branch git could not look up is not one this repository
+/// lacks, which is what the default range would then say of it.
+fn read_position(root: &Path) -> Result<Position> {
     let git = |args: &[&str]| -> Option<String> {
         crate::git::Git::new(root)
             .args(args)
             .try_run()
             .filter(|s| !s.is_empty())
     };
-    let base = crate::git::base_branch(root);
+    let base = crate::git::read_base_branch(root)?;
     let head = git(&["rev-parse", "HEAD"]);
     let (base_tip, merge_base) = match &base {
         Some(b) => (git(&["rev-parse", b]), git(&["merge-base", b, "HEAD"])),
         None => (None, None),
     };
-    Position {
+    Ok(Position {
         base,
         base_tip,
         merge_base,
         head,
-    }
+    })
 }
 
 /// What a bare `yidam check-diff` compares.
@@ -330,7 +332,7 @@ pub fn check_diff(
     require_yidam_repo(&root)?;
     let range = match range {
         Some(r) => r,
-        None => default_range(&read_position(&root))?,
+        None => default_range(&read_position(&root)?)?,
     };
     let range = range.as_str();
     let (before, after) = crate::cmd::diff::parse_range(range);

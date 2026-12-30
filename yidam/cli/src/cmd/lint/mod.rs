@@ -20,6 +20,7 @@ pub(crate) mod deliberation;
 pub(crate) mod edge_claims;
 pub(crate) mod elector_receipt;
 pub(crate) mod fix;
+pub(crate) mod goals;
 pub(crate) mod history;
 pub(crate) mod independence;
 pub(crate) mod input;
@@ -44,6 +45,7 @@ pub(crate) mod tables;
 mod testkit;
 pub(crate) mod ttl;
 pub(crate) mod uncited;
+pub(crate) mod unread;
 
 use std::collections::HashSet;
 use std::path::Path;
@@ -223,6 +225,12 @@ fn run_entries(
     }
 
     suppress_unparsed(&mut all, &corpus, input.universal());
+    // Replay committed history only after releasing the working graph and its views.
+    drop(input);
+    drop(corpus);
+    if let Some(check) = all.iter_mut().find(|c| c.id == checks::ORPHAN_IN.id) {
+        date_orphans(root, check);
+    }
     attribute_projected(&mut all, root);
     fix::withhold(&mut all, root, &authorship, overlay);
     all
@@ -290,7 +298,7 @@ enum Asked {
     /// Only where this build has a typechecker for the typed calculator arm (#1099).
     ///
     /// Not an option the caller passes but a property of the binary: `calculators-gluon` is
-    /// outside the default feature set, so the light binary `install.sh` downloads has no VM to
+    /// a feature, so a binary built without it (a release before #2834 is one) has no VM to
     /// typecheck a `.glu` with. The two checks behind this — `calculator-scope` and
     /// `calculator-type` — are then **absent from the report** rather than reported empty: a
     /// check that ran and found nothing says the corpus was held to the closed prelude, and a
@@ -769,7 +777,7 @@ const ROSTER: &[Entry] = &[
     Entry {
         spec: &checks::ORPHAN_IN,
         asked: Asked::Always,
-        run: orphan_in_dated,
+        run: |i| checks::orphan_in(i.nodes(), i.edges(), i.classes()).dated(),
     },
     Entry {
         spec: &checks::ONLY_INSTANCE_OF,
@@ -785,7 +793,25 @@ const ROSTER: &[Entry] = &[
         spec: &uncited::DECISION_UNCITED,
         asked: Asked::Always,
         run: |i| {
-            uncited::decision_uncited(i.decisions(), i.nodes(), i.prose_links(), i.authored_text())
+            // Nothing can be uncited. Avoid collecting every tracked file
+            // just to search for an empty set of decision names.
+            if i.decisions().is_empty() {
+                return Check::new(&uncited::DECISION_UNCITED, Vec::new());
+            }
+            let text = i.authored_text();
+            let mut check =
+                uncited::decision_uncited(i.decisions(), i.nodes(), i.prose_links(), &text.files);
+            // The files git would have named are where most records are cited from (#3138).
+            if let Some(why) = &text.unread {
+                for v in &mut check.violations {
+                    v.detail = format!(
+                        "{} — but git could not be asked which files this repository tracks, so \
+                         only `.yidam/`, `docs/` and the README were read for it: {why}",
+                        v.detail
+                    );
+                }
+            }
+            check
         },
     },
     Entry {
@@ -1008,6 +1034,12 @@ const ROSTER: &[Entry] = &[
         asked: Asked::Always,
         run: |i| i.question_checks().question_unsupported.clone(),
     },
+    // The goal set `bench` scores, where there is one (#2902).
+    Entry {
+        spec: &goals::GOAL_NODE_MISSING,
+        asked: Asked::Always,
+        run: |i| goals::goal_node_missing(i),
+    },
     // The typed calculator arm, refused from the manifest rather than from a step (#1099). Two
     // of the three are in the report only where the build has a typechecker; see
     // `Asked::WithTypechecker`.
@@ -1030,7 +1062,12 @@ const ROSTER: &[Entry] = &[
         spec: &commits::UNRECOGNIZED_VERB,
         asked: Asked::WithCommits,
         run: |i| {
-            let subjects = crate::git::subjects::read_subjects(i.root(), i.opts().range.as_deref());
+            let range = i.opts().range.as_deref();
+            let read = crate::git::subjects::read_subjects(i.root(), range.as_slice());
+            let subjects = match unread::asked(i.root(), read) {
+                Ok(subjects) => subjects,
+                Err(why) => return commits::unread(range, &why),
+            };
             // `[object] paths`, or one register if the repository declares no object — which
             // is every repository that has not written the key, and every one that ran this
             // before the key existed.
@@ -1161,15 +1198,26 @@ fn file_of(node: &str) -> &str {
 /// distinction is actually drawn in: a node uncited for five commits is a sweep in
 /// progress, one uncited for two hundred is over-collection, and a percentage cannot tell
 /// them apart. That count is what [`Check::severity_of`] escalates on.
-fn orphan_in_dated(i: &input::Input) -> Check {
-    // Declared before the early return, because eligibility is a property of the check and
-    // not of what this run happened to find. A corpus with no orphans still wants to be told
-    // that arming `escalate_after` would reach this check and nothing else (#774).
-    let mut check = checks::orphan_in(i.nodes(), i.edges(), i.classes()).dated();
+fn date_orphans(root: &Path, check: &mut Check) {
     if check.violations.is_empty() {
-        return check;
+        return;
     }
-    let ages = history::uncited_age(i.root());
+    let ages = match history::uncited_age_over(root) {
+        Ok(ages) => ages,
+        // An orphan nobody could date is one `escalate_after` cannot reach, so it says why
+        // (#3106).
+        Err(why) => {
+            if let Some(why) = unread::reason(root, &why) {
+                for v in &mut check.violations {
+                    v.detail = format!(
+                        "{} — git could not be asked how long it has been uncited: {why}",
+                        v.detail
+                    );
+                }
+            }
+            return;
+        }
+    };
     for v in &mut check.violations {
         let Some(age) = ages.get(&v.node).filter(|a| a.ts > 0) else {
             continue;
@@ -1186,7 +1234,6 @@ fn orphan_in_dated(i: &input::Input) -> Check {
         );
         v.age = Some(age.clone());
     }
-    check
 }
 
 /// Today as `YYYY-MM-DD`.
@@ -1204,9 +1251,22 @@ fn today_iso() -> String {
 ///
 /// One place, so `--bless` and `--init-baseline` cannot come to disagree about what a
 /// blessing preserves — and what it preserves is the part that constrains it.
+///
+/// Refused where git could not read the corpus's history (#3106): each new entry's clock starts
+/// at its last commit, and one written without a clock never expires.
 fn bless(root: &Path, all: &[Check]) -> Result<baseline::Baseline> {
     let previous = baseline::Baseline::load(root)?;
-    let commits = history::corpus_commits(root);
+    let commits = match history::read_corpus_commits(root) {
+        Ok(commits) => commits,
+        Err(why) => match unread::reason(root, &why) {
+            Some(why) => anyhow::bail!(
+                "{} was not written: git could not be asked which commit its entries date \
+                 from — {why}",
+                baseline::RELATIVE
+            ),
+            None => Vec::new(),
+        },
+    };
     let b = baseline::Baseline::blessed(all, &previous, &commits, &unasked(all));
     b.write(root)?;
     Ok(b)
@@ -1315,6 +1375,7 @@ pub fn lint(root: Option<&std::path::Path>, opts: Options) -> Result<()> {
     // directory that was not a repository at all.
     crate::paths::require_yidam_repo(&root)?;
     refuse_unloadable(&root, &crate::config::Config::at(&root))?;
+    crate::git::subjects::refuse_unknown_range(&root, opts.range.as_deref())?;
     let sides = match opts.resolve {
         false => None,
         // Read before the checks run, so a merge that cannot be made is refused first.
@@ -1421,6 +1482,9 @@ pub fn lint(root: Option<&std::path::Path>, opts: Options) -> Result<()> {
     }
 
     let d = baseline::gate(&root, &all)?.diff;
+    if let Some(line) = d.unaged_line() {
+        crate::stderr::log_line!("{line}");
+    }
 
     if d.is_clean() {
         println!("{}", clean_line(&all));
@@ -1520,6 +1584,9 @@ fn lint_json(root: &Path, all: &[Check], opts: &Options) -> Result<()> {
 
     let (report, d) = gated_report(root, all, opts.warn_only)?;
     crate::report::emit(root, report)?;
+    if let Some(line) = d.unaged_line().filter(|_| !opts.warn_only) {
+        crate::stderr::log_line!("{line}");
+    }
 
     // Same verdict as the text path, and the same silence about it on success.
     if opts.warn_only || d.is_clean() {

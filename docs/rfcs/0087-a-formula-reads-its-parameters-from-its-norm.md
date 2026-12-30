@@ -5,12 +5,12 @@
 - **Track:** I70
 - **Relates to:**
   - RFC-0079 (the role, the norm, the binding, the reduct and the law. This RFC adds one
-    table to the role file and one field to two report rows, and changes none of the rest)
+    table to the role file and one field to two report rows, and changes none of the rest).
   - RFC-0042 (the typed calculator arm a `measures` script runs on, and its entry point
     `Corpus -> Computed`, which §3 leaves as it is)
   - RFC-0056 (a calculator's signals, the table a parameter rides in)
   - RFC-0085 (the sibling shape, change × standing state. It reads this report twice and
-    needs nothing from this RFC)
+    needs nothing from this RFC).
   - RFC-0001 (the report contract `intersect run --format json` emits on)
 - **Versioning layers touched:**
   - **Role file.** One optional table, `[norms.parameters]` (§1). A role that declares it is
@@ -59,13 +59,13 @@ subject wrote, is a value crosswalk, and that stays where #2116 has it.
 ### A norm cannot hand its script anything
 
 A norm is read for its rule forms and the rest of its node is dropped.
-[`NormsDecl`](../../yidam/cli/src/cmd/intersect.rs#L196-L212) names the properties that are rule
-forms: `selects`, `judges` and `measures`. [`Norm`](../../yidam/cli/src/cmd/intersect.rs#L682-L703)
+[`NormsDecl`](https://github.com/goedelsoup/yidam/blob/e814108b78b35a489c2e2549a2f0262ab9484575/yidam/cli/src/cmd/intersect/decl.rs#L36-L52) names the properties that are rule
+forms: `selects`, `judges` and `measures`. [`Norm`](https://github.com/goedelsoup/yidam/blob/e814108b78b35a489c2e2549a2f0262ab9484575/yidam/cli/src/cmd/intersect/role.rs#L20-L41)
 keeps the node's id, its file, its hash, the parsed `selects`, and the two files the other
 forms name. No other property of the node is kept.
 
 What a script is told is written in one place.
-[`to_corpus`](../../yidam/cli/src/cmd/intersect/reduct.rs#L107) builds the script's argument from
+[`to_corpus`](https://github.com/goedelsoup/yidam/blob/e814108b78b35a489c2e2549a2f0262ab9484575/yidam/cli/src/cmd/intersect/reduct.rs#L112) builds the script's argument from
 the reduct: the bound nodes, the role's classes, and one signal row per selected token with
 one signal, `selected`. A test holds that to be all of it:
 `the_signals_a_measure_reads_are_exactly_the_selection`.
@@ -80,8 +80,8 @@ number in the norm's prose, where the reader subtracts by hand.
 
 RFC-0079 §10 lets a host bind several rule corpora over one subject and declare, with
 `[[precedence]]`, which it follows where two disagree. That annotation reaches verdicts
-only. [`preempt`](../../yidam/cli/src/cmd/intersect.rs#L3238-L3242) reads each norm's verdicts
-and marks the `over` side's row. [`QuantityRow`](../../yidam/cli/src/cmd/intersect.rs#L1695-L1705)
+only. [`preempt`](https://github.com/goedelsoup/yidam/blob/e814108b78b35a489c2e2549a2f0262ab9484575/yidam/cli/src/cmd/intersect/precedence.rs#L339-L343) reads each norm's verdicts
+and marks the `over` side's row. [`QuantityRow`](https://github.com/goedelsoup/yidam/blob/e814108b78b35a489c2e2549a2f0262ab9484575/yidam/cli/src/cmd/intersect/report.rs#L85-L95)
 has a node, a name and a value, and no field the annotation could go in.
 
 So a group that allows three assets per owner and a site that allows one give one account
@@ -126,7 +126,7 @@ description = "The most assets one owner may answer for. A count."
 
 Each key under `[norms.parameters]` is a parameter's name, and it is also the name of the
 property that holds it on a norm. An entry has the shape a role class's property already
-has, [`RolePropDecl`](../../yidam/cli/src/cmd/intersect.rs#L233-L237): a `type`, and a
+has, [`RolePropDecl`](https://github.com/goedelsoup/yidam/blob/e814108b78b35a489c2e2549a2f0262ab9484575/yidam/cli/src/cmd/intersect/decl.rs#L73-L77): a `type`, and a
 `description` that may be left out.
 
 Two things are load errors, and each message names the parameter:
@@ -435,7 +435,7 @@ and its report is byte for byte the same.
 Two things are worth knowing.
 
 A role that declares `[norms.parameters]` is refused by a CLI from before Phase 2. The role
-file admits no unknown key ([`RoleFile`](../../yidam/cli/src/cmd/intersect.rs#L182-L183)), so
+file admits no unknown key ([`RoleFile`](https://github.com/goedelsoup/yidam/blob/e814108b78b35a489c2e2549a2f0262ab9484575/yidam/cli/src/cmd/intersect/decl.rs#L22-L23)), so
 the older binary stops at the table and says so. A rule corpus that adds a parameter is
 therefore asking its hosts for the newer CLI, and Phase 2's upgrade note says that.
 

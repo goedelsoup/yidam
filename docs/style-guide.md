@@ -1,19 +1,17 @@
 # Documentation style guide
 
-*What each kind of page owes its reader: sentence length, heading grammar, terminology, and how
-long a page should be. Written to be checkable, because a standard nothing measures decays.*
+Choose a tier by the reader’s task. Someone installing the CLI needs short steps.
+Someone reading a design proposal needs the reasoning behind each choice.
 
-These docs are not one register. A reader running `yidam bootstrap` for the first time and a
-reader weighing an RFC's alternatives want opposite things from a sentence, and a rule that
-serves one harms the other. So the corpus is tiered, and Simplified Technical English is applied
-hardest where a misread costs the reader a broken repository.
+Apply Tier 1 to the repository README’s setup instructions too. Keep the first command near the top.
+Introduce the graph in plain English before the naming table. Link to a guide for the next task.
 
 ## The three tiers
 
 | Tier | Pages | Sentence ceiling |
 |---|---|---|
-| **1 — strict** | Task pages: `index`, `guides`, `reference`, `quickstart`, `installation`, `configuration`, `troubleshooting`, `editor-setup`, `upgrading`, `mcp-server`, `artifact-vaults`, `sharing-derivations`, `cli-reference` | 20 words |
-| **2 — moderate** | Chapters in **How yidam works** and reference pages: `visual-guide`, `inside-a-query`, `inside-retrieval`, `inside-a-proposal`, `agent-walkthrough`, `two-agents`, `new-evidence`, `across-repositories`, `trace-a-claim`, `vocabulary`, `information-architecture`, `git-branch-model`, `bootstrap-flow`, `domain-computer`, `web-interface`, the Ontology group, the Governance group, the Quality group, `threat-model`, this page | 25 words |
+| **1 — strict** | Task pages: `index`, `guides`, `reference`, `quickstart`, `first-corpus-by-hand`, `connect-an-agent`, `installation`, `configuration`, `troubleshooting`, `editor-setup`, `upgrading` and its older pages, `mcp-server`, `artifact-vaults`, `sharing-derivations`, `cli-reference`, `cluster-runs`, `source-packs` | 20 words |
+| **2 — moderate** | Chapters in **How yidam works** and reference pages: `visual-guide`, `inside-a-query`, `inside-retrieval`, `inside-a-proposal`, `agent-walkthrough`, `two-agents`, `when-agents-disagree`, `new-evidence`, `across-repositories`, `trace-a-claim`, `vocabulary`, `information-architecture`, `git-branch-model`, `bootstrap-flow`, `domain-computer`, `web-interface`, the Ontology group, the Governance group, the Quality group, `threat-model`, this page | 25 words |
 | **3 — voice preserved** | Argument and narrative: `what-yidam-is`, `aesthetic-direction`, `contributing`, `versioning`, `walkthroughs/`, `research/`, `rfcs/` | none |
 
 ### Tier 1 — strict
@@ -21,20 +19,14 @@ hardest where a misread costs the reader a broken repository.
 The reader is executing something. Write so a sentence cannot be misread at speed.
 
 - **One instruction per sentence.** A step that does two things is two sentences.
-- **Imperative mood, active voice, present tense.** "Run `yidam doctor`", not "`doctor` should
-  then be run".
-- **State what is true, not what is false.** "A vault holds bytes; git holds the record" beats
-  "a vault is not a mutable store". Definition by negation makes the reader hold two things.
-- **One term per concept, every time.** Do not vary a noun for prose rhythm. The corpus has 620
-  `is not X` / `rather than` constructions and they cluster here; they are the first thing to
-  rewrite.
+- **Use active verbs in the present tense.** Give instructions in the imperative, as in “Run `yidam doctor`.”
+- **State what is true.** For example, “The vault stores the bytes. Git records their digest.”
+- **Use one term per concept.** Keep the same noun throughout the task.
 - **Twenty words.** Above that, split at the conjunction.
 
 ### Tier 2 — moderate
 
-The reader is looking something up. The ceiling loosens because the content is descriptive
-rather than procedural, but terminology discipline is absolute: these are the pages that *define*
-what the rest of the corpus spends.
+The reader is looking something up. Define terms precisely so task pages can use them consistently.
 
 - Twenty-five words.
 - Every domain noun the page introduces appears in [vocabulary](vocabulary.md), spelled the same
@@ -43,12 +35,8 @@ what the rest of the corpus spends.
 
 ### Tier 3 — voice preserved
 
-The reader is following an argument. There is no sentence-length target and no register change:
-the em-dash, the subordinate clause and the aphorism are the house voice, and
-[aesthetic direction](aesthetic-direction.md) commits to it deliberately — "serious,
-contemplative, precise". Em-dash density runs at roughly 0.3 per sentence across every group in
-the corpus, evenly, which is what a deliberate style looks like rather than what decay looks
-like.
+The reader is following an argument. Preserve the author’s rhythm, including em dashes, subordinate clauses and aphorisms.
+The [aesthetic direction](aesthetic-direction.md) describes the voice as “serious, contemplative, precise”.
 
 Fix only what is mechanically broken:
 
@@ -68,16 +56,9 @@ match how the page is used.
 | Reference | The noun being looked up | `` `.yidam/config.toml` ``, `Environment variables` |
 | Argument | Free — the register is the point | "Where `foundational_type` stops being a field" |
 
-Two rules apply everywhere:
-
-- **Heading levels do not skip.** A page's first subheading is `##`, not `###`. This is a
-  correctness rule, not a rendering one: Starlight's contents panel measures depth from the
-  shallowest heading a page actually has, so an all-`###` page renders a flat panel that looks
-  right. What is wrong is the document outline — a skipped level is an error to anything reading
-  the page structurally, including assistive technology — and the inconsistency with every other
-  page, which makes `###` mean "subsection" here and "section" there.
-- **A heading a reader cannot match to a task is not a heading.** An evocative line that hides
-  what the section is for belongs in the section's first sentence, not its title.
+- **Nest headings one level at a time.** Start with `##` under the page title. Use `###` for a subsection.
+  A skipped level breaks the outline even when the contents panel looks right.
+- **Name the task or subject.** Put an evocative opening line in the first paragraph.
 
 ## Length bands
 
@@ -95,8 +76,8 @@ a signal to merge, split, or write more — not an automatic defect.
 | Walkthrough | 1,500 – 2,700 words |
 | RFC | no cap — template compliance instead |
 
-A page under its band either needs writing or does not deserve a sidebar entry of its own. A page
-far over it is usually two pages.
+Before expanding a short page, check whether it already answers the reader’s question.
+Split a long page when readers need separate starting points.
 
 ## Terminology
 
@@ -111,14 +92,30 @@ The live case is **artifact**, which carries three distinct meanings in this cor
 - **artifact node** — a corpus node describing a thing produced or found in the domain.
 - **knowledge artifact** — a derived repository as a whole.
 
-Write the qualified form whenever the bare word could be read either way.
+Qualify *baseline* and *pin* when introducing them. A phase starts from a **baseline branch**.
+A project accepts existing findings in a **lint baseline**.
+A **template pin** selects inherited guidance. A **dependency pin** selects a revision of another corpus.
+
+Use **evidence standing** for a claim’s confidence and **governance standing** for participation in a resolution.
+Keep literal field names such as `standing` unchanged in examples and output.
 
 ## Tables of contents
 
-The sidebar in `yidam/web/docs/astro.config.mjs` is the only contents table, and it is gated in
-both directions: a built page missing from it fails the build, and an entry naming no page fails
-too. Do not keep a second list of pages anywhere — an ungated copy drifts, and
-[`docs/README.md`](README.md) carried one that had lost eight entries before it was removed.
+Maintain the sidebar in `yidam/web/docs/astro.config.mjs`. The build checks it against the published pages in both directions.
+Link to the relevant guide or reference section from GitHub. Keep the full contents list in the sidebar.
+
+## Before you submit a change
+
+1. Assign a new page a tier in `yidam/web/docs/scripts/check-prose.mjs`. Update the tier table above.
+2. Check command names, defaults and exit codes against the CLI. Preserve tested examples and recorded output.
+3. Run `node yidam/web/docs/scripts/check-prose.mjs` from the repository root.
+   Split overlong sentences before updating the baseline.
+4. Use `--update` to record a new page or lower a page’s allowance. The checker refuses to raise existing allowances.
+   Review the diff in `prose-baseline.json`.
+5. Run `mise run docs-test`. Preview the page and follow its next step from the reader’s starting point.
+
+The prose check covers published Markdown pages. Review the repository README separately.
+The check skips tables, code blocks and quotations when counting words. Review those by hand too.
 
 ## Anchors and links
 
@@ -126,41 +123,59 @@ Internal links are checked. `scripts/check-anchors.mjs` resolves every link to a
 the heading it names, so renaming a heading breaks any link that targets it. Rename headings
 deliberately, and run `mise run docs-test` before pushing.
 
-## Citing a line
+## Citing source
 
-A link may name lines in a file this repository owns:
+A line number is true for one commit, so a link never names a line of today's tree.
+Cite source in one of two forms, chosen by what the citation is for.
+
+**A page that describes the code as it is names a symbol.** The link names the file, and the
+fragment names something the file defines:
 
 ```markdown
-"the words the passage says" ([`checks.rs:12-19`](../checks.rs#L12-L19))
+The check is [`node_too_long`](../yidam/cli/src/cmd/lint/checks/properties.rs#node_too_long).
 ```
 
-Four rules hold, and this gates all four:
+The site resolves the symbol to its lines when it is built, so the link lands on the code.
+On GitHub the same link opens the file.
+
+What a symbol is depends on the file:
+
+| File | A symbol is | Written as |
+|---|---|---|
+| Rust | an item, or a member of one | `#find_node`, `#NodeView::qualified_id` |
+| TypeScript, JavaScript | a declaration, or a member of one | `#nodeHref`, `#Graph.load` |
+| Shell | a function | `#check_tag` |
+| TOML | a table, or a key in one | `#tasks.ci`, `#tasks.ci.run` |
+| YAML | a key path | `#jobs.build.steps` |
+| Markdown | a heading | `#commit-vocabulary` |
+
+Qualify a method with its type. A second `new` added elsewhere then cannot take the citation.
+No other file has a symbol to name. Link such a file without a fragment.
+
+**An RFC that records what was true when it was written pins a commit.** The link is a
+permalink, with the full commit id:
+
+```markdown
+([`regen.rs:152-164`](https://github.com/goedelsoup/yidam/blob/<commit>/yidam/cli/src/cmd/regen.rs#L152-L164))
+```
+
+It shows the code as it was, and it stays true. Pin the commit at which the cited lines say
+what the sentence says. Only a file under `docs/rfcs/` may pin.
+
+An RFC whose status is `Implemented`, `Superseded` or `Rejected` is a record, and pins.
+A `Draft` or `Accepted` RFC is still being amended, and names symbols like any other page.
+A section of an implemented RFC that describes current behaviour may name symbols too.
+
+This gates both forms, and refuses a relative link with a `#L` fragment:
 
 ```
 cargo test --manifest-path yidam/cli/Cargo.toml --test gates -- line_citations::
 ```
 
-**Quote the passage.** The quoted words go immediately beside the link. Put them before it in
-quotation marks, after it behind a colon, or above it in a blockquote the link attributes.
-Nothing may sit between the quote and the link but punctuation.
-
-**A quoteless citation is weaker than it looks.** Without a symbol in its label, only its
-existence can be checked, and it still resolves after sliding onto the wrong lines. A label that
-names a symbol rather than restating the line numbers is checked: the cited lines must still say
-that symbol. A citation with neither a quote nor a symbol is listed in
-`yidam/cli/tests/goldens/unanchored-line-citations.txt`, and the gate holds that list exact.
-Add a quote where the target is prose, and label the symbol where it is code.
-
-**State the range twice.** The label says `checks.rs:12-19` and the fragment says `#L12-L19`. The
-two are compared, so a repair must edit both.
-
-**Stay in one section.** A range into Markdown may not run past the section it opens in. A range
-wider than its quote can slide a long way and still hold the quote. Crossing a heading is what
-shows it. To cite two sections, write two links.
-
-Line numbers move. When the gate goes red, the finding names the range the passage moved to —
-copy it. That range is only as wide as the quote, so widen it back out if your citation covered
-more.
+A symbol citation fails only when the file no longer defines the symbol.
+It follows a symbol that moves within its file.
+When a symbol moves to another file, the gate names the citation and the file, and you re-point it.
+A pinned citation fails only when its commit is not in history or its lines are not in the file there.
 
 `UPDATE_GOLDENS=1` does the copying where nothing needs widening. The quote must be in one
 place, and the citation exactly as wide as it. Then the digits are rewritten in the link and in

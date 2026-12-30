@@ -106,14 +106,111 @@ fn a_file_named_with_a_backslash_does_not_take_the_link_from_the_node() {
     assert!(!a.lint_dangling(), "{}", a.lint);
 }
 
-/// With the file and no node at `a/b/x.yml`, the link cannot be made to reach the file. The
-/// model still names the id it resolves to, as it does for any target nothing answers to, and
-/// `graph` and `lint` say there is nothing there.
+/// With the file and no node at `a/b/x.yml`, the link cannot be made to reach the file. `pack`
+/// still names the id it resolves to, as it does for any target nothing answers to. The GraphML
+/// draws no edge, because the file's own id is `a/b\x` (#2952), and `graph` and `lint` say there
+/// is nothing there.
 #[cfg(unix)]
 #[test]
 fn a_file_named_with_a_backslash_cannot_be_linked_to() {
     let a = ask(&[("a/n.yml", N), ("a/b\\x.yml", "class: a\nlabel: Lit\n")]);
-    assert!(a.edge_drawn(), "{}\n{}", a.pack, a.graphml);
+    assert!(a.pack.contains("Links: [[a/b/x]]"), "{}", a.pack);
+    assert!(a.graphml.contains(r#"<node id="a/b\x">"#), "{}", a.graphml);
+    assert!(!a.graphml.contains("<edge"), "{}", a.graphml);
     assert!(a.graph_missing(), "{}", a.graph);
     assert!(a.lint_dangling(), "{}", a.lint);
+}
+
+/// A corpus with a node named `b\x.yml` and another at `b/x.yml`, both in the class `a`. The
+/// first cites `c/t.yml` and the second cites nothing.
+#[cfg(unix)]
+fn two_nodes() -> tempfile::TempDir {
+    let src = tempfile::tempdir().unwrap();
+    let corpus = src.path().join(".yidam/corpus");
+    let cites = "class: a\nlabel: Lit\nlinks:\n  - target: ../c/t.yml\n    relationship: cites\n";
+    for (rel, body) in [
+        (
+            "a.ont.yml",
+            "properties: []\nedges:\n  - relationship: cites\n    target: c\n",
+        ),
+        ("c.ont.yml", "properties: []\n"),
+        ("a/b\\x.yml", cites),
+        ("a/b/x.yml", "class: a\nlabel: Nested\n"),
+        ("c/t.yml", "class: c\nlabel: T\n"),
+    ] {
+        let path = corpus.join(rel);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, body).unwrap();
+    }
+    common::stage(src.path(), "genesis: two nodes")
+}
+
+#[cfg(unix)]
+fn changed(root: &Path) -> Vec<String> {
+    let text = common::git::out(
+        root,
+        &["ls-files", "-z", "--modified", "--deleted", "--others"],
+    );
+    let mut files: Vec<String> = text
+        .split('\0')
+        .filter(|f| !f.is_empty())
+        .map(str::to_string)
+        .collect();
+    files.sort();
+    files.dedup();
+    files
+}
+
+/// Off Windows a `\` in a file's own name is a character of it (#2952). Each reader names the
+/// two nodes apart, and does not give one the name of the other.
+#[cfg(unix)]
+#[test]
+fn a_node_named_with_a_backslash_has_its_own_id() {
+    let staged = two_nodes();
+    let root = staged.path();
+    let graph = common::run(root, &["graph", "--format", "json"])
+        .ok()
+        .stdout
+        .clone();
+    assert!(graph.contains(r#""node": "a/b\\x.yml""#), "{graph}");
+    assert!(graph.contains(r#""node": "a/b/x.yml""#), "{graph}");
+    let near = common::run(root, &["neighbors", r"a/b\x"]);
+    assert!(near.ok().stdout.contains("c/t"), "{}", near.stdout);
+}
+
+/// A command that edits a node writes the file it read, and not the one a `/` would name.
+#[cfg(unix)]
+#[test]
+fn a_node_named_with_a_backslash_is_edited_in_place() {
+    let lit = ".yidam/corpus/a/b\\x.yml";
+    for (args, files) in [
+        (
+            &["rename", "c/t", "c/u"][..],
+            vec![lit, ".yidam/corpus/c/t.yml", ".yidam/corpus/c/u.yml"],
+        ),
+        (
+            &["rename", "a/b\\x", "a/plain"],
+            vec![lit, ".yidam/corpus/a/plain.yml"],
+        ),
+    ] {
+        let staged = two_nodes();
+        let root = staged.path();
+        let text = common::run(root, args).ok().stdout.clone();
+        assert_eq!(changed(root), files, "{args:?}: {text}");
+    }
+    let staged = two_nodes();
+    let root = staged.path();
+    let text = common::run(root, &["migrate", "class", "c", "d"])
+        .ok()
+        .stdout
+        .clone();
+    let node = std::fs::read_to_string(root.join(lit)).unwrap();
+    assert!(node.contains("../d/t.yml"), "{node}\n{text}");
+    let text = common::run(root, &["migrate", "class", "a", "e"])
+        .ok()
+        .stdout
+        .clone();
+    let corpus = root.join(".yidam/corpus/e");
+    assert!(corpus.join("b\\x.yml").is_file(), "{text}");
+    assert!(!root.join(lit).exists(), "{text}");
 }

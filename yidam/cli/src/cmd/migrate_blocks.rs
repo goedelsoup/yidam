@@ -1,4 +1,4 @@
-//! Editing a file's top-level blocks, `properties:`, `links:` and `edges:`, as lines.
+//! Editing a file's top-level blocks, `properties:`, `links:`, `edges:` and `aliases:`, as lines.
 //!
 //! A restructuring that moves or removes something takes an item out of a block here and may
 //! put it into one there, sometimes several times in one file. [`Doc`] holds the file's lines
@@ -11,12 +11,13 @@ use std::path::Path;
 
 use yidam_core::yaml::{Mapping, Value};
 
-use super::migrate::{file_eol, opens_block, rel, settle_ends, unquoted, MigrateReport};
+use super::migrate::{file_eol, opens_block, rel, settle_ends, MigrateReport};
 use super::migrate_restructure::{block_end, cut, drop_if_empty, FileChange};
 use super::rename::{join_lines, split_lines, Edit};
+use crate::yaml_text::unquoted;
 
 /// The blocks a restructuring edits. Absent, null and empty mean the same thing for each.
-const BLOCKS: [&str; 3] = ["properties", "links", "edges"];
+const BLOCKS: [&str; 4] = ["properties", "links", "edges", "aliases"];
 
 /// One item taken out of a block: its lines at column 0, comments above it included, and what
 /// it parses to.
@@ -76,6 +77,10 @@ impl Doc {
         let file = rel(root, path);
         let was =
             std::fs::read_to_string(path).map_err(|_| format!("{file}: could not be read"))?;
+        Self::of(file, was)
+    }
+
+    fn of(file: String, was: String) -> Result<Self, String> {
         let Ok(Value::Mapping(want)) = yidam_core::yaml::from_str::<Value>(&was) else {
             return Err(format!(
                 "{file}: does not parse — fix it first; `yidam lint` reports it as malformed-yaml"
@@ -90,6 +95,23 @@ impl Doc {
             to: None,
             moved_from: None,
         })
+    }
+
+    /// The file's text as it stands now, or a refusal where it no longer reads as what was meant.
+    fn written(&self) -> Result<String, String> {
+        let now = join_lines(&self.lines);
+        let same = match yidam_core::yaml::from_str::<Value>(&now) {
+            Ok(Value::Mapping(got)) => settled(got) == settled(self.want.clone()),
+            _ => false,
+        };
+        if !same {
+            return Err(format!(
+                "{}: this edit would change something else in the file, so it is left alone — \
+                 rewrite the blocks it touches in block style and try again",
+                self.file
+            ));
+        }
+        Ok(now)
     }
 
     /// The items of a list block, as they stand now.
@@ -209,6 +231,42 @@ impl Doc {
             None => Value::Null,
         };
         Ok(self.lift(block, at, value))
+    }
+
+    /// Take the `i`th item out of a list written on its key's own line, `aliases: [a, b]`, and
+    /// give it as written. The last one takes the key's line with it. `None` where the list is
+    /// not written that way.
+    fn take_flow_item(&mut self, block: &str, i: usize) -> Option<String> {
+        let at = self.header(block)?;
+        let line = &self.lines[at].0;
+        let (start, _, list) = crate::yaml_text::raw_scalar_on(line, block)?;
+        let spans = super::migrate::flow_items(&list);
+        let items = self.want.get_mut(block)?.as_sequence_mut()?;
+        if spans.len() != items.len() {
+            return None;
+        }
+        let &(from, till) = spans.get(i)?;
+        items.remove(i);
+        let written = list[from..till].to_string();
+        self.edits.push(Edit {
+            file: self.file.clone(),
+            line: at + 1,
+            from: written.clone(),
+            to: String::new(),
+        });
+        // The comma goes with it: the one after, or the one before where it is the last.
+        let (from, till) = match (spans.get(i + 1), i.checked_sub(1)) {
+            (Some(next), _) => (from, next.0),
+            (None, Some(before)) => (spans[before].1, till),
+            (None, None) => {
+                cut(&mut self.lines, at, at + 1);
+                return Some(written);
+            }
+        };
+        self.lines[at]
+            .0
+            .replace_range(start + from..start + till, "");
+        Some(written)
     }
 
     /// Take a key out of an instance's `properties:`. `None` where it holds none.
@@ -406,13 +464,24 @@ impl Doc {
     fn set_key(&mut self, key: &str, to: &str) -> Result<Edit, String> {
         let (n, from) = match self.header(key) {
             Some(n) => {
-                let Some((from, till, value)) = super::rename::value_on(&self.lines[n].0, key)
-                else {
-                    return Err(format!(
-                        "{}:{}: `{key}` is written in a form this cannot edit",
-                        self.file,
-                        n + 1
-                    ));
+                let line = &self.lines[n].0;
+                // A key with nothing after it but a comment has no value to replace (#3094):
+                // the new one goes after the colon, and the comment stays.
+                let (from, till, value) = match crate::yaml_text::scalar_on(line, key) {
+                    Some(found) => found,
+                    None => match crate::yaml_text::key_on(line, key) {
+                        Some((_, _, colon)) if super::migrate::opens_block(line, key) => {
+                            self.lines[n].0.insert(colon, ' ');
+                            (colon + 1, colon + 1, String::new())
+                        }
+                        _ => {
+                            return Err(format!(
+                                "{}:{}: `{key}` is written in a form this cannot edit",
+                                self.file,
+                                n + 1
+                            ));
+                        }
+                    },
                 };
                 self.lines[n].0.replace_range(from..till, to);
                 (n, value)
@@ -453,7 +522,7 @@ impl Doc {
     }
 }
 
-/// `field:` on a line of a list item, as [`super::rename::value_on`] reads it.
+/// `field:` on a line of a list item, as [`crate::yaml_text::scalar_on`] reads it.
 fn field_on(line: &str, field: &str, first: bool) -> Option<(usize, usize, String)> {
     let body = line.trim_start();
     let key = match first {
@@ -463,7 +532,7 @@ fn field_on(line: &str, field: &str, first: bool) -> Option<(usize, usize, Strin
     if key_of(key) != Some(field) {
         return None;
     }
-    super::rename::value_on(line, field)
+    crate::yaml_text::scalar_on(line, field)
 }
 
 impl Taken {
@@ -486,6 +555,36 @@ impl Taken {
         }
         false
     }
+}
+
+/// A class file with some of its `aliases:` taken out.
+pub(super) struct Unaliased {
+    pub text: String,
+    pub edits: Vec<Edit>,
+    /// What was taken out, as the file had it.
+    pub removed: Vec<String>,
+}
+
+/// `text`, which is `file`, without the entries of its `aliases:` at the positions `gone`, given
+/// in order. A list left empty goes with its key.
+pub(super) fn without_aliases(file: &str, text: &str, gone: &[usize]) -> Result<Unaliased, String> {
+    let mut doc = Doc::of(file.to_string(), text.to_string())?;
+    let mut removed = vec![];
+    // The last first, so that each position and each line is still the one it was.
+    for &i in gone.iter().rev() {
+        removed.push(match doc.take_flow_item("aliases", i) {
+            Some(item) => item,
+            None => doc.take_item("aliases", i)?.text(),
+        });
+    }
+    let text = doc.written()?;
+    doc.edits.reverse();
+    removed.reverse();
+    Ok(Unaliased {
+        text,
+        edits: doc.edits,
+        removed,
+    })
 }
 
 /// Every file a restructuring reads, by path, and what it does to each.
@@ -564,23 +663,16 @@ impl Docs {
     /// Plan every file that changed, once its new text reads as what was meant.
     pub fn finish(self, report: &mut MigrateReport) {
         for doc in self.0.into_values() {
-            let now = join_lines(&doc.lines);
             if doc.edits.is_empty() && doc.to.is_none() {
                 continue;
             }
-            let reads = yidam_core::yaml::from_str::<Value>(&now).ok();
-            let same = match reads {
-                Some(Value::Mapping(got)) => settled(got) == settled(doc.want),
-                _ => false,
+            let now = match doc.written() {
+                Ok(now) => now,
+                Err(why) => {
+                    report.blocked.push(why);
+                    continue;
+                }
             };
-            if !same {
-                report.blocked.push(format!(
-                    "{}: this edit would change something else in the file, so it is left alone — \
-                     rewrite the blocks it touches in block style and try again",
-                    doc.file
-                ));
-                continue;
-            }
             // A copy is reported as the file it creates, not by where it differs from another.
             if doc.was.is_some() {
                 report.edits.extend(doc.edits);
@@ -631,6 +723,75 @@ fn settled(mut doc: Mapping) -> Mapping {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// An alias comes out of the list in each way one is written, and the rest of the file stays
+    /// as it was. A list left empty goes with its key (#3166).
+    #[test]
+    fn an_alias_comes_out_of_the_list_however_it_is_written() {
+        let head = "class: gage\n";
+        for (list, gone, left, removed) in [
+            ("aliases: [a, b] # c\n", &[0][..], "aliases: [b] # c\n", "a"),
+            ("aliases: [a, b]\n", &[1], "aliases: [a]\n", "b"),
+            ("aliases: [a, b, c]\n", &[1], "aliases: [a, c]\n", "b"),
+            ("aliases: [a, b, c]\n", &[0, 2], "aliases: [b]\n", "a|c"),
+            ("aliases: [a, b, ]\n", &[1], "aliases: [a, ]\n", "b"),
+            (
+                "aliases: [\"a, x\", b]\n",
+                &[0],
+                "aliases: [b]\n",
+                "\"a, x\"",
+            ),
+            (
+                "aliases: [the director's post, b]\n",
+                &[1],
+                "aliases: [the director's post]\n",
+                "b",
+            ),
+            (
+                "aliases: [{name: a, kind: former}, b]\n",
+                &[0],
+                "aliases: [b]\n",
+                "{name: a, kind: former}",
+            ),
+            ("aliases: [a]\nlabel: G\n", &[0], "label: G\n", "a"),
+            (
+                "aliases:\n  - a\n  - b # c\n",
+                &[0],
+                "aliases:\n  - b # c\n",
+                "- a",
+            ),
+            ("aliases:\n- a\n- b\n", &[1], "aliases:\n- a\n", "- b"),
+            (
+                "aliases:\n  - name: a\n    kind: former\n  - b\n",
+                &[0],
+                "aliases:\n  - b\n",
+                "- name: a\n  kind: former",
+            ),
+            ("aliases:\n  - a\nlabel: G\n", &[0], "label: G\n", "- a"),
+            (
+                "aliases:\r\n  - a\r\n  - b\r\n",
+                &[0],
+                "aliases:\r\n  - b\r\n",
+                "- a",
+            ),
+        ] {
+            let text = format!("{head}{list}");
+            let out = without_aliases("f.yml", &text, gone).unwrap_or_else(|e| panic!("{list}{e}"));
+            assert_eq!(out.text, format!("{head}{left}"), "{list}");
+            assert_eq!(out.removed.join("|"), removed, "{list}");
+            assert_eq!(out.edits.len(), gone.len(), "{list}");
+            assert!(out.edits.iter().all(|e| e.to.is_empty()), "{list}");
+        }
+        // A list over several lines in brackets is no form this can edit, and is refused.
+        for list in [
+            "aliases: [a,\n  b]\n",
+            "aliases:\n  [a,\n   b]\n",
+            "aliases: &x [a, b]\n",
+        ] {
+            let refused = without_aliases("f.yml", &format!("{head}{list}"), &[0]).err();
+            assert!(refused.is_some_and(|w| w.contains("block style")), "{list}");
+        }
+    }
 
     fn doc(text: &str) -> Doc {
         let Ok(Value::Mapping(want)) = yidam_core::yaml::from_str::<Value>(text) else {
@@ -741,5 +902,15 @@ mod tests {
         let mut c = doc("class: a\nlabel: c");
         c.move_to("b/x.yml".into(), "../a/x.yml").unwrap();
         assert_eq!(text(&c), "class: a\nlabel: c\nmoved-from: ../a/x.yml");
+        // #3094: a quoted value is replaced whole, and a comment where a value would be is kept.
+        let mut d = doc("class: a\nmoved-from: \"../z/x #2.yml\" # twice\n");
+        d.move_to("b/x.yml".into(), "../a/x.yml").unwrap();
+        assert_eq!(text(&d), "class: a\nmoved-from: \"../a/x.yml\" # twice\n");
+        let mut e = doc("class: a\nmoved-from: # never\nlabel:\n");
+        e.move_to("b/x.yml".into(), "../a/x.yml").unwrap();
+        assert_eq!(
+            text(&e),
+            "class: a\nmoved-from: ../a/x.yml # never\nlabel:\n"
+        );
     }
 }

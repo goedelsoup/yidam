@@ -19,7 +19,7 @@
 //! the forward question — *is every check `doctor` runs in the document?* This asks the
 //! converse, which nothing did: **of every document a user-facing string names, does it
 //! reach the reader who is shown it?** Both sides are discovered. The withheld set is the
-//! constant `clone` copies against, not a copy of it; the strings are read out of the
+//! constant beside the one `clone` copies from, held to it by `template_root.rs`, not a copy; the strings are read out of the
 //! source, because a hardcoded list of strings is the same defect one level out — it stops
 //! covering what is new without ever going red.
 //!
@@ -289,7 +289,7 @@ fn no_user_facing_string_points_at_a_document_clone_withholds() {
         for literal in string_literals(&without_test_items(&src)) {
             for p in md_paths(&literal) {
                 pointers += 1;
-                // The first component is what `clone` matches on — it excludes top-level
+                // The first component is what `clone` matches on — it selects top-level
                 // entries by name, so `sadhana/docs/x.md` is a different directory and is
                 // delivered.
                 if WRITTEN_THERE.contains(&p.as_str()) {

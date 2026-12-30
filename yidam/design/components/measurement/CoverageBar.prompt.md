@@ -6,7 +6,7 @@ Line coverage as a bar with three states — covered, uncovered, and **unmeasure
 ```
 
 **Unmeasured is not a coverage gap.** It is lines in files the build did not compile — a
-statement about the build, not about the tests. It is drawn in the neutral ink family, is
+statement about the build, not about the tests. It is drawn in the neutral family, is
 excluded from the percentage, and the second example above reads *"not measured"* rather than
 `0%`.
 

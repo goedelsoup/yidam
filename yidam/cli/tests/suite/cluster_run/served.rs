@@ -10,6 +10,9 @@ use crate::serve_http as http;
 
 const ADA: &str = "Ada Lovelace <ada@example.org>";
 
+/// A node of the corpus every server here serves.
+const NODE: &str = "concept/low-flow";
+
 /// What the token's subject, `00u1`, is mapped to here. `drafts.rs`'s corpus maps two others.
 const MAPPED: &str = r#"
 [serve]
@@ -534,6 +537,16 @@ fn a_stalled_upstream_stops_neither_probe_and_the_call_ends() {
         .recv_timeout(Duration::from_secs(60))
         .expect("`propose` reaches the upstream");
 
+    // Nor any call that reads (#2715).
+    let read = ask("POST", "/mcp", a_read().to_string())
+        .recv_timeout(Duration::from_secs(4))
+        .expect("a read waited for a stalled tool call");
+    assert_read(&read);
+    assert!(
+        matches!(call.try_recv(), Err(mpsc::TryRecvError::Empty)),
+        "the call ended before the read was asked, so nothing was stalled"
+    );
+
     for (path, says) in [("/healthz", "live\n"), ("/readyz", "ready\n")] {
         let probe = ask("GET", path, String::new())
             .recv_timeout(Duration::from_secs(4))
@@ -560,4 +573,302 @@ fn a_stalled_upstream_stops_neither_probe_and_the_call_ends() {
         .recv_timeout(Duration::from_secs(30))
         .expect("the server answers the next call");
     assert_eq!(http::status_of(&listed), 200, "{listed}");
+}
+
+/// A `get_node` of a node the served corpus holds.
+fn a_read() -> Value {
+    json!({"jsonrpc": "2.0", "id": 9, "method": "tools/call",
+        "params": {"name": "get_node", "arguments": {"id": NODE}}})
+}
+
+/// `response` is [`a_read`]'s answer, and holds the node.
+fn assert_read(response: &str) {
+    assert_eq!(http::status_of(response), 200, "{response}");
+    let answer: Value = serde_json::from_str(http::body_of(response)).unwrap();
+    assert_ne!(answer["result"]["isError"], true, "{answer}");
+    assert_eq!(
+        answer["result"]["structuredContent"]["id"], NODE,
+        "{answer}"
+    );
+}
+
+/// A vault that accepts a connection and never answers holds one call, and no read (#2715).
+///
+/// `propose` here holds its credentials already, so the request that stalls is to S3: up to
+/// 122 s, where STS above is 22. While it waits, `get_node` is answered, three times over. A
+/// second `propose` is not: a write takes its turn behind the one in progress.
+///
+/// Nothing here waits for the stalled call to end. `server` is dropped and killed with it open.
+#[test]
+fn a_stalled_vault_holds_the_write_behind_it_and_no_read() {
+    use std::sync::mpsc;
+    use std::time::Duration;
+
+    let v = Served::new();
+    let dir = v.s.clone_as(("Whoever", "whoever@example.org"));
+
+    let upstream = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let silent = format!("http://{}", upstream.local_addr().unwrap());
+    let (reached, was_reached) = mpsc::channel();
+    std::thread::spawn(move || {
+        // Held open: a closed connection is an answer.
+        let mut held = Vec::new();
+        for sock in upstream.incoming() {
+            held.push(sock);
+            let _ = reached.send(());
+        }
+    });
+
+    let server = http::start_with_env(
+        &dir,
+        &[
+            "--oauth",
+            &v.oauth,
+            "--drafts",
+            "--vault-url",
+            "s3://bucket",
+            "--vault-endpoint",
+            &silent,
+        ],
+        None,
+        &[
+            ("AWS_ACCESS_KEY_ID", Path::new("AKIAEXAMPLE")),
+            ("AWS_SECRET_ACCESS_KEY", Path::new("example")),
+            ("AWS_REGION", Path::new("us-east-1")),
+        ],
+    );
+    let ask = |body: Value| {
+        let (tx, rx) = mpsc::channel();
+        let addr = server.addr.clone();
+        let auth = format!("Bearer {}", http::oauth_fixture("subject.jwt"));
+        std::thread::spawn(move || {
+            let headers = [
+                ("content-type", "application/json"),
+                ("accept", "application/json, text/event-stream"),
+                ("authorization", auth.as_str()),
+            ];
+            let body = body.to_string();
+            let _ = tx.send(http::request(&addr, "POST", "/mcp", &headers, &body));
+        });
+        rx
+    };
+    let propose = |id: u64| {
+        json!({"jsonrpc": "2.0", "id": id, "method": "tools/call",
+            "params": {"name": "propose", "arguments": {}}})
+    };
+    let open = |call: &mpsc::Receiver<String>, when: &str| {
+        let answered = call.try_recv();
+        assert!(
+            matches!(answered, Err(mpsc::TryRecvError::Empty)),
+            "the stalled call ended {when}, so nothing was stalled: {answered:?}"
+        );
+    };
+
+    let stalled = ask(propose(1));
+    was_reached
+        .recv_timeout(Duration::from_secs(60))
+        .expect("`propose` reaches the vault");
+
+    let second = ask(propose(2));
+    for _ in 0..3 {
+        let read = ask(a_read())
+            .recv_timeout(Duration::from_secs(4))
+            .expect("a read waited for a stalled write");
+        assert_read(&read);
+        open(&stalled, "before a read was answered");
+    }
+    let early = second.recv_timeout(Duration::from_secs(3));
+    assert!(
+        early.is_err(),
+        "a second write ran beside the first: {early:?}"
+    );
+    open(&stalled, "before the second write was asked about");
+}
+
+/// A server whose `propose` waits on an STS that accepts and never answers, the call open,
+/// and the receiver its answer arrives on. STS ends the call by itself after about 22 s.
+#[cfg(unix)]
+fn a_server_with_a_call_in_progress(
+    v: &Served,
+    dir: &Path,
+) -> (http::Server, std::sync::mpsc::Receiver<String>) {
+    use std::sync::mpsc;
+
+    let token = v.conf.path().join("token");
+    std::fs::write(&token, "eyJ.projected.token").unwrap();
+    let upstream = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let silent = format!("http://{}", upstream.local_addr().unwrap());
+    let (reached, was_reached) = mpsc::channel();
+    std::thread::spawn(move || {
+        let mut held = Vec::new();
+        for sock in upstream.incoming() {
+            held.push(sock);
+            let _ = reached.send(());
+        }
+    });
+    let server = http::start_with_env(
+        dir,
+        &[
+            "--oauth",
+            &v.oauth,
+            "--drafts",
+            "--vault-url",
+            "s3://bucket",
+            "--vault-endpoint",
+            &silent,
+        ],
+        None,
+        &[
+            ("AWS_ROLE_ARN", Path::new("arn:aws:iam::1:role/r")),
+            ("AWS_WEB_IDENTITY_TOKEN_FILE", &token),
+            ("AWS_ENDPOINT_URL_STS", Path::new(&silent)),
+        ],
+    );
+    let propose = json!({"jsonrpc": "2.0", "id": 1, "method": "tools/call",
+        "params": {"name": "propose", "arguments": {}}});
+    let call = asked(&server.addr, "POST", "/mcp", propose.to_string());
+    was_reached
+        .recv_timeout(std::time::Duration::from_secs(60))
+        .expect("`propose` reaches the upstream");
+    (server, call)
+}
+
+/// One request sent from its own thread, and where its response arrives.
+#[cfg(unix)]
+fn asked(
+    addr: &str,
+    method: &'static str,
+    path: &'static str,
+    body: String,
+) -> std::sync::mpsc::Receiver<String> {
+    let (tx, rx) = std::sync::mpsc::channel();
+    let addr = addr.to_string();
+    let auth = format!("Bearer {}", http::oauth_fixture("subject.jwt"));
+    std::thread::spawn(move || {
+        let headers = [
+            ("content-type", "application/json"),
+            ("accept", "application/json, text/event-stream"),
+            ("authorization", auth.as_str()),
+        ];
+        let _ = tx.send(http::request(&addr, method, path, &headers, &body));
+    });
+    rx
+}
+
+/// `SIGTERM` with a call in progress: the call is answered, and the process then exits 0
+/// (#2780). Between the two, `/readyz` and a new call are refused `stopping`, and `/healthz`
+/// still says live.
+#[cfg(unix)]
+#[test]
+fn a_call_in_progress_at_sigterm_is_answered_and_the_server_then_exits_0() {
+    use std::sync::mpsc;
+    use std::time::Duration;
+
+    let v = Served::new();
+    let dir = v.s.clone_as(("Whoever", "whoever@example.org"));
+    let (mut server, call) = a_server_with_a_call_in_progress(&v, &dir);
+
+    server.signal("TERM");
+    let soon = Duration::from_secs(4);
+    let stopping = |path: &'static str, method: &'static str, body: String| {
+        // The signal is handled a moment after it is sent. A request sent before that is
+        // answered as usual, and one whose connection was made just before it and had sent
+        // nothing is closed unanswered. Either is asked again.
+        for _ in 0..50 {
+            match asked(&server.addr, method, path, body.clone()).recv_timeout(soon) {
+                Ok(answer) if http::status_of(&answer) == 503 => return answer,
+                Ok(_) | Err(mpsc::RecvTimeoutError::Disconnected) => {}
+                Err(mpsc::RecvTimeoutError::Timeout) => {
+                    panic!("{path} waited for the call in progress")
+                }
+            }
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        panic!("{path} never said the server was stopping");
+    };
+    let ready = stopping("/readyz", "GET", String::new());
+    assert!(http::body_of(&ready).starts_with("stopping: "), "{ready}");
+    let refused = stopping("/mcp", "POST", a_read().to_string());
+    assert!(
+        http::body_of(&refused).starts_with("stopping: "),
+        "{refused}"
+    );
+    let live = asked(&server.addr, "GET", "/healthz", String::new())
+        .recv_timeout(soon)
+        .expect("/healthz answers a server that is stopping");
+    assert_eq!(
+        (http::status_of(&live), http::body_of(&live)),
+        (200, "live\n")
+    );
+    assert!(
+        matches!(call.try_recv(), Err(mpsc::TryRecvError::Empty)),
+        "the call ended before the server was asked anything, so nothing was in progress"
+    );
+    assert_eq!(
+        server.exit_code(Duration::ZERO),
+        None,
+        "it left before its call was answered"
+    );
+
+    let answer = call
+        .recv_timeout(Duration::from_secs(60))
+        .expect("the call in progress is answered");
+    assert_eq!(http::status_of(&answer), 200, "{answer}");
+    let answer: Value = serde_json::from_str(http::body_of(&answer)).unwrap();
+    let why = s(&answer["result"]["content"][0]["text"]);
+    assert!(why.contains("AssumeRoleWithWebIdentity"), "{why}");
+
+    let code = server.exit_code(Duration::from_secs(20));
+    let said = server.said();
+    assert_eq!(code, Some(0), "{said}");
+    assert!(
+        said.contains("SIGTERM: taking no new call. 1 in progress")
+            && said.contains("stopped, with every call in progress answered"),
+        "{said}"
+    );
+}
+
+/// A second signal ends the wait at once: the call in progress is cut off, the server says
+/// how many were, and the exit code is still 0.
+#[cfg(unix)]
+#[test]
+fn a_second_signal_cuts_the_call_in_progress_off_and_the_server_exits_0() {
+    use std::time::Duration;
+
+    let v = Served::new();
+    let dir = v.s.clone_as(("Whoever", "whoever@example.org"));
+    let (mut server, call) = a_server_with_a_call_in_progress(&v, &dir);
+
+    server.signal("TERM");
+    let told = std::time::Instant::now();
+    while !server
+        .said()
+        .contains("SIGTERM: taking no new call. 1 in progress")
+    {
+        assert!(
+            told.elapsed() < Duration::from_secs(10),
+            "{}",
+            server.said()
+        );
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    assert_eq!(
+        server.exit_code(Duration::from_secs(1)),
+        None,
+        "it did not wait for its call"
+    );
+    server.signal("TERM");
+    let code = server.exit_code(Duration::from_secs(10));
+    let said = server.said();
+    assert_eq!(code, Some(0), "{said}");
+    assert!(
+        said.contains("stopped, with 1 call(s) in progress cut off unanswered"),
+        "{said}"
+    );
+    // The caller is not left waiting: its connection ends with the process.
+    let ended = call.recv_timeout(Duration::from_secs(10));
+    assert!(
+        ended.is_err() || !ended.as_ref().unwrap().contains("200 OK"),
+        "{ended:?}"
+    );
 }

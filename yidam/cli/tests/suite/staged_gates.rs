@@ -478,15 +478,9 @@ fn the_corpus_gates_are_the_commands_that_take_staged() {
         .collect();
     assert_eq!(gates.len(), 3, "read {gates:?} out of CI_GATES");
 
-    let takes_staged: std::collections::BTreeSet<String> = common::commands_from_help()
+    let takes_staged: std::collections::BTreeSet<String> = common::commands()
         .into_iter()
-        .filter(|cmd| {
-            let out = crate::common::yidam()
-                .args([cmd.as_str(), "--help"])
-                .output()
-                .unwrap();
-            String::from_utf8_lossy(&out.stdout).contains("--staged")
-        })
+        .filter(|cmd| common::takes_flag(&[cmd.as_str()], "staged"))
         .collect();
     assert_eq!(takes_staged, gates);
 }
@@ -1056,4 +1050,183 @@ fn a_staged_run_reads_a_corpus_that_is_staged_in_part() {
         let r = run(root, &check);
         assert!(r.stdout.contains("extra.yml"), "{}", r.stdout);
     }
+}
+
+/// [`clean`], or [`nested`] for a path under `sub/`, with what is at `path` moved into a submodule
+/// there. The submodule's origin is the second directory.
+fn with_a_submodule_at(path: &str) -> (tempfile::TempDir, tempfile::TempDir) {
+    let tmp = match path.starts_with("sub/") {
+        true => nested(),
+        false => clean(),
+    };
+    let root = tmp.path();
+    let origin = tempfile::tempdir().unwrap();
+    let from = origin.path().join("held");
+    git(root, &["rm", "-r", "-q", "--cached", path]);
+    std::fs::rename(root.join(path), &from).unwrap();
+    common::git::init(&from, "fixture@yidam.test", "Fixture");
+    git(&from, &["add", "-A"]);
+    git(&from, &["commit", "-q", "-m", "genesis: what was here"]);
+    let add = ["-c", "protocol.file.allow=always", "submodule", "--quiet"];
+    let held = ["add", "--force", from.to_str().unwrap(), path];
+    git(root, &[&add[..], &held].concat());
+    git(root, &["commit", "-q", "-m", "scaffold: a submodule"]);
+    let held = root.join(path);
+    git(&held, &["config", "user.email", "fixture@yidam.test"]);
+    git(&held, &["config", "user.name", "Fixture"]);
+    (tmp, origin)
+}
+
+/// The start of what is said of a corpus that is in a submodule and could not be read.
+const UNREAD_CORPUS: &str = "is in a submodule that could not be read whole: ";
+
+/// A corpus in a submodule at a commit that is not here is an empty directory in the scratch
+/// tree, and each gate passed on it. So does each where it is the instances alone (#2995).
+#[test]
+fn a_staged_run_is_refused_where_the_corpus_is_a_submodule_it_cannot_read() {
+    for (path, args) in [
+        (".yidam", &[][..]),
+        (".yidam/corpus", &[]),
+        ("sub/.yidam", &["--root", "sub"]),
+    ] {
+        let (tmp, _origin) = with_a_submodule_at(path);
+        let root = tmp.path();
+        stage_link(root, ABSENT, path);
+        let which = format!("{UNREAD_CORPUS}{path} at 11111111");
+        let step = format!("`git submodule update --init {path}`");
+        let says = [which.as_str(), &step, "without --staged"];
+        each_is_refused(root, args, &says, 1);
+    }
+}
+
+/// Nor is one read that was never checked out here, though the commit does not change it (#2995).
+#[test]
+fn a_staged_run_is_refused_where_the_corpus_is_a_submodule_not_checked_out() {
+    for path in [".yidam", ".yidam/corpus"] {
+        let (tmp, _origin) = with_a_submodule_at(path);
+        let root = tmp.path();
+        git(root, &["submodule", "--quiet", "deinit", "-f", path]);
+        each_is_refused(root, &[], &[UNREAD_CORPUS, "submodule update --init"], 1);
+    }
+}
+
+/// A corpus in a submodule is read at the commit in the index, and neither at the submodule's
+/// `HEAD` nor from its files (#2995).
+#[test]
+fn a_staged_run_reads_a_corpus_in_a_submodule_at_the_commit_in_the_index() {
+    let (tmp, _origin) = with_a_submodule_at(".yidam");
+    let root = tmp.path();
+    let held = root.join(".yidam");
+    let check = |args: &[&str], code: i32| {
+        let r = run(root, &[&["graph-check"], args].concat());
+        assert_eq!(r.code, code, "{args:?}: {}{}", r.stdout, r.stderr);
+        assert_eq!(r.stdout.contains("extra.yml"), code == 1, "{}", r.stdout);
+        r.stdout
+    };
+    assert!(check(&["--staged"], 0).contains("Checked 4 instances"));
+    std::fs::write(root.join(BREAK), BROKEN).unwrap();
+    check(&[], 1);
+    check(&["--staged"], 0);
+    git(&held, &["add", "-A"]);
+    git(&held, &["commit", "-q", "-m", "observe: a break"]);
+    check(&["--staged"], 0);
+    git(root, &["add", ".yidam"]);
+    check(&["--staged"], 1);
+    git(&held, &["checkout", "-q", "HEAD~1"]);
+    check(&[], 0);
+    check(&["--staged"], 1);
+}
+
+/// A corpus of which a partial clone lacks one file is not read whole. A file missing beside it is
+/// only warned of (#2995).
+#[cfg(unix)]
+#[test]
+fn a_staged_run_is_refused_where_part_of_the_corpus_is_missing() {
+    let tmp = clean();
+    let root = tmp.path();
+    let origin = tempfile::tempdir().unwrap();
+    let from = origin.path();
+    std::fs::rename(root.join(".yidam"), from.join(".yidam")).unwrap();
+    common::git::init(from, "fixture@yidam.test", "Fixture");
+    git(from, &["add", "-A"]);
+    git(from, &["commit", "-q", "-m", "genesis: a corpus"]);
+    let add = ["-c", "protocol.file.allow=always", "submodule", "--quiet"];
+    git(root, &["rm", "-r", "-q", "--cached", ".yidam"]);
+    let kb = ["add", from.to_str().unwrap(), "kb"];
+    git(root, &[&add[..], &kb].concat());
+    std::os::unix::fs::symlink("kb/.yidam", root.join(".yidam")).unwrap();
+    git(root, &["add", "-A"]);
+    git(root, &["commit", "-q", "-m", "scaffold: a linked corpus"]);
+
+    let held = root.join("kb");
+    git(from, &["config", "uploadpack.allowFilter", "true"]);
+    git(&held, &["config", "remote.origin.promisor", "true"]);
+    let filter = ["config", "remote.origin.partialclonefilter", "blob:none"];
+    git(&held, &filter);
+    // Each commit adds one file that the clone does not get.
+    let without = |file: &str| {
+        std::fs::write(from.join(file), format!("# {file}\n")).unwrap();
+        git(from, &["add", "-A"]);
+        git(from, &["commit", "-q", "-m", "observe: a file"]);
+        git(&held, &["fetch", "-q", "--filter=blob:none", "origin"]);
+        stage_link(root, &common::git::out(from, &["rev-parse", "HEAD"]), "kb");
+    };
+    without("notes.md");
+    let r = run(root, &["graph-check", "--staged"]);
+    assert_eq!(r.code, 0, "{}{}", r.stdout, r.stderr);
+    assert!(r.stdout.contains("Checked 4 instances"), "{}", r.stdout);
+    assert!(r.stderr.contains(&format!("{WARNED}kb ")), "{}", r.stderr);
+    without(".yidam/catalog/more.md");
+    let says = [&format!("{UNREAD_CORPUS}kb at ")[..], "without --staged"];
+    each_is_refused(root, &[], &says, 1);
+    // None of it is there, so the link leads nowhere in the staged tree.
+    stage_link(root, ABSENT, "kb");
+    each_is_refused(root, &[], &says, 1);
+}
+
+/// A submodule under `.yidam` that does not hold the whole corpus is answered for as any other is:
+/// refused where a block reads it, and warned of elsewhere (#2995).
+#[test]
+fn a_staged_run_judges_a_missing_submodule_beside_the_corpus_as_any_other() {
+    for (path, read) in [(".yidam/vendor/lib", false), (".yidam/corpus/inner", true)] {
+        let tmp = clean();
+        let root = tmp.path();
+        stage_link(root, ABSENT, path);
+        for gate in GATES {
+            let r = run(root, &staged(gate));
+            let (code, said) = match read && gate[0] == "regen" {
+                true => (2, format!("{path} at 11111111, read by the `status` block")),
+                false => (0, format!("{WARNED}{path} could be read")),
+            };
+            assert_eq!(r.code, code, "{gate:?}: {}{}", r.stdout, r.stderr);
+            assert!(r.stderr.contains(&said), "{gate:?}: {}", r.stderr);
+            assert!(!r.stderr.contains(UNREAD_CORPUS), "{}", r.stderr);
+        }
+    }
+}
+
+/// A submodule inside another is never read for a staged run, so a step that checks it out would
+/// not help and is not named (#2995).
+#[test]
+fn a_staged_run_is_refused_where_the_corpus_is_an_inner_submodule() {
+    let (tmp, origin) = with_a_submodule_at(".yidam");
+    let root = tmp.path();
+    let held = root.join(".yidam");
+    let instances = origin.path().join("instances");
+    git(&held, &["rm", "-r", "-q", "--cached", "corpus"]);
+    std::fs::rename(held.join("corpus"), &instances).unwrap();
+    common::git::init(&instances, "fixture@yidam.test", "Fixture");
+    git(&instances, &["add", "-A"]);
+    git(&instances, &["commit", "-q", "-m", "genesis: instances"]);
+    let add = ["-c", "protocol.file.allow=always", "submodule", "--quiet"];
+    let inner = ["add", instances.to_str().unwrap(), "corpus"];
+    git(&held, &[&add[..], &inner].concat());
+    git(&held, &["commit", "-q", "-m", "scaffold: instances"]);
+    git(root, &["add", ".yidam"]);
+    let r = run(root, &["graph-check"]);
+    assert!(r.stdout.contains("Checked 4 instances"), "{}", r.stderr);
+    let which = format!("{UNREAD_CORPUS}.yidam/corpus at ");
+    each_is_refused(root, &[], &[&which, "inside another"], 1);
+    let r = run(root, &["lint", "--staged"]);
+    assert!(!r.stderr.contains("submodule update"), "{}", r.stderr);
 }

@@ -864,6 +864,22 @@ mod tests {
         assert_eq!(r.gaps[0].class.as_deref(), Some("well"));
     }
 
+    /// A class that declares the word as another name for itself has answered it (#3098).
+    #[test]
+    fn a_word_a_class_declares_as_another_name_has_closed() {
+        let tmp = corpus();
+        let asked = [covers("a", 0, &["borehole"]), covers("a", 1, &["borehole"])];
+        assert_eq!(read_lines(tmp.path(), None, &asked).words.len(), 1);
+        write(
+            tmp.path(),
+            ".yidam/corpus/well.ont.yml",
+            "class: well\nlabel: Well\ndescription: A hole.\naliases:\n  - borehole\n",
+        );
+        let r = read_lines(tmp.path(), None, &asked);
+        assert!(r.words.is_empty(), "{r:#?}");
+        assert_eq!(r.modeled_since, 1);
+    }
+
     /// `gage` declares `measures` toward `well`, and a query asked for it toward `gage`. The
     /// declaration standing there now is the one that refused it, so nothing has closed.
     #[test]

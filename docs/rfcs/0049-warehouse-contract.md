@@ -5,7 +5,8 @@
 - **Track:** I36
 - **Relates to:**
   - RFC-0018 (the ontology as the bound on a typed traversal, which this extends to the bound on a table)
-  - RFC-0040, RFC-0044 (the `number` type and the declared value set, the two declarations a column type and a check constraint are read from)
+  - RFC-0040 (the `number` type a column type is read from)
+  - RFC-0044 (the declared value set a check constraint is read from)
   - RFC-0032 (the reference grammar, whose reference is the `id` a corpus row carries)
   - RFC-0026 (a fetch writes bytes and never a node, the boundary §3 keeps: yidam generates the SQL a pipeline runs and runs none of it)
   - RFC-0014 (node rename, the operation a class or property rename does not yet have, and why §6 refuses one)
@@ -38,7 +39,7 @@ The corpus's own instances can travel the same route, behind a flag, as one more
 | A warehouse table needs | The ontology already declares | Where |
 |---|---|---|
 | a name | the class stem | `yidam/cli/src/corpus/class.rs:74-81` |
-| typed columns | `properties[].type`: `string`, `text`, `ref`, `number`, `date`, `claim`, `quotation` | [`KNOWN_PROPERTY_TYPES`](../../yidam/cli/src/corpus/value.rs#L124-L133) |
+| typed columns | `properties[].type`: `string`, `text`, `ref`, `number`, `date`, `claim`, `quotation` | [`KNOWN_PROPERTY_TYPES`](https://github.com/goedelsoup/yidam/blob/e814108b78b35a489c2e2549a2f0262ab9484575/yidam/cli/src/corpus/value.rs#L124-L133) |
 | `NOT NULL` | `properties[].required` (#301) | `yidam/cli/src/cmd/graph.rs:84` |
 | an allowed-values constraint | `properties[].values` (RFC-0044) | `docs/rfcs/0044-declared-value-set.md` |
 | join paths | `edges[]` with `relationship`, `target`, `direction` | `yidam/cli/src/cmd/graph.rs:110-119` |
@@ -138,7 +139,7 @@ enforced where it can be:
 #### 2.5 Dates with a precision
 
 `lint` accepts `YYYY`, `YYYY-MM` and `YYYY-MM-DD`
-([`is_iso_date`](../../yidam/cli/src/corpus/value.rs#L304-L317)). A single `DATE` column would have to invent
+([`is_iso_date`](https://github.com/goedelsoup/yidam/blob/e814108b78b35a489c2e2549a2f0262ab9484575/yidam/cli/src/corpus/value.rs#L304-L317)). A single `DATE` column would have to invent
 a day. So a `date` becomes the interval's first day plus its precision: `1893` is stored as
 `1893-01-01` and `year`. That is lossless, it sorts, and a query that cares can widen the
 bound. Feed rows from a source with full timestamps write `day`.

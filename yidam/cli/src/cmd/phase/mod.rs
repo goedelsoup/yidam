@@ -296,15 +296,7 @@ fn is_kebab(name: &str) -> bool {
 }
 
 fn kebab(name: &str) -> String {
-    let mut out = String::new();
-    for c in name.chars() {
-        if c.is_ascii_alphanumeric() {
-            out.extend(c.to_lowercase());
-        } else if !out.ends_with('-') {
-            out.push('-');
-        }
-    }
-    out.trim_matches('-').to_string()
+    crate::slug::slug(name, crate::slug::Cap::None, "")
 }
 
 fn branch_exists(root: &Path, branch: &str) -> bool {
@@ -328,8 +320,8 @@ pub(crate) fn is_position(name: &str) -> bool {
 }
 
 /// Whether `name` is a branch PHASES.md settles a phase onto.
-fn is_baseline(root: &Path, name: &str) -> bool {
-    is_position(name) || crate::git::base_branch(root).as_deref() == Some(name)
+fn is_baseline(root: &Path, name: &str) -> Result<bool> {
+    Ok(is_position(name) || crate::git::read_base_branch(root)?.as_deref() == Some(name))
 }
 
 /// The baseline a phase begins from: the branch checked out, or the one `--from` names.
@@ -354,7 +346,7 @@ fn baseline_for(root: &Path, named: Option<&str>, slug: &str, kind: &str) -> Res
              yidam phase start {slug} --type {kind} --from {base}"
         );
     };
-    if !is_baseline(root, named) {
+    if !is_baseline(root, named)? {
         bail!(
             "`{named}` is not a baseline — PHASES.md branches a phase from `main`, or from the \
              elector's `ma/<name>` position.\n  Name one of those with `--from`."
@@ -420,7 +412,7 @@ pub fn start(name: &str, kind: &str, from: Option<&str>, format: Format) -> Resu
     let input = Input {
         commit: parent.clone(),
         // The branch checked out may be no baseline at all, and then there is none to record.
-        baseline: is_baseline(&root, &from).then(|| from.clone()),
+        baseline: is_baseline(&root, &from)?.then(|| from.clone()),
         manifest_sha256: at.digest(MANIFEST)?,
         config_sha256: at.digest(".yidam/config.toml")?,
         kuten: held.name.clone(),
@@ -607,7 +599,7 @@ impl<'a> AtCommit<'a> {
             Some(blob) if linked => {
                 let on_disk = crate::git::Git::new(self.root)
                     .arg("hash-object")
-                    .paths([rel])
+                    .names([rel])
                     .try_run();
                 on_disk.as_ref() != Some(blob)
             }
@@ -669,8 +661,9 @@ impl<'a> AtCommit<'a> {
         };
         let decl = crate::kuten::parse_declaration(&decl, &crate::kuten::DECISION_PATH)?;
         let rel = format!("{}/{}/kuten.yml", crate::kuten::VENDORED_DIR, decl.name);
+        let pin = crate::newer::PinAt::Commit(self.root.to_path_buf(), self.commit.to_string());
         let profile = match self.text(&rel)? {
-            Some(text) => Some(crate::kuten::parse_profile(&text, &rel)?),
+            Some(text) => Some(crate::kuten::parse_profile(&text, &rel, &pin)?),
             None => None,
         };
         Ok(Held::of(decl, profile.as_ref()))
@@ -1570,7 +1563,7 @@ fn settles_onto(root: &Path, rec: &Record, named: Option<&str>) -> Result<String
                  `--baseline` is for a phase whose record names no baseline, or one that is gone."
             );
         }
-        if !is_baseline(root, named) {
+        if !is_baseline(root, named)? {
             bail!(
                 "`{named}` is not a baseline — PHASES.md settles a phase onto `main`, or onto \
                  the elector's `ma/<name>` position."
@@ -1581,7 +1574,9 @@ fn settles_onto(root: &Path, rec: &Record, named: Option<&str>) -> Result<String
         }
         return Ok(named.to_string());
     }
-    let positions: Vec<crate::git::PhaseRef> = crate::git::phase_refs(root)
+    // Read as no position, a phase opened from an elector's branch settles onto `main`.
+    let positions: Vec<crate::git::PhaseRef> = crate::git::read_phase_refs(root)
+        .context("git could not be asked which `ma/*` branches there are")?
         .into_iter()
         .filter(|r| r.kind == crate::git::RefKind::Position)
         .collect();
@@ -1595,7 +1590,7 @@ fn settles_onto(root: &Path, rec: &Record, named: Option<&str>) -> Result<String
              `git branch --list main 'ma/*'` lists the baselines here."
         );
     }
-    let base = crate::git::base_branch(root);
+    let base = crate::git::read_base_branch(root)?;
     if rec.input.baseline.is_none() && !positions.is_empty() {
         let names: Vec<&str> = base
             .iter()
@@ -1634,7 +1629,7 @@ fn settle(named: Option<&str>, merge: Option<Option<String>>, format: Format) ->
     .ok()
     .and_then(|s| s.trim().parse::<usize>().ok())
     .unwrap_or(0);
-    let outputs = outputs(&root, &baseline, &branch, &slug);
+    let outputs = outputs(&root, &baseline, &branch, &slug)?;
 
     let regen = settle_regen(&root)?;
     // By hand, the merge carries the `regen:` commit the sequence opens with, so the tally
@@ -1724,24 +1719,23 @@ fn settle(named: Option<&str>, merge: Option<Option<String>>, format: Format) ->
 /// only inside its REGEN blocks, or a native skill entry `regen` wrote, because those follow from
 /// the tree and `settle` refreshes them itself. That is asked of the content, not of who
 /// committed it: by hand the refresh is a commit on the phase branch, and so is `regen --commit`.
-fn outputs(root: &Path, baseline: &str, branch: &str, slug: &str) -> Vec<String> {
+fn outputs(root: &Path, baseline: &str, branch: &str, slug: &str) -> Result<Vec<String>> {
     let record = record::path(slug);
     let range = format!("{baseline}...{branch}");
     let moved = moved_from(root, &range);
+    // Read as nothing, a phase that produced something is one with nothing to settle.
     let changed: Vec<String> = listed(root, &["diff", "--name-only", "--no-renames", &range])
-        .unwrap_or_default()
+        .context("git could not be asked what this phase changed")?
         .into_iter()
         .filter(|p| *p != record)
         .collect();
-    let Ok(base) = git(root, None, &["merge-base", baseline, branch], None) else {
-        return changed;
-    };
+    let base = git(root, None, &["merge-base", baseline, branch], None)?;
     let specs: Vec<String> = changed
         .iter()
         .filter(|p| crate::regen::reads_regen(p))
         .flat_map(|p| [format!("{base}:{p}"), format!("{branch}:{p}")])
         .collect();
-    let blobs = crate::cmd::lint::history::read_blobs(root, &specs);
+    let blobs = crate::cmd::lint::history::files_at(root, &specs)?;
     let own: Vec<String> = changed
         .into_iter()
         .filter(|p| {
@@ -1761,10 +1755,11 @@ fn outputs(root: &Path, baseline: &str, branch: &str, slug: &str) -> Vec<String>
         .collect();
     // A moved file is one output, at its new path. Only where that path is one: a file deleted
     // as `regen` wrote one like it is a deletion, and it is listed.
-    own.iter()
+    Ok(own
+        .iter()
         .filter(|p| !moved.get(*p).is_some_and(|to| own.contains(to)))
         .cloned()
-        .collect()
+        .collect())
 }
 
 /// The files `range` moved, from the old path to the new.
@@ -2204,11 +2199,12 @@ fn take_refresh(root: &Path, tree: &str, files: &[(String, bool)]) -> Result<()>
         return Ok(());
     }
     let source = format!("--source={tree}");
-    let mut args = vec!["restore", &source, "--staged", "--worktree"];
-    args.extend(["--ignore-skip-worktree-bits", "--"]);
-    args.extend(files.iter().map(|(f, _)| f.as_str()));
     let flags = flagged(root)?;
-    git(root, None, &args, None)
+    crate::git::Git::new(root)
+        .args(["restore", &source, "--staged", "--worktree"])
+        .arg("--ignore-skip-worktree-bits")
+        .paths(files.iter().map(|(f, _)| f))
+        .run()
         .context("staging the refreshed REGEN blocks")
         .map_err(|e| explain_blocked(root, e, "The blocks were not refreshed"))?;
     // git writes a new entry for each, without the flags the person set on the old one.
@@ -2309,6 +2305,9 @@ fn staged_against(root: &Path, tree: &str) -> Result<Vec<String>> {
 
 /// The files whose state here is neither the commit's nor a refresh `settle` staged: the ones
 /// `--merge` refuses over. `refreshed` is [`RegenSettle::staged`].
+///
+/// A file whose sides git could not return is one of them, as a staged change: that refuses the
+/// merge, so nothing is written on a misreading.
 fn merge_refuses(root: &Path, refreshed: &[String]) -> Result<Vec<MergeRefuses>> {
     let staged: Vec<String> = staged_against(root, "HEAD")?
         .into_iter()
@@ -2375,7 +2374,7 @@ fn untracked_candidates(root: &Path) -> Result<Vec<String>> {
         .args(args)
         .arg("--ignored")
         .paths([".yidam"])
-        .paths(BUILT.iter().map(|name| format!(":(exclude).yidam/{name}")))
+        .patterns(BUILT.iter().map(|name| format!(":(exclude).yidam/{name}")))
         .nul_fields()?;
     others.extend(ignored);
     others.retain(|p| {

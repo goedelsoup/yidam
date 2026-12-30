@@ -13,6 +13,24 @@ A rule is not weaker for having its reasoning here. It is the same reasoning, in
 reader goes when the rule alone is not enough — which is the minority of the time, and was
 costing every reader the whole essay every time.
 
+## commit-names-the-model
+
+Which model wrote a commit was recorded only because one harness adds the line by default. Over
+22 derived repositories, 18,240 non-merge commits name an agent this way and 1,839 carry neither
+that nor a yidam tool's signal (#2924). Nothing can say which of the 1,839 a person wrote. A
+default can be turned off or reworded, another harness may have none, and the record would stop
+with no sign of it. So the rule is the corpus's, whatever the harness does.
+
+The trailer is the one git hosts and harnesses already write and read. A family of `Agent-*` keys
+would say the same thing where nothing looks. A session id is left out of it: it points outside
+the repository, a reader cannot open it, and in a public history it is permanent.
+
+The line is provenance, which Article III keeps, and not standing, which Article II refuses to
+draw from the model that produced a position. A claim is weighed the same with it or without it.
+
+A missing line is not evidence of a person. That is also why no check asks for one: a person's
+commit has none either, and a finding could not tell the two apart.
+
 ## claim-tag-malformed
 
 `[verified — Pearl 2009]` is not a tag, and the reason is mechanical: the counters match the

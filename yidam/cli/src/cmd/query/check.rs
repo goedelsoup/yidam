@@ -124,6 +124,8 @@ pub mod diagnostic_code {
     pub const NARROWED: DiagnosticCode = DiagnosticCode("narrowed");
     /// A dependency whose own ontology cannot answer the query, named rather than failed.
     pub const CORPUS_EXCLUDED: DiagnosticCode = DiagnosticCode("corpus-excluded");
+    /// A dependency files a class the query named under another slug, and was asked for that one.
+    pub const CLASS_RESOLVED: DiagnosticCode = DiagnosticCode("class-resolved");
     /// The vocabulary moved between the revision asked about and HEAD.
     pub const ONTOLOGY_MOVED: DiagnosticCode = DiagnosticCode("ontology-moved");
 
@@ -139,6 +141,7 @@ pub mod diagnostic_code {
         UNDECLARED_RELATIONSHIP,
         NARROWED,
         CORPUS_EXCLUDED,
+        CLASS_RESOLVED,
     ];
 }
 

@@ -5,6 +5,7 @@
 //! *what is asked*, as functions whose names are questions a corpus has. Nothing outside
 //! [`run`] spawns git, and `tests/suite/git_spawns.rs` holds that.
 
+pub(crate) mod asked;
 #[cfg(test)]
 pub(crate) mod fixture;
 mod listing;
@@ -12,6 +13,8 @@ pub mod run;
 pub(crate) mod subjects;
 
 use std::path::Path;
+
+use anyhow::Result;
 
 pub(crate) use listing::{named_changes, object_header, patch_path, raw_changes, RawChange};
 pub use run::Git;
@@ -176,17 +179,10 @@ pub fn history_is_whole(root: &Path) -> bool {
 ///
 /// `false` when there is no repository at all: nothing to be the top of.
 pub(crate) fn is_repository_root(root: &Path) -> bool {
-    let Some(top) = Git::new(root)
-        .args(["rev-parse", "--show-toplevel"])
-        .try_run()
-        .filter(|s| !s.is_empty())
-    else {
+    let Some(top) = toplevel(Git::new(root)) else {
         return false;
     };
-    match (
-        std::fs::canonicalize(root),
-        std::fs::canonicalize(Path::new(&top)),
-    ) {
+    match (std::fs::canonicalize(root), std::fs::canonicalize(top)) {
         (Ok(a), Ok(b)) => a == b,
         // A path that cannot be resolved is not one we can claim is the repository root.
         _ => false,
@@ -372,27 +368,121 @@ pub(crate) fn parse_phase_refs(out: &str, remotes: &[String]) -> Vec<PhaseRef> {
 /// still counted here but will not be counted in CI — push it, or accept the disagreement.
 /// And a developer whose remote-tracking refs are stale sees what their last fetch saw.
 pub fn phase_refs(root: &Path) -> Vec<PhaseRef> {
-    Git::new(root)
+    read_phase_refs(root).unwrap_or_default()
+}
+
+/// A failure as a finding can carry it: the subcommand and git's own words.
+///
+/// The runner's error names the whole invocation, which holds the absolute path of the
+/// corpus. A finding's text is written into the baseline, where that path would differ on
+/// every machine. Where git died of an earlier failure, as a partial clone does when it cannot
+/// fetch, the last thing it said is the one about this call.
+pub(crate) fn said(call: &str, why: &anyhow::Error) -> anyhow::Error {
+    let root = why.root_cause().to_string();
+    let words = root
+        .split_once(" failed: ")
+        .map_or(root.as_str(), |(_, w)| w)
+        .trim();
+    let last = words.rfind("\nfatal: ").map_or(words, |at| &words[at..]);
+    anyhow::anyhow!("`git {call}` failed: {}", last.trim())
+}
+
+/// [`phase_refs`], or why git could not list them (#3106).
+///
+/// Git leaves a ref it cannot read out of the listing, warns, and exits zero. Where that is an
+/// inquiry branch the listing is short by it, and this is an error (#3138).
+pub(crate) fn read_phase_refs(root: &Path) -> Result<Vec<PhaseRef>> {
+    let out = Git::new(root)
         .args([
             "for-each-ref",
             "--format=%(refname:short)",
             "refs/heads",
             "refs/remotes",
         ])
-        .try_run()
-        .map(|s| parse_phase_refs(&s, &remotes(root)))
-        .unwrap_or_default()
+        .output()?;
+    let heard = String::from_utf8_lossy(&out.stderr);
+    if !out.status.success() {
+        anyhow::bail!("git for-each-ref failed: {}", heard.trim());
+    }
+    let remotes = remotes(root);
+    let broken = heard.lines().find(|line| {
+        line.rsplit_once(" refs/").is_some_and(|(_, name)| {
+            let short = name
+                .strip_prefix("heads/")
+                .or(name.strip_prefix("remotes/"));
+            short.is_some_and(|short| !parse_phase_refs(short, &remotes).is_empty())
+        })
+    });
+    if let Some(line) = broken {
+        anyhow::bail!("git for-each-ref failed: {}", with_remedy(line.trim()));
+    }
+    Ok(parse_phase_refs(
+        &String::from_utf8_lossy(&out.stdout),
+        &remotes,
+    ))
+}
+
+/// Git's warning about a ref it cannot read, and how to clear it.
+///
+/// `git update-ref -d`, `git branch -d` and `git fetch --prune` all fail on a ref file that is
+/// empty, so the file is what to delete. It is named under the git common directory and not in
+/// full, for the reason [`said`] leaves the corpus's path out. A local branch's own reflog
+/// cannot be shown either while its ref is broken, so the message names the log's file.
+fn with_remedy(warning: &str) -> String {
+    let Some((_, name)) = warning.rsplit_once(" refs/") else {
+        return warning.to_string();
+    };
+    let delete = format!("delete the file `refs/{name}`");
+    let at = "in the directory `git rev-parse --git-common-dir` prints";
+    if name.starts_with("remotes/") {
+        return format!(
+            "{warning}. To clear it, {delete} {at}. The next `git fetch` restores the branch if \
+             the remote still has it"
+        );
+    }
+    // The commit first: deleting the file is what loses the last pointer to it.
+    format!(
+        "{warning}. This is a local branch, so first look its commit up in the reflog: the last \
+         line of `logs/refs/{name}` {at}, or `git reflog`. Then {delete} there to clear it"
+    )
 }
 
 /// The branch bounded work settles onto: `main` if it exists, else `master`.
+///
+/// For the text of a hint, where `None` is a placeholder. What decides anything asks
+/// [`read_base_branch`].
 pub(crate) fn base_branch(root: &Path) -> Option<String> {
-    ["main", "master"].into_iter().find_map(|name| {
-        Git::new(root)
-            .args(["rev-parse", "--verify", "--quiet"])
-            .rev(name)
-            .succeeded()
-            .then(|| name.to_string())
-    })
+    ["main", "master"]
+        .into_iter()
+        .find(|name| names_commit(root, name).unwrap_or(false))
+        .map(str::to_string)
+}
+
+/// [`base_branch`], or why git could not say which there is (#3106).
+pub(crate) fn read_base_branch(root: &Path) -> Result<Option<String>> {
+    for name in ["main", "master"] {
+        if names_commit(root, name)? {
+            return Ok(Some(name.to_string()));
+        }
+    }
+    Ok(None)
+}
+
+/// Whether `rev` names an object here. `rev-parse --quiet` exits 1 where it names none, which
+/// is an answer; any other failure is not one.
+pub(crate) fn names_commit(root: &Path, rev: &str) -> Result<bool> {
+    let out = Git::new(root)
+        .args(["rev-parse", "--verify", "--quiet"])
+        .rev(rev)
+        .output()?;
+    match out.status.code() {
+        Some(0) => Ok(true),
+        Some(1) => Ok(false),
+        _ => anyhow::bail!(
+            "git rev-parse failed: {}",
+            String::from_utf8_lossy(&out.stderr).trim()
+        ),
+    }
 }
 
 /// The baseline, and every ref already an ancestor of it, read in one `for-each-ref`.
@@ -412,30 +502,29 @@ pub(crate) struct Baseline {
 }
 
 impl Baseline {
-    /// Read the baseline and its ancestry, or an empty one where there is no baseline.
-    pub fn read(root: &Path) -> Self {
-        Self::at(root, base_branch(root))
+    /// Read the baseline and its ancestry, or an empty one where there is no baseline. An error
+    /// where git could not say: read as empty, every branch that landed is one in flight (#3138).
+    pub fn read(root: &Path) -> Result<Self> {
+        let base = read_base_branch(root).map_err(|why| said("rev-parse", &why))?;
+        Self::at(root, base)
     }
 
     /// The same, of the branch `name`: an elector's position is a baseline too.
-    fn at(root: &Path, name: Option<String>) -> Self {
-        let merged = name
-            .as_deref()
-            .and_then(|b| {
-                Git::new(root)
-                    .arg("for-each-ref")
-                    .arg(format!("--merged={b}"))
-                    .args(["--format=%(refname:short)", "refs/heads", "refs/remotes"])
-                    .lines()
-            })
-            .unwrap_or_default()
-            .into_iter()
-            .collect();
-        Self {
+    fn at(root: &Path, name: Option<String>) -> Result<Self> {
+        let merged = match name.as_deref() {
+            Some(b) => Git::new(root)
+                .arg("for-each-ref")
+                .arg(format!("--merged={b}"))
+                .args(["--format=%(refname:short)", "refs/heads", "refs/remotes"])
+                .run()
+                .map_err(|why| said("for-each-ref", &why))?,
+            None => String::new(),
+        };
+        Ok(Self {
             name,
-            merged,
+            merged: merged.lines().map(str::to_string).collect(),
             cherries: Default::default(),
-        }
+        })
     }
 
     /// Answer [`is_rewritten`]'s `git cherry` for every ref of `refs` that will ask it, in one
@@ -501,7 +590,7 @@ impl Baselines {
         root: &Path,
         refs: &[PhaseRef],
         recorded: &std::collections::HashMap<String, String>,
-    ) -> Self {
+    ) -> Result<Self> {
         let of: std::collections::HashMap<String, String> = recorded
             .iter()
             .filter_map(|(phase, name)| {
@@ -511,23 +600,23 @@ impl Baselines {
                 Some((phase.clone(), position.git_ref.clone()))
             })
             .collect();
-        let mut default = Baseline::read(root);
+        let mut default = Baseline::read(root)?;
         default.read_cherries(root, refs.iter().filter(|r| !of.contains_key(&r.git_ref)));
         let mut positions = std::collections::HashMap::new();
         for name in of.values() {
             if positions.contains_key(name) {
                 continue;
             }
-            let mut base = Baseline::at(root, Some(name.clone()));
+            let mut base = Baseline::at(root, Some(name.clone()))?;
             let onto = |r: &&PhaseRef| of.get(&r.git_ref) == Some(name);
             base.read_cherries(root, refs.iter().filter(onto));
             positions.insert(name.clone(), base);
         }
-        Self {
+        Ok(Self {
             default,
             positions,
             of,
-        }
+        })
     }
 
     /// Whether `git_ref` is compared with the position its record names, and not by default.
@@ -885,6 +974,17 @@ pub(crate) fn phase_tally(root: &Path, refs: &[PhaseRef], base: &Baselines) -> P
     tally
 }
 
+/// The top of the repository `git` asks about, or `None` outside one.
+///
+/// Only the newline git ends its answer with is taken off: a directory name may end in a space
+/// (#2952).
+pub(crate) fn toplevel(git: Git) -> Option<std::path::PathBuf> {
+    let out = git.args(["rev-parse", "--show-toplevel"]).output().ok()?;
+    let text = String::from_utf8_lossy(&out.stdout);
+    let top = text.strip_suffix('\n').unwrap_or(&text);
+    (out.status.success() && !top.is_empty()).then(|| top.into())
+}
+
 /// Where `root` sits in its git repository: `sub/`, and empty at the top.
 ///
 /// Git reads `<rev>:<path>` from the top of the repository, so this goes in front of a path
@@ -975,7 +1075,7 @@ mod tests {
             git_ref: branch.to_string(),
             kind: RefKind::Phase,
         };
-        ref_state(root, &r, &Baseline::read(root))
+        ref_state(root, &r, &Baseline::read(root).unwrap())
     }
 
     /// The whole of #773 in one table, over the three merges git can perform.
@@ -1130,7 +1230,10 @@ mod tests {
             git_ref: "ma/auditor".to_string(),
             kind: RefKind::Position,
         };
-        assert_eq!(ref_state(root, &r, &Baseline::read(root)), "position");
+        assert_eq!(
+            ref_state(root, &r, &Baseline::read(root).unwrap()),
+            "position"
+        );
     }
 
     /// Every state `ref_state` actually returns is on the roster the schema is checked against.
@@ -1156,7 +1259,7 @@ mod tests {
         git(root, &["branch", "ma/auditor", "main"]);
         let mut seen: Vec<&str> = Vec::new();
         for r in phase_refs(root) {
-            let st = ref_state(root, &r, &Baseline::read(root));
+            let st = ref_state(root, &r, &Baseline::read(root).unwrap());
             assert!(
                 REF_STATES.contains(&st),
                 "`{st}` is not on REF_STATES, so the schema comparison cannot see it"
@@ -1328,14 +1431,14 @@ mod tests {
         squash_merge(root, "phase/squash", "phase: squash");
         let refs = phase_refs(root);
 
-        let mut base = Baseline::read(root);
+        let mut base = Baseline::read(root).unwrap();
         base.read_cherries(root, &refs);
         assert_eq!(
             base.cherries.len(),
             5,
             "five unsettled refs is more than the batch costs, so it is read"
         );
-        let plain = Baseline::read(root);
+        let plain = Baseline::read(root).unwrap();
         for r in &refs {
             assert_eq!(
                 ref_state(root, r, &base),
@@ -1347,7 +1450,7 @@ mod tests {
 
         git(root, &["branch", "-D", "phase/active", "phase/partial"]);
         let refs = phase_refs(root);
-        let mut base = Baseline::read(root);
+        let mut base = Baseline::read(root).unwrap();
         base.read_cherries(root, &refs);
         assert!(
             base.cherries.is_empty(),
@@ -1377,7 +1480,7 @@ mod tests {
         squash_merge(root, "phase/squash", "phase: squash");
         git(root, &["branch", "ma/auditor", "main"]);
         let refs = phase_refs(root);
-        let base = Baselines::read(root, &refs, &std::collections::HashMap::new());
+        let base = Baselines::read(root, &refs, &std::collections::HashMap::new()).unwrap();
         let t = phase_tally(root, &refs, &base);
         assert_eq!(t.settled, 1, "{t:?}");
         assert_eq!(t.rewritten, 2, "{t:?}");
@@ -1730,5 +1833,22 @@ origin/rigpa/payload-budget
         assert_eq!(genesis_date(&source), genesis_date(&source));
         assert_ne!(genesis_date(&source), UNKNOWN_COMMIT);
         assert_eq!(genesis_message(&clone), "");
+    }
+
+    /// `rev-parse --quiet` says by its exit code whether there is no such branch or no answer.
+    #[test]
+    fn a_base_branch_git_cannot_look_up_is_not_one_that_is_absent() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let root = tmp.path();
+        fixture::init(root);
+        assert_eq!(read_base_branch(root).unwrap(), None);
+        fixture::write(root, "a", "a");
+        fixture::commit(root, "genesis");
+        assert_eq!(read_base_branch(root).unwrap().as_deref(), Some("main"));
+
+        fixture::write(root, ".git/packed-refs", "garbage\n");
+        let why = read_base_branch(root).unwrap_err().to_string();
+        assert!(why.contains("packed-refs"), "{why}");
+        assert_eq!(base_branch(root), None);
     }
 }

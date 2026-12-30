@@ -657,7 +657,7 @@ pub(crate) struct PackageFile {
 /// record stale on every machine but the one that landed it.
 pub(crate) fn subject_digest(root: &Path) -> Result<String> {
     let mut entries = crate::deps::committed_entries(&crate::paths::yidam_corpus_dir(root))?;
-    entries.retain(|(path, _)| !path.split('/').any(|part| part.starts_with('.')));
+    entries.retain(|(path, _)| !crate::walk::has_dot_part(path));
     Ok(crate::deps::tree_digest(&entries))
 }
 

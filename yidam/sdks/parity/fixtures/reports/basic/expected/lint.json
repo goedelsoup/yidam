@@ -1140,6 +1140,14 @@
       "violations": []
     },
     {
+      "id": "goal-node-missing",
+      "title": "Benchmark goal expecting a node that does not exist",
+      "severity": "warn",
+      "rationale": "<RATIONALE>",
+      "escalation_eligible": false,
+      "violations": []
+    },
+    {
       "id": "calculator-script",
       "title": "a declared calculator reads, and invokes no macro",
       "severity": "error",

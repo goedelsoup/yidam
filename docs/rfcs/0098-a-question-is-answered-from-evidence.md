@@ -7,14 +7,16 @@
 - **Relates to:**
   - RFC-0022 (which settled that the CLI calls no remote model and that a model's verdict
     gates nothing). Both decisions are kept, and §3 and §2.4 lean on them.
-  - RFC-0007, RFC-0033 and RFC-0060 (the index layer, the remote index and passages). This
-    RFC reads the index they build and changes none of them.
+  - RFC-0007 (the index layer)
+  - RFC-0033 (the remote index)
+  - RFC-0060 (passages). This RFC reads the index they build and changes none of them.
   - RFC-0018 (the query surface). §4 has a model write a query, and the shipped parser decides
     whether it is one.
   - RFC-0017 (claims and their standing). §1 carries a claim's standing into the evidence, and
     §2.3 prints it.
-  - RFC-0026, RFC-0042 and RFC-0079 (runs, calculators and `intersect`). §1.3 reads what they
-    committed and runs none of them.
+  - RFC-0026 (runs)
+  - RFC-0042 (calculators)
+  - RFC-0079 (`intersect`). §1.3 reads what they committed and runs none of them.
   - RFC-0005 (the MCP tool contract). §1.5 adds one read tool to it.
   - RFC-0003 (the light binary). §1 and §2 must run in it.
   - RFC-0077 (`covers`). §1.2 uses it as the first step.

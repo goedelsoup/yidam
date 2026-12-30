@@ -176,21 +176,24 @@ missing corpus reports a corpus that is missing rather than an install that fail
 the reader to the wrong file. Running the task on its own and reading its exit code is the only
 form that distinguishes the two.
 
-## tonpa-ignore-unsettled
+## tonpa-copies-are-ignored
 
-Both answers are defensible and neither has been tested against a real dependency. Committing
-`.yidam/tonpa/` makes a clone reproducible without a network and makes the dependency's text
-citable by line from this repository's own history; ignoring it keeps one corpus out of another's
-history and leaves `tonpa.lock` as the only record, which is what a lock file is for.
+Both answers were defensible while no repository had a dependency. Committing `.yidam/tonpa/`
+makes a clone reproducible without a network and makes the dependency's text citable by line from
+this repository's own history; ignoring it keeps one corpus out of another's history and leaves
+`tonpa.lock` as the only record, which is what a lock file is for.
 
-What is measurable today is that the question has not arisen: of the derived repositories
-surveyed, none declares a dependency — no `.yidam/tonpa.toml` exists anywhere, so nothing has
-ever been unpacked under `.yidam/tonpa/` and nothing has ever been staged from it. The gitignore
-template's own organising principle is a list of things that appear in a working tree without
-anyone putting them there, in a repository that stages indiscriminately by protocol, and a fetched
-bundle fits that description. It is not listed. Recording the omission is more honest than
-resolving it from the template side, because the first repository to install a dependency is the
-one that will have the evidence.
+The first pinned corpus settled it. Its copy left 813 untracked files for the next prescribed
+`git add -A` to stage, in a repository that stages indiscriminately by protocol, and the gitignore
+template lists what appears in a working tree without anyone putting it there. The entry is
+`.yidam/tonpa/*/` and not the whole directory, so the lock stays tracked.
+
+The cost falls on a pinned path. A fetched bundle is rebuilt anywhere from its URL and the lock's
+hash. A pinned path is rebuilt from the sibling's object store, and a fresh clone on a runner has
+no sibling: the lock names a commit that nothing there can read. The local gate passes on the
+ignored copy and the same gate in CI reports each citation into the dependency as unresolved.
+A `remote` beside `rev` closes that: `tonpa install` fetches the locked commit from it where there
+is no sibling, holds it to the lock's digest, and the scaffolded workflow installs before it lints.
 
 ## refs-hold-the-corpus-not-the-argument
 

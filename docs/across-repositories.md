@@ -199,7 +199,7 @@ cat ../correction.json
 
 **Read both booleans.** `holds` means there were no findings. `gates`
 means at least one finding would fail lint. A successful MCP request can
-return a failing citation. The [handler](../yidam/cli/src/cmd/serve/tools.rs)
+return a failing citation. The [handler](../yidam/cli/src/cmd/serve/claims.rs)
 and [lint](../yidam/cli/src/cmd/lint/citations.rs) use the same citation checks.
 
 - `external-citation-pin-moved` warns when the recorded and installed commits differ.

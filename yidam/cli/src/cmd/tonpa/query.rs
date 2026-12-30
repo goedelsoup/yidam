@@ -321,6 +321,15 @@ pub async fn cmd_install(tonpa_dir: &Path, config_path: &Path, lock_path: &Path)
             failed.push(name.clone());
             continue;
         }
+        // A remote is where a pin is fetched from, so only a pinned path has one (#3088).
+        if let (Some(remote), None) = (&dep.remote, dep.pinned_path()) {
+            crate::stderr::log_line!(
+                "  FAIL {name}: {}",
+                super::pinned::remote_needs_a_pin(remote)
+            );
+            failed.push(name.clone());
+            continue;
+        }
         // Before the copy is verified, which would read it through the link.
         if !dep.is_live_path() {
             if let Err(e) = refuse_links(tonpa_dir, name) {
@@ -367,18 +376,40 @@ pub async fn cmd_install(tonpa_dir: &Path, config_path: &Path, lock_path: &Path)
                     continue;
                 }
             }
+            // The sibling when it is here, and its remote when it is not (#3088): a runner
+            // that checked out this repository alone has the lock and no sibling.
             let sibling = crate::worktree::sibling(&root_of(tonpa_dir), rel);
-            match super::pinned::materialize(
+            let token = super::install::token_for(&crate::env::Env::process(), name);
+            let installed = super::pinned::objects(
                 name,
-                rel,
                 &sibling,
+                dep.remote.as_deref(),
                 rev,
-                dep.export.as_deref(),
                 tonpa_dir,
-                existing.as_ref(),
-            ) {
-                Ok(locked) => {
-                    println!("  installed {name} (pinned path → {rel} @ {})", short(rev));
+                token.as_ref(),
+            )
+            .and_then(|objects| {
+                let locked = super::pinned::materialize(
+                    name,
+                    rel,
+                    objects.path(),
+                    rev,
+                    dep.export.as_deref(),
+                    tonpa_dir,
+                    existing.as_ref(),
+                )?;
+                Ok((locked, objects.fetched()))
+            });
+            match installed {
+                Ok((locked, fetched)) => {
+                    let from = match (&dep.remote, fetched) {
+                        (Some(remote), true) => format!(", fetched from {remote}"),
+                        _ => String::new(),
+                    };
+                    println!(
+                        "  installed {name} (pinned path → {rel} @ {}{from})",
+                        short(rev)
+                    );
                     lock.packages.retain(|p| p.name != *name);
                     lock.packages.push(locked);
                     changed = true;
@@ -664,7 +695,9 @@ async fn update_fetched(
     println!("Updating {n} …");
     let (url, latest) = match &dep.github {
         Some(github) => {
-            let tag = latest_tag(&github_base(&crate::env::Env::process())?, github).await?;
+            let env = crate::env::Env::process();
+            let token = super::install::token_for(&env, n);
+            let tag = latest_tag(&github_base(&env)?, github, token.as_ref()).await?;
             let at = Dependency {
                 tag: Some(tag.clone()),
                 ..dep.clone()

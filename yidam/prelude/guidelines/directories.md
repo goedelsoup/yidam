@@ -416,12 +416,12 @@ The corpora this one depends on, and where they land. Absent in a repository tha
 other corpus, which is the ordinary state.
 
 `.yidam/tonpa.toml` is the declaration — one entry per dependency, naming it and where it comes
-from. `.yidam/tonpa/` is where the fetched ones are unpacked, one directory per package, each
-holding the `bundle.yiz` it came from alongside the corpus extracted out of it.
+from. `.yidam/tonpa/` is where an installed one is written, one directory per package; a
+fetched one holds the `bundle.yiz` it came from alongside the corpus extracted out of it.
 `.yidam/tonpa/tonpa.lock` pins what was resolved, and **is committed**: it is the record of
 which bytes this repository read.
 
-**Two kinds of dependency, and the difference is only where the corpus is read from:**
+**Three kinds of dependency, and the difference is only where the corpus is read from:**
 
 - **Fetched** — a `.yiz` bundle downloaded, hashed against the lock, and unpacked into
   `.yidam/tonpa/<name>/`. Reproducible, pinned, and stale by construction: it is whatever was
@@ -430,6 +430,8 @@ which bytes this repository read.
   because hashing a working tree that changes under you records nothing. This is the only form
   that supports a development loop: an edit in the producer is visible in the consumer without
   cutting a release.
+- **Pinned path** — a sibling read at a commit, `rev = "<sha>"` beside `path`. The corpus at
+  that commit is written into `.yidam/tonpa/<name>/` and locked; the working tree is not read.
 
 ```
 mise run tonpa-install    # fetch what tonpa.toml declares; re-runnable
@@ -442,17 +444,19 @@ own and read its exit code. [why](directories.evidence.md#tonpa-install-exits-qu
 
 **Reading a dependency needs no network, and the light build can do it.** The `tonpa` feature
 buys resolving, fetching and locking. `query --across`, `retrieve` and `get_node` read a
-corpus already on disk, and a path dependency is never on disk under `.yidam/tonpa/` at all —
-its declaration is the only record it exists.
+corpus already on disk, and an unpinned path dependency is never on disk under `.yidam/tonpa/`
+at all — its declaration is the only record it exists.
 
 **A `cites:` into a dependency is a claim about text at a pin, and cannot be checked by
 reading.** The package may be installed at a different pin than the one you are about to write,
 and a `span:` is a claim about text no read-tool checks. `yidam lint` decides it; the
 `citing-a-dependency` skill and the MCP `check_citation` tool answer it before you write it.
 
-**Whether `.yidam/tonpa/` should be committed is not settled here.** The gitignore template
-does not name it, and no derived repository has yet declared a dependency.
-[why](directories.evidence.md#tonpa-ignore-unsettled)
+**The directories under `.yidam/tonpa/` are ignored; only `tonpa.lock` is committed.** A copy
+exists where `tonpa install` ran. A pinned path installs beside its sibling, or from the
+`remote` its declaration names. On a CI runner one with neither fails every `cites:` into it.
+A private dependency is read with the token in `YIDAM_TONPA_TOKEN`.
+[why](directories.evidence.md#tonpa-copies-are-ignored)
 
 ---
 
@@ -857,6 +861,9 @@ epistemic commit.** [why](directories.evidence.md#epistemic-runs-have-no-escape-
 **Credentials are named, never carried.** A capability declares which secret it needs by name,
 in `pass_env`; the value arrives from the environment. Nothing undeclared does. A committed file is not a place for a secret — the same
 rule `.yidam/vault` states for bytes.
+
+**A step has a deadline.** Its process is killed after ten minutes, with what it started, and
+nothing is committed. A step that needs longer declares `deadline_seconds`.
 
 ### `.yidam/runs/`
 

@@ -12,7 +12,7 @@
 - **Versioning layers touched:** SDK+parity (one parser, three languages) / tooling (every surface that builds or splits an id) / **MCP contract** (§4.1 adds a slot to the resource namespace — a minor bump, in all three copies). No on-disk format change: `links:` and `cites:` keep their shapes.
 - **Amended 2026-09-09 (#777):** the precondition below is weaker than this RFC first claimed, and §4.1 and §4.6 move with it. Two of sixteen measured corpora do not satisfy it, so the parser reports conformance instead of assuming it.
 - **Precondition, landed:** `name-not-a-slug` (#775). A grammar over names cannot be specified while a name may contain a space; that check makes the character set an invariant **of a corpus that passes lint** — which is not every corpus. See the amendment in §4.1.
-- **Downstream reference case:** `goedelsoup/ohio-education-funding` (129 nodes, 168 crate references folded into evidence-tag details). The tag measurements below are over thirteen corpora, on maturity grounds; §4.1's conformance measurement is over all sixteen with tracked nodes, because that question is about adoption rather than practice
+- **Downstream reference case:** `goedelsoup/ohio-education-funding` (129 nodes, 168 crate references folded into evidence-tag details). The tag measurements below are over thirteen corpora, on maturity grounds; §4.1's conformance measurement is over all sixteen with tracked nodes, because that question is about adoption rather than practice.
 
 ## Summary
 
@@ -20,7 +20,7 @@ A corpus node has **eleven** string forms across this repository. Two of them ca
 corpus a node came from, one can say which revision, and none can say both. The forms are not
 alternatives a caller chooses between — they are what different surfaces invented independently
 because there was no first form to reuse, and one of them,
-[`find_node`](../../yidam/cli/src/cmd/serve/tools.rs#L683), already accepts three spellings that
+[`find_node`](../../yidam/cli/src/cmd/serve/resolve.rs#find_node), already accepts three spellings that
 no contract mentions. An ad-hoc resolver is what an absent grammar looks like from the inside.
 
 The absence has a second face. A derived corpus folded 168 crate paths and 145 catalog and node
@@ -43,26 +43,26 @@ this* — holds a collection kind. `yidam://graph/summary`, `yidam://skills/<nam
 `yidam://decisions/<name>` do the same with three more kinds. There is nowhere left to put a
 corpus.
 
-That is not a latent tidiness issue. [`resources.rs:56`](../../yidam/cli/src/cmd/serve/resources.rs#L56)
+That is not a latent tidiness issue. [`resources::list`](../../yidam/cli/src/cmd/serve/resources.rs#list)
 interpolates `node.id` into the URI, and the loop it sits in reads `state.nodes` only —
-[`dep_nodes`](../../yidam/cli/src/cmd/serve/mod.rs#L119) is a separate field by deliberate design.
+[`dep_nodes`](../../yidam/cli/src/cmd/serve/mod.rs#ServerState::dep_nodes) is a separate field by deliberate design.
 So a dependency node has **no resource URI at all**, while
-[`find_any_node`](../../yidam/cli/src/cmd/serve/tools.rs#L729) reads one happily by its qualified
+[`find_any_node`](../../yidam/cli/src/cmd/serve/resolve.rs#find_any_node) reads one happily by its qualified
 id. One server answers a question through its tool surface that its resource surface cannot
 address, and RFC-0005 declares the scheme normative without mentioning dependencies.
 
 ### 2 — The RDF export mints subjects in a scheme nothing can dereference
 
-[`instance_iri`](../../yidam/cli/src/cmd/export_rdf.rs#L173) types every instance at
-`yidam://corpus/<class>/<name>` and [`dataset_iri`](../../yidam/cli/src/cmd/export_rdf.rs#L379)
+[`instance_iri`](../../yidam/cli/src/cmd/export_rdf.rs#instance_iri) types every instance at
+`yidam://corpus/<class>/<name>` and [`dataset_iri`](../../yidam/cli/src/cmd/export_rdf.rs#build_view)
 names the dataset with a bare authority. No RDF consumer can follow either, and two corpora
 holding `concept/foo` mint the same subject. The export already knows the distinction it is
 failing to apply: *"gets it as a literal rather than a parse failure"*
-([`export_rdf.rs:493-498`](../../yidam/cli/src/cmd/export_rdf.rs#L493-L498)) — the export tests a
+([`build_graph`](../../yidam/cli/src/cmd/export_rdf.rs#build_graph)) — the export tests a
 foreign alignment IRI for a scheme it can dereference and demotes it to a literal when it fails.
 It applies that test to other people's IRIs and not to its own.
 
-Separately, [`YIDAM_NS`](../../yidam/cli/src/cmd/export_rdf.rs#L23) was
+Separately, [`YIDAM_NS`](../../yidam/cli/src/cmd/export_rdf.rs#YIDAM_NS) was
 `https://yidam.dev/ontology#`, and that domain does not resolve — `curl` answers 000, not 404. It
 shipped in every corpus's exported triples, which is worse than a dead link: an unowned namespace
 already published in other people's data is registrable by a stranger, who would then be
@@ -71,7 +71,7 @@ authoritative for terms this project minted.
 > **Resolved 2026-09-09 (P3).** Both halves. The namespace moved to
 > `https://goedelsoup.github.io/yidam/ontology#`, the one origin with a demonstrated 200 — decision
 > B's owned origin behind one constant. Subjects became `urn:yidam:<corpus>/<kind>/<path>`, derived
-> by re-scheming [`render_reference`](../../yidam/sdks/rust/src/uri.rs#L357)'s output rather
+> by re-scheming [`render_reference`](../../yidam/sdks/rust/src/uri.rs#render_reference)'s output rather
 > than assembled a second time, and the dataset became `urn:yidam:<corpus>` — an authority with no
 > path, because a corpus is what references are resolved *against* and not a thing inside one.
 >
@@ -117,28 +117,28 @@ authoritative for terms this project minted.
 
 ### 3 — Only a struct can say *which corpus, at which revision*
 
-[`qualified_id`](../../yidam/cli/src/model.rs#L815) renders `pkg::class/name` and is the only
-string form carrying a corpus. [`ExternalCitation`](../../yidam/sdks/rust/src/corpus.rs#L83)
+[`qualified_id`](../../yidam/cli/src/model.rs#NodeView::qualified_id) renders `pkg::class/name` and is the only
+string form carrying a corpus. [`ExternalCitation`](../../yidam/sdks/rust/src/corpus.rs#ExternalCitation)
 carries `package`, `node`, `commit` and `tag` — the only identifier in the system that can name a
 foreign node at a known revision, and it is four fields rather than a string, so it cannot appear
 in a resource URI, an RDF subject, a query result, or a rendered citation. Meanwhile
-[`link_target`](../../yidam/cli/src/corpus/id.rs#L80) resolves an on-disk edge from a
+[`link_target`](../../yidam/cli/src/corpus/id.rs#link_target) resolves an on-disk edge from a
 relative path, which is a *fifth* convention, and unrelated to any of the above.
 
 ### 4 — Eleven forms, and the count is the argument
 
 | Form | Built by | Corpus? | Revision? |
 |---|---|---|---|
-| `class/name` | [`corpus_nodes`](../../yidam/cli/src/model.rs#L851-L887) | — | — |
-| `pkg::class/name` | [`qualified_id`](../../yidam/cli/src/model.rs#L815) | yes | — |
-| `.yidam/corpus/class/name.yml` | tolerated by [`find_node`](../../yidam/cli/src/cmd/serve/tools.rs#L683) | — | — |
-| `../other-class/thing.yml` | [`link_target`](../../yidam/cli/src/corpus/id.rs#L80) | — | — |
-| `yidam://corpus/class/name` | [`resources.rs:56`](../../yidam/cli/src/cmd/serve/resources.rs#L56) | — | — |
-| the same string as an RDF subject | [`instance_iri`](../../yidam/cli/src/cmd/export_rdf.rs#L173) | — | — |
-| `file:///…/class/name.yml` | [`path_to_uri`](../../yidam/cli/src/cmd/lsp.rs#L157) | n/a | — |
-| `/node/class/name` | [`nodeHref`](../../yidam/editors/web/src/lib/graph.ts#L202-L203) | — | — |
+| `class/name` | [`corpus_nodes`](../../yidam/cli/src/model.rs#corpus_nodes) | — | — |
+| `pkg::class/name` | [`qualified_id`](../../yidam/cli/src/model.rs#NodeView::qualified_id) | yes | — |
+| `.yidam/corpus/class/name.yml` | tolerated by [`find_node`](../../yidam/cli/src/cmd/serve/resolve.rs#find_node) | — | — |
+| `../other-class/thing.yml` | [`link_target`](../../yidam/cli/src/corpus/id.rs#link_target) | — | — |
+| `yidam://corpus/class/name` | [`resources::list`](../../yidam/cli/src/cmd/serve/resources.rs#list) | — | — |
+| the same string as an RDF subject | [`instance_iri`](../../yidam/cli/src/cmd/export_rdf.rs#instance_iri) | — | — |
+| `file:///…/class/name.yml` | [`path_to_uri`](../../yidam/cli/src/cmd/lsp.rs#path_to_uri) | n/a | — |
+| `/node/class/name` | [`nodeHref`](../../yidam/editors/web/src/lib/graph.ts#nodeHref) | — | — |
 | a GraphML `node id` | `export_graphml.rs` | — | — |
-| `{package, node, commit, tag}` | [`ExternalCitation`](../../yidam/sdks/rust/src/corpus.rs#L83) | yes | yes |
+| `{package, node, commit, tag}` | [`ExternalCitation`](../../yidam/sdks/rust/src/corpus.rs#ExternalCitation) | yes | yes |
 | `<public-base>/class/name` | RFC-0027 §5, unshipped | yes | — |
 
 Nine of the eleven can say neither. Three surfaces also disagreed about *encoding* the same id
@@ -160,8 +160,8 @@ kind         node | crate | catalog | skill | decision | issue
 The corpus moves into the authority and the kind into the path, which is the minimal change that
 creates the slot §1 lacks. `<path>` is `<class>/<name>` for `node` and a single segment for the
 others. Every segment in a **conforming** corpus is a slug — the rule
-[`name_not_a_slug`](../../yidam/cli/src/cmd/lint/checks/instances.rs#L260) reports against, through its
-predicate [`is_slug`](../../yidam/sdks/rust/src/uri.rs#L132) — so **no percent-encoding is
+[`name_not_a_slug`](../../yidam/cli/src/cmd/lint/checks/instances.rs#name_not_a_slug) reports against, through its
+predicate [`is_slug`](../../yidam/sdks/rust/src/uri.rs#is_slug) — so **no percent-encoding is
 required anywhere in this grammar**, which is why there is one string form and not one per
 encoder.
 
@@ -256,7 +256,7 @@ corpus and an offline clone, none of which have a host. A locator must be follow
 ### 4.3 — A revision is a pin, not identity
 
 `x` and `x@abc` denote the same node in two states, and the resolver reports which it returned.
-[`ExternalCitation`](../../yidam/sdks/rust/src/corpus.rs#L83) already settled this by
+[`ExternalCitation`](../../yidam/sdks/rust/src/corpus.rs#ExternalCitation) already settled this by
 holding `node` and `commit` as two fields; following the split means no existing identifier
 changes meaning, where folding the revision into identity would silently make every id in every
 corpus name something else.
@@ -296,7 +296,7 @@ wrapped around it is. Address the figure.
 ### 4.5 — The corpus name, and a collision nobody can currently see
 
 The authority is the declared package name from
-[`PackageMeta`](../../yidam/cli/src/deps.rs#L44) — the value every surface already prints. It is
+[`PackageMeta`](../../yidam/cli/src/deps.rs#PackageMeta) — the value every surface already prints. It is
 a nickname chosen by whichever repository declared the dependency, so it is unique within one
 `.yidam/tonpa/` and not globally. Rather than invent a global identifier and make every printed
 id unreadable, this RFC makes a collision **detectable**: a consumer holding two corpora that
@@ -307,7 +307,7 @@ question one layer down and the answers must not contradict.
 is actually reachable narrowed what "detectable" means. It is not two entries in one
 `.yidam/tonpa/`, which cannot exist — the directory name *is* the declared name. It is a path
 dependency and an unpacked bundle claiming one name, which
-[`resolved`](../../yidam/cli/src/deps.rs#L1116-L1154) already resolves in favour of the checkout
+[`resolved`](../../yidam/cli/src/deps.rs#resolved) already resolves in favour of the checkout
 and does so **silently**. Silence is right in the common case, where the two are one corpus in
 two forms: someone fetched a dependency and then pointed at a checkout of it to edit. It is
 wrong when they are different corpora, because then the reader is reading one while
@@ -322,11 +322,11 @@ Guessing would either invent a conflict on every bundle built before the field o
 ### 4.6 — One parser
 
 `yidam_core::uri` parses and renders the grammar and becomes the only place an identifier is
-built or split. It retires [`find_node`](../../yidam/cli/src/cmd/serve/tools.rs#L683)'s three
-tolerated spellings, [`qualified_id`](../../yidam/cli/src/model.rs#L815),
-[`instance_iri`](../../yidam/cli/src/cmd/export_rdf.rs#L173),
-[`resources.rs:56`](../../yidam/cli/src/cmd/serve/resources.rs#L56)'s prefix chain and
-[`nodeHref`](../../yidam/editors/web/src/lib/graph.ts#L202-L203)'s route builder. It lands on the
+built or split. It retires [`find_node`](../../yidam/cli/src/cmd/serve/resolve.rs#find_node)'s three
+tolerated spellings, [`qualified_id`](../../yidam/cli/src/model.rs#NodeView::qualified_id),
+[`instance_iri`](../../yidam/cli/src/cmd/export_rdf.rs#instance_iri),
+[`parse_resource`](../../yidam/cli/src/cmd/serve/resources.rs#parse_resource)'s prefix chain and
+[`nodeHref`](../../yidam/editors/web/src/lib/graph.ts#nodeHref)'s route builder. It lands on the
 parity surface, so Rust, TypeScript and Python must agree — three implementations and one shared
 case set, not one implementation.
 
@@ -346,7 +346,7 @@ about:
 
 The third, because the repository already does exactly this one layer out:
 *"gets it as a literal rather than a parse failure"*
-([`export_rdf.rs:493-498`](../../yidam/cli/src/cmd/export_rdf.rs#L493-L498)) — the export tests a foreign alignment IRI for
+([`build_graph`](../../yidam/cli/src/cmd/export_rdf.rs#build_graph)) — the export tests a foreign alignment IRI for
 a scheme it can dereference and demotes it to a literal when it fails. §2's complaint is that it
 applies that test to other people's IRIs and not to its own. Reporting conformance on our own
 identifiers is that same test, turned inward — which makes this amendment continuous with the

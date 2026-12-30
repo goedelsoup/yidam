@@ -51,8 +51,9 @@ pub(crate) fn classes(model: &DomainModel) -> Vec<Class> {
 }
 
 /// Derive the contract, turning its refusals into one error that lists them all.
-pub(crate) fn contract(model: &DomainModel) -> Result<contract::Contract> {
-    match contract::derive(&classes(model)) {
+fn contract(model: &DomainModel, pin: &crate::newer::PinAt) -> Result<contract::Contract> {
+    let classes = classes(model).into_iter().map(|c| c.explained(pin));
+    match contract::derive(&classes.collect::<Vec<_>>()) {
         Ok(c) => Ok(c),
         Err(refusals) => bail!(
             "The ontology cannot be placed in a warehouse contract as it stands. Nothing was \
@@ -88,6 +89,8 @@ pub(crate) const FEEDS_DIR: &str = ".yidam/warehouse/feeds";
 pub(crate) struct Inputs {
     pub feeds: Vec<feeds::FeedSource>,
     pub catalog: BTreeSet<String>,
+    /// Where the corpus's own pin is, for a class file that is refused (#2749).
+    pub pin: crate::newer::PinAt,
 }
 
 impl Inputs {
@@ -111,6 +114,7 @@ impl Inputs {
                     stem: stem.to_string(),
                     text: std::fs::read_to_string(&path)
                         .with_context(|| format!("reading {}", path.display()))?,
+                    pin: crate::newer::PinAt::Disk(root.to_path_buf()),
                 });
             }
         }
@@ -119,7 +123,12 @@ impl Inputs {
             .iter()
             .filter_map(|p| p.file_stem().and_then(|s| s.to_str()).map(String::from))
             .collect();
-        Ok(Self { feeds, catalog })
+        let pin = crate::newer::PinAt::Disk(root.to_path_buf());
+        Ok(Self {
+            feeds,
+            catalog,
+            pin,
+        })
     }
 }
 
@@ -332,7 +341,7 @@ pub(crate) fn render_warehouse(
     allow_breaking: bool,
     with_corpus: bool,
 ) -> Result<Rendered> {
-    let contract = contract(model)?;
+    let contract = contract(model, &inputs.pin)?;
     let (resolved, other): (Vec<_>, Vec<_>) = resolve_feeds(&contract, inputs)?
         .into_iter()
         .partition(|f| f.dialect == dialect);
@@ -452,7 +461,7 @@ pub(crate) fn render_textql(
     inputs: &Inputs,
     prefix: &str,
 ) -> Result<textql::Folder> {
-    let contract = contract(model)?;
+    let contract = contract(model, &inputs.pin)?;
     let resolved = resolve_feeds(&contract, inputs)?;
     Ok(textql::render(
         &classes(model),
@@ -526,6 +535,7 @@ mod tests {
         Inputs {
             feeds: vec![feeds::tests::source("gcp-cai", feeds::tests::CAI)],
             catalog: feeds::tests::catalog(),
+            pin: crate::newer::PinAt::Nowhere,
         }
     }
 
@@ -670,6 +680,7 @@ mod tests {
             &Inputs {
                 feeds: vec![],
                 catalog: BTreeSet::new(),
+                pin: crate::newer::PinAt::Nowhere,
             },
             NO_EXPORT.as_ref(),
             Dialect::BigQuery,
@@ -980,6 +991,7 @@ mod tests {
         Inputs {
             feeds: vec![],
             catalog: BTreeSet::new(),
+            pin: crate::newer::PinAt::Nowhere,
         }
     }
 

@@ -100,7 +100,7 @@ excellent — it is that the *authoring* affordance stops at completion in a lin
 `export --format web` embeds a static site in the CLI and writes it out — `include_str!` over
 [`assets/web/`](../../yidam/cli/assets/web/), with the design system concatenated into the
 binary by `build.rs` from the imports in `tokens.css`
-([`export_web.rs:12-21`](../../yidam/cli/src/cmd/export_web.rs#L12-L21)). That page is opened
+([`export_web.rs:12-21`](https://github.com/goedelsoup/yidam/blob/4d73aea639d6fbafcc59e6d7b2b8567cc523f0c5/yidam/cli/src/cmd/export_web.rs#L12-L21)). That page is opened
 over `file://` with no process behind it, which is exactly why the design system had to travel
 inside it:
 
@@ -108,7 +108,7 @@ inside it:
 > with it — which is the constraint that produced a hand-copied subset before #465, and ten
 > drifted values with it.
 >
-> — [`export_web.rs:12-21`](../../yidam/cli/src/cmd/export_web.rs#L12-L21)
+> — [`export_web.rs:12-21`](https://github.com/goedelsoup/yidam/blob/4d73aea639d6fbafcc59e6d7b2b8567cc523f0c5/yidam/cli/src/cmd/export_web.rs#L12-L21)
 
 What is proposed here differs on both counts. There is a process, so nothing has to travel; and
 that process can ask the binary a question, so the page can carry a verdict rather than a
@@ -276,7 +276,7 @@ the original design put all three in the CLI.
   right about `serve` and wrong about the five report commands this design spawns — `lint`,
   `graph`, `graph-check`, `status`, `open-questions` — which resolved by
   `git rev-parse --show-toplevel` from the working directory
-  ([`paths.rs:38-42`](../../yidam/cli/src/paths.rs#L38-L42): *"rev-parse", "--show-toplevel"*). They take `--root` since #918
+  ([`git/mod.rs:980-985`](https://github.com/goedelsoup/yidam/blob/e814108b78b35a489c2e2549a2f0262ab9484575/yidam/cli/src/git/mod.rs#L980-L985): *"rev-parse", "--show-toplevel"*). They take `--root` since #918
   (cli/v0.16.0), and the surface passes it since #1012; a pinned binary older than that is
   asked again without the flag. See [§ A corpus inside a corpus](#a-corpus-inside-a-corpus).
 - **Loopback only, and not configurable.** The original offered `--bind` for a container; this
@@ -300,7 +300,7 @@ reading command since #918, whose shared declaration says why:
 > `examples/streamflow` in this one, or any checkout inside a larger workspace — could be read
 > only by copying it somewhere else and running `git init` on the copy.
 >
-> — [`args.rs:62-66`](../../yidam/cli/src/cmd/args.rs#L62-L66)
+> — [`args.rs:62-66`](https://github.com/goedelsoup/yidam/blob/e814108b78b35a489c2e2549a2f0262ab9484575/yidam/cli/src/cmd/args.rs#L62-L66)
 
 The five commands this surface spawns did not have the flag when this design was chosen, so
 `yidam-edit --root DIR` sets the child's working directory and inherits exactly the behaviour
@@ -341,11 +341,11 @@ The server spawns the pinned binary per request and parses the envelope. Nothing
 | Route | Serves |
 |---|---|
 | `GET /` and the app's pages | Astro, server-rendered on `@astrojs/node` |
-| `GET /api/handshake` | `format_version` plus the CLI's version, commit and feature list — the fields [`report::YidamBlock::current()`](../../yidam/cli/src/report.rs#L48) assembles |
-| `GET /api/corpus` | `yidam graph --format json`, whose nodes and resolved edges come from [`model::corpus_nodes()`](../../yidam/cli/src/model.rs#L851) — the function `serve`, `graphml` and `rdf` already share |
+| `GET /api/handshake` | `format_version` plus the CLI's version, commit and feature list — the fields [`report::YidamBlock::current()`](https://github.com/goedelsoup/yidam/blob/e814108b78b35a489c2e2549a2f0262ab9484575/yidam/cli/src/report.rs#L48) assembles |
+| `GET /api/corpus` | `yidam graph --format json`, whose nodes and resolved edges come from [`model::corpus_nodes()`](https://github.com/goedelsoup/yidam/blob/e814108b78b35a489c2e2549a2f0262ab9484575/yidam/cli/src/model.rs#L860) — the function `serve`, `graphml` and `rdf` already share |
 | `GET /api/reports` | `lint` and `graph-check` as the RFC-0001 envelope, byte-identical to `--format json` |
 | `GET /api/overlay` (SSE) | Diagnostics from a supervised `yidam serve --lsp` — see below |
-| `POST /api/act/propose`, `POST /api/act/cycle` | The two tools of RFC-0029's `act` tier, through `yidam serve --mcp` — one stdio connection per request, three lines down and two back ([`act.ts:136`](../../yidam/editors/web/src/lib/act.ts#L136)). `?dry_run=true` is the tool's own argument; `force` has no field to arrive in. Landed 2026-09-22 (#608) |
+| `POST /api/act/propose`, `POST /api/act/cycle` | The two tools of RFC-0029's `act` tier, through `yidam serve --mcp` — one stdio connection per request, three lines down and two back ([`act.ts:136`](https://github.com/goedelsoup/yidam/blob/e814108b78b35a489c2e2549a2f0262ab9484575/yidam/editors/web/src/lib/act.ts#L136)). `?dry_run=true` is the tool's own argument; `force` has no field to arrive in. Landed 2026-09-22 (#608) |
 
 **Binary resolution is the extension's, and this is the one place the reversal is free.**
 [`binary.ts`](../../yidam/editors/vscode/src/binary.ts) and
@@ -359,7 +359,7 @@ rules this surface must obey and would otherwise re-derive:
 > behind the user's back would make the editor's verdicts disagree with CI's, which is the
 > single failure this whole surface exists to avoid.
 >
-> — [`binary.ts:8-11`](../../yidam/editors/vscode/src/binary.ts#L8-L11)
+> — [`binary.ts:8-11`](https://github.com/goedelsoup/yidam/blob/e814108b78b35a489c2e2549a2f0262ab9484575/yidam/editors/vscode/src/binary.ts#L8-L11)
 
 The embedded shape had no use for either module — a binary serving its own UI knows its own
 version and its own path. This shape needs both, and they exist.
@@ -373,10 +373,10 @@ most expensive thing in the document. The original said so, about this design, a
 > rather than from a Node process that would have to bridge stdio LSP to a WebSocket to get the
 > same answer.
 
-That bridge is now the plan. [`Overlay`](../../yidam/cli/src/corpus/overlay.rs#L15) is a
+That bridge is now the plan. [`Overlay`](https://github.com/goedelsoup/yidam/blob/e814108b78b35a489c2e2549a2f0262ab9484575/yidam/cli/src/corpus/overlay.rs#L15) is a
 `pub struct` in the lint module, and
-[`run_checks_with`](../../yidam/cli/src/cmd/lint/mod.rs#L176) is the entry point the language
-server calls on every change ([`lsp.rs:442`](../../yidam/cli/src/cmd/lsp.rs#L442): *"run_checks_with"*) — but it is
+[`run_checks_with`](https://github.com/goedelsoup/yidam/blob/e814108b78b35a489c2e2549a2f0262ab9484575/yidam/cli/src/cmd/lint/mod.rs#L178) is the entry point the language
+server calls on every change ([`lsp.rs:442`](https://github.com/goedelsoup/yidam/blob/e814108b78b35a489c2e2549a2f0262ab9484575/yidam/cli/src/cmd/lsp.rs#L442): *"run_checks_with"*) — but it is
 reachable only through `serve --lsp`. `yidam lint` has no overlay flag, and the extension is no
 prior art here: it carries no LSP client and no dependencies at all, running `lint --format json`
 against the tree and building diagnostics itself.
@@ -402,7 +402,7 @@ than typed. The obvious next step — restrict the relationship picker to declar
 > list restricted to declared edges would be stricter than any rule in the system and would omit
 > the corpus's single most-used relationship.
 >
-> — [`graph.ts:19-24`](../../yidam/editors/vscode/src/graph.ts#L19-L24)
+> — [`graph.ts:19-24`](https://github.com/goedelsoup/yidam/blob/e814108b78b35a489c2e2549a2f0262ab9484575/yidam/editors/vscode/src/graph.ts#L19-L24)
 
 The form adopts that finding rather than rediscovering it: **declared edges first, relationships
 already in use beside them, and the reason each is offered shown next to it.** A form is a
@@ -437,7 +437,7 @@ One clause of it does transfer, and it is worth carrying over rather than redisc
 > escapes it … resolves in the working tree and in every CI job, because the tree is right
 > there, and is simply **absent from the tarball**.
 >
-> — [`packaging.rs:1-19`](../../yidam/cli/tests/gates/packaging.rs#L1-L19)
+> — [`packaging.rs:1-19`](https://github.com/goedelsoup/yidam/blob/e814108b78b35a489c2e2549a2f0262ab9484575/yidam/cli/tests/gates/packaging.rs#L1-L19)
 
 `npm publish` has the identical property with an identical failure signature: a module imported
 from outside the package root resolves in the working tree and in every CI job, and is absent
@@ -468,33 +468,33 @@ being built:
   instances and unioned the overlay over *those* paths, so a buffer for a file not yet on disk
   was seen by no check at all: its findings were exactly none, which is what a clean node's
   are. The editors never noticed because every buffer they send is a file that exists.
-  [`Overlay::unsaved_instances`](../../yidam/cli/src/corpus/overlay.rs#L64) adds the buffers
+  [`Overlay::unsaved_instances`](https://github.com/goedelsoup/yidam/blob/e814108b78b35a489c2e2549a2f0262ab9484575/yidam/cli/src/corpus/overlay.rs#L64) adds the buffers
   the walker would have accepted, and the server declares it —
   `experimental.yidam.unsavedInstances` in the `initialize` result
-  ([`lsp.rs:680`](../../yidam/cli/src/cmd/lsp.rs#L680): *"unsavedInstances": true*) — so a bridge on an older binary can say
+  ([`lsp.rs:680`](https://github.com/goedelsoup/yidam/blob/e814108b78b35a489c2e2549a2f0262ab9484575/yidam/cli/src/cmd/lsp.rs#L680): *"unsavedInstances": true*) — so a bridge on an older binary can say
   *saved nodes only* rather than show a clean verdict it did not earn.
 - **The barrier is an unknown request.** `publishDiagnostics` is a notification, and a clean
   buffer publishes nothing new, so a page cannot tell *clean* from *not judged yet*. The server
   answers any request it does not know with `null`, and does so **after** the publishes a
   preceding change produced —
-  [`a_request_after_a_change_is_answered_after_its_diagnostics`](../../yidam/cli/src/cmd/lsp.rs#L1871)
+  [`a_request_after_a_change_is_answered_after_its_diagnostics`](https://github.com/goedelsoup/yidam/blob/e814108b78b35a489c2e2549a2f0262ab9484575/yidam/cli/src/cmd/lsp.rs#L1873)
   pins the order. The bridge sends `$/yidam/barrier` after every `didChange` and treats the
   reply as the verdict's edge
-  ([`overlay.ts:500`](../../yidam/editors/web/src/lib/overlay.ts#L500): *"client.request('$/yidam/barrier', {})"*). No protocol extension,
+  ([`overlay.ts:500`](https://github.com/goedelsoup/yidam/blob/e814108b78b35a489c2e2549a2f0262ab9484575/yidam/editors/web/src/lib/overlay.ts#L500): *"client.request('$/yidam/barrier', {})"*). No protocol extension,
   and nothing in the server knows the bridge exists. *Amended 2026-12-25 (#2781):* an unknown
   request is now refused with `-32601`, and `$/yidam/barrier` is a method the server names and
   answers with `null`, or with an error where judging the change panicked. *Amended 2026-12-26 (#2794):* it
   is refused before `initialize` and after `shutdown`, as every request is. The bridge sends it at neither.
 - **The three failure modes are three tests, and a budget.** One
-  [`LspClient`](../../yidam/editors/web/src/lib/lsp.ts#L168) frames `Content-Length` over
-  stdio and correlates ids; one [`OverlayBridge`](../../yidam/editors/web/src/lib/overlay.ts#L191)
+  [`LspClient`](https://github.com/goedelsoup/yidam/blob/e814108b78b35a489c2e2549a2f0262ab9484575/yidam/editors/web/src/lib/lsp.ts#L168) frames `Content-Length` over
+  stdio and correlates ids; one [`OverlayBridge`](https://github.com/goedelsoup/yidam/blob/e814108b78b35a489c2e2549a2f0262ab9484575/yidam/editors/web/src/lib/overlay.ts#L191)
   per process supervises the child: the first page starts it, the last page's leaving shuts
   it down politely and kills it if it will not go, and the process-exit hook kills it
   outright. A child dying mid-session is broadcast as a `status` with the exit and its stderr
   tail, the page marks its verdicts stale and says *verdicts stopped*, and the next change
   restarts the child and replays every held buffer. Three starts inside a minute is a binary
   that cannot run here, and the bridge stops trying rather than spawning a fourth
-  ([`START_BUDGET`](../../yidam/editors/web/src/lib/overlay.ts#L186)) — an `unavailable` that
+  ([`START_BUDGET`](https://github.com/goedelsoup/yidam/blob/e814108b78b35a489c2e2549a2f0262ab9484575/yidam/editors/web/src/lib/overlay.ts#L186)) — an `unavailable` that
   is sticky for the process, because a loop that retries every keystroke is the leak wearing a
   different coat. *Amended 2026-12-26 (#2821):* a start whose child was stopped because the last
   page left is not one of the three. Counting those turned the overlay off after three reloads in
@@ -503,7 +503,7 @@ being built:
 - **The form's relationship picker carries the tier.** Declared out-edges first with their
   targets, then relationships the class's own instances use with the count, then what other
   classes use, then a free-text row — every option shows why it is offered
-  ([`relationshipOffers`](../../yidam/editors/web/src/lib/form.ts#L52)). The three claim tags
+  ([`relationshipOffers`](https://github.com/goedelsoup/yidam/blob/e814108b78b35a489c2e2549a2f0262ab9484575/yidam/editors/web/src/lib/form.ts#L52)). The three claim tags
   are a closed select and insert buttons under the description; the ontology is a guide. The
   buffer is a one-way render of the fields, and editing it detaches the form rather than
   parsing YAML back — a second reader of a document the binary already reads was the thing
@@ -521,7 +521,7 @@ being built:
 Accepted, and its identity gate reaches this surface — see
 [§ The identity gate, answered](#the-identity-gate-answered--and-what-the-reversal-does-to-the-answer),
 which is why #427 is not in this phase's dependencies. The editor's writes are `act`'s operations
-behind a second framing, for the reason [`http.rs:9`](../../yidam/cli/src/cmd/serve/http.rs#L9)
+behind a second framing, for the reason [`http.rs:9`](https://github.com/goedelsoup/yidam/blob/e814108b78b35a489c2e2549a2f0262ab9484575/yidam/cli/src/cmd/serve/http.rs#L9)
 gives about the first: *"Not a second contract. `super::handle` is the seam RFC-0005 left for
 exactly this."*
 
@@ -533,22 +533,22 @@ the phase shipped as two routes and one page. Three things it settled by being b
   person's command and carries none of the tier. The `[serve] act = true` declaration, the
   startup refusal on a checkout with no author, and the frozen `capability-not-supported` shape
   all live behind `handle`, so the editor speaks the protocol to a child for exactly one call and
-  reads the answer off stdout. [`a_one_shot_connection_answers_both_ids_and_exits_at_eof`](../../yidam/cli/tests/suite/mcp_act_tier.rs#L1015)
+  reads the answer off stdout. [`a_one_shot_connection_answers_both_ids_and_exits_at_eof`](https://github.com/goedelsoup/yidam/blob/e814108b78b35a489c2e2549a2f0262ab9484575/yidam/cli/tests/suite/mcp_act_tier.rs#L1015)
   pins, on the CLI side, that a three-line frame followed by EOF is a conversation the server
   finishes.
 - **It did not need Phase 2.** `propose`'s whole input schema is `{ dry_run }`, described there as
   "Draft everything and write no branch"
-  ([`tools.json:2763`](../../yidam/sdks/parity/mcp/tools.json#L2763));
+  ([`tools.json:2855`](https://github.com/goedelsoup/yidam/blob/e814108b78b35a489c2e2549a2f0262ab9484575/yidam/sdks/parity/mcp/tools.json#L2855));
   it drafts from the gate's findings on the committed corpus and refuses a dirty `.yidam/`
-  ([`write.rs:110`](../../yidam/cli/src/cmd/propose/write.rs#L110)). Nothing a form produces can
+  ([`write.rs:110`](https://github.com/goedelsoup/yidam/blob/d1305e039c5b23c79f897fb7fe540953c0917cbc/yidam/cli/src/cmd/propose/write.rs#L110)). Nothing a form produces can
   reach it. The two phases were ordered by an assumption that a write takes content, and this one
   does not.
 - **The method rule is the origin rule doing more work.** A `POST` from a browser page always
   carries `Origin`, so the route requires it and refuses any other method with `405`
-  ([`actRefusal`](../../yidam/editors/web/src/lib/api.ts#L96)). Building it found that Astro's own
+  ([`actRefusal`](https://github.com/goedelsoup/yidam/blob/e814108b78b35a489c2e2549a2f0262ab9484575/yidam/editors/web/src/lib/api.ts#L96)). Building it found that Astro's own
   cross-site check had been refusing every same-origin `POST` — it compares against a `url.origin`
   it synthesises as `http://localhost` unless the host is listed — so
-  [`astro.config.mjs:39`](../../yidam/editors/web/astro.config.mjs#L39) lists the loopback names.
+  [`astro.config.mjs:39`](https://github.com/goedelsoup/yidam/blob/e814108b78b35a489c2e2549a2f0262ab9484575/yidam/editors/web/astro.config.mjs#L39) lists the loopback names.
   Two checks that agree, not one switched off.
 
 **Phase 4 — the artifact, and the gates.** The Layer 4 row, the `npm publish` path and the
@@ -708,7 +708,7 @@ does not propose to move it.
   a copy plus that test; the extraction is a decision this RFC does not force.
 - ~~**`tsx` is not in the design gate's scope.**~~ **Settled 2026-09-22 (#611): the gates read
   TypeScript, and the lint reaches its consumers.** The consumer scan discovers surfaces by file
-  extension, and says so — [`design_tokens.rs:166-168`](../../yidam/cli/tests/gates/design_tokens.rs#L166-L168):
+  extension, and says so — [`design_tokens.rs:166-168`](https://github.com/goedelsoup/yidam/blob/e814108b78b35a489c2e2549a2f0262ab9484575/yidam/cli/tests/gates/design_tokens.rs#L166-L168):
   *"A consumer is any file of a [`CONSUMER_EXTENSIONS`] type outside `yidam/design/` that
   references a token the system declares. The next UI kit is covered the moment it uses the
   palette, which is the point: a roster here would stop covering whatever came next."*
@@ -750,7 +750,7 @@ does not propose to move it.
   palette rather than the editor's theme API.
 - ~~**The design system's React components have never been hydrated.**~~ **Answered 2026-09-06:
   they survive.** No `client:*` directive appeared on any quality page —
-  [`astro.config.mjs:354-355`](../../yidam/web/docs/astro.config.mjs#L354-L355): *"this is a
+  [`astro.config.mjs:372-373`](https://github.com/goedelsoup/yidam/blob/e814108b78b35a489c2e2549a2f0262ab9484575/yidam/web/docs/astro.config.mjs#L372-L373): *"this is a
   build-time renderer: React produces HTML and none of it is shipped to a reader."* This surface
   is now the first consumer to ship them to a browser, and the spike was run rather than
   reasoned about: `mise run edit-dev` against the reports golden corpus, driven with headless

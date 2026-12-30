@@ -23,8 +23,7 @@ use super::*;
 /// Silent on a corpus with no files in it, which is every repository between `bootstrap` and
 /// the first node: `Ok` with `no corpus files yet` says the question was put and had no
 /// subject, which is not the same as a clean bill of health over nothing.
-pub(super) fn check_corpus(root: &Path) -> Answer {
-    let read = crate::corpus::Corpus::open(root);
+pub(super) fn check_corpus(read: &crate::corpus::Corpus) -> Answer {
     // All four, because the line says `corpus file(s)` and those are the four records a yidam
     // repository is written in. Counting two of them said `all readable` over a corpus with an
     // unreadable catalog entry or decision record — the #1081 half of the same defect, one
@@ -72,8 +71,8 @@ pub(super) fn check_corpus(root: &Path) -> Answer {
 /// corpus that reported this, answered only `edge_policy:` until it wrote `required:` by hand
 /// that morning. A `warn` and not a `fail`: nothing is broken, and no derived repository runs
 /// `doctor` in CI.
-pub(super) fn check_contract(root: &Path) -> Answer {
-    let corpus = crate::corpus::Corpus::open(root);
+pub(super) fn check_contract(corpus: &crate::corpus::Corpus) -> Answer {
+    let root = corpus.root();
     let vendored = root.join(".yidam/.vendor/prelude/GRAPH.md").is_file();
     contract_answer(corpus.classes(), vendored)
 }
@@ -163,15 +162,19 @@ pub(super) fn contract_answer(classes: &[crate::corpus::Class], vendored: bool) 
 /// Silent where no TTL applies, which is every corpus that has not asked. A `doctor` line
 /// saying "0 expired" on a repository that never declared a TTL would read as a clean bill of
 /// health on a question nobody put.
-pub(super) fn check_catalog(root: &Path, config: &crate::config::Config, today: i64) -> Answer {
-    let dir = crate::paths::yidam_catalog_dir(root);
-    let sources =
-        crate::corpus::load_sources(root, &crate::walk::walk_md_files(&dir), &Default::default());
+pub(super) fn check_catalog(
+    read: &crate::corpus::Corpus,
+    config: &crate::config::Config,
+    today: i64,
+) -> Answer {
+    let (root, dir) = (read.root(), read.catalog_dir());
+    let sources = read.sources();
     let default_ttl = config.lenient().catalog.ttl_days;
     let iso = crate::cmd::export::unix_to_iso(today as u64 * 86_400);
+    let committed = crate::cmd::lint::ttl::committed_dates(root, dir);
     let ages = crate::cmd::lint::ttl::ages(
-        &sources,
-        &crate::cmd::lint::ttl::committed_dates(root, &dir),
+        sources,
+        &committed,
         default_ttl,
         iso.split('T').next().unwrap_or_default(),
     );
@@ -204,7 +207,8 @@ pub(super) fn check_catalog(root: &Path, config: &crate::config::Config, today: 
     }
     if undatable > 0 {
         detail.push(format!(
-            "{undatable} under a TTL with no date to measure against"
+            "{undatable} under a TTL with no date to measure against{}",
+            committed.because()
         ));
     }
     Answer::warn(
@@ -218,6 +222,11 @@ mod tests {
     use super::super::tests::*;
     use super::*;
     use tempfile::TempDir;
+
+    /// The check over a corpus opened for it, as [`diagnose`] opens one for the roster.
+    fn check_corpus(root: &Path) -> Answer {
+        super::check_corpus(&crate::corpus::Corpus::open(root))
+    }
 
     // ── #721: a corpus file that does not parse ─────────────────────────────────
 

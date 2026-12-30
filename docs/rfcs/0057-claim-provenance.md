@@ -3,10 +3,12 @@
 - **Status:** Implemented
 - **Track:** I40
 - **Relates to:**
-  - #1502 (claims, edge provenance and refusals live in prose; the evidence this answers), parent epic #1513
+  - #1502 (claims, edge provenance and refusals live in prose; the evidence this answers)
+  - #1513 (parent epic)
   - RFC-0045 (`derive check`, `refuses:` and `refusal-span-drift`, which this keeps and gives a second reader)
   - #1067 (edge `source:` resolved against the catalog, closed 2026-09-29)
-  - #1382 and #1391 (a nested `claim_tag` misread, and a per-entry standing read by nothing; both closed)
+  - #1382 (a nested `claim_tag` misread, closed)
+  - #1391 (a per-entry standing read by nothing, closed)
 - **Versioning layers touched:** CLI, prelude and all three SDKs. `lint` gains one check, `refusal-undeclared`. It is Info, and it runs only where `universal.yml` asks for it. A node gains `not_refusals:`, beside `refuses:`. `refusal-span-drift` and `derive check` read it. `refuses:` is a named field in the Rust, Python and TypeScript SDKs, so `not_refusals:` is named in all three, with a `parse_instance` parity fixture beside `refusals-are-declared-on-the-node.toml`. `yidam-core` gains one public field, so it takes a minor bump. No change to the edge keys, the claim grammar or the node-level standing. No report or MCP contract change.
 - **Downstream reference cases:** measured read-only on 2026-11-22 at `origin/main` of every derived repository on the measuring machine (§1). That is 21 repositories, 20 of them with a corpus. These include ohio-campaign-finance-2025-2026 (e91e01c), matt-huffman (7fcec05) and allen-county-ohio (7193553). allen-county-ohio-democratic-party and cellular-automata are not checked out there. The issue's figures for them are cited, not re-measured.
 

@@ -18,7 +18,7 @@
  *     "4 nodes" to "1 of 4";
  *   - its `useState` focus ring works under a real dispatched click: the border went from
  *     `#d5cfc4` (`--border-ui`) to `#d4a400` (`--border-focus` → `--gold-400`) and the box
- *     shadow to `--shadow-focus-gold`, so the tokens resolve in the client bundle too;
+ *     shadow to `--shadow-focus`, so the tokens resolve in the client bundle too;
  *   - the console was clean.
  *
  * # What this file can hold, and what it cannot
@@ -121,7 +121,7 @@ test('the design system travelled into the client bundle with it', () => {
   assert.ok(island, 'no island chunk to read')
   const imported = [...island.text.matchAll(/from\s*"\.\/([^"]+)"/g)].map((m) => m[1])
   const reachable = [island, ...chunks.filter((c) => imported.includes(c.name))]
-  for (const marker of ['shadow-focus-gold', 'border-focus']) {
+  for (const marker of ['shadow-focus', 'border-focus']) {
     assert.ok(
       reachable.some((c) => c.text.includes(marker)),
       `neither the island chunk nor a chunk it imports (${imported.join(', ')}) contains ` +

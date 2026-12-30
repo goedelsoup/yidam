@@ -98,6 +98,7 @@ use crate::cmd::lint::checks::{line_links, prose_links, source_targets};
 use crate::corpus::{normalize, resolve_target};
 use crate::paths::yidam_corpus_dir;
 use crate::walk::{walk_corpus_instances, walk_linkable_files};
+use crate::yaml_text::scalar_on;
 
 /// One `target:` rewrite, located.
 #[derive(Debug, serde::Serialize)]
@@ -211,6 +212,13 @@ fn slash(p: &Path) -> String {
     crate::paths::slash(p)
 }
 
+/// Whether what a file wrote lands on `rel`. A `\` in it is a separator (#1951), or a character
+/// of the entry's own name.
+fn lands_on(landed: &Path, rel: &str) -> bool {
+    let landed = slash(landed);
+    landed == rel || crate::paths::slash_str(&landed) == rel
+}
+
 /// Accept `concept/old.yml`, `concept/old`, or a repository-relative path.
 ///
 /// The same tolerance `neighbors` and the MCP surface offer: an id is written by hand at least
@@ -281,10 +289,10 @@ pub(crate) fn targets_on(line: &str) -> Vec<(usize, usize, String)> {
     values_on(line, "target")
 }
 
-/// Every value of `key:` on this line: the one [`value_on`] reads, or each one in a flow
+/// Every value of `key:` on this line: the one [`scalar_on`] reads, or each one in a flow
 /// collection that opens on the line, `- {relationship: x, target: ../concept/b.yml}`.
 fn values_on(line: &str, key: &str) -> Vec<(usize, usize, String)> {
-    match value_on(line, key) {
+    match scalar_on(line, key) {
         Some(v) => vec![v],
         None => flow_pairs(line)
             .into_iter()
@@ -292,40 +300,6 @@ fn values_on(line: &str, key: &str) -> Vec<(usize, usize, String)> {
             .map(|(_, v)| v)
             .collect(),
     }
-}
-
-/// The value of `key:` on this line, with its byte range, or none.
-///
-/// The key has to be in key position — nothing but indentation and a list dash before it —
-/// because a `resource:` is not a `source:`, and this matched by substring for as long as no
-/// other key ended in its name. It may be quoted, as YAML allows.
-pub(crate) fn value_on(line: &str, key: &str) -> Option<(usize, usize, String)> {
-    let body = line.trim_start_matches(|c: char| c.is_whitespace() || c == '-');
-    let rest = match body.chars().next()? {
-        q @ ('"' | '\'') => body[1..].strip_prefix(key)?.strip_prefix(q)?,
-        _ => body.strip_prefix(key)?,
-    };
-    let rest = rest.trim_start().strip_prefix(':')?;
-    let after = line.len() - rest.len();
-    let lead = rest.len() - rest.trim_start().len();
-    let mut value = rest.trim_start();
-    // A trailing comment is not part of the path.
-    if let Some(hash) = value.find(" #") {
-        value = &value[..hash];
-    }
-    let value = value.trim_end();
-    if value.is_empty() {
-        return None;
-    }
-    let quoted = (value.starts_with('"') && value.ends_with('"') && value.len() > 1)
-        || (value.starts_with('\'') && value.ends_with('\'') && value.len() > 1);
-    let inner = if quoted {
-        &value[1..value.len() - 1]
-    } else {
-        value
-    };
-    let start = after + lead + usize::from(quoted);
-    Some((start, start + inner.len(), inner.to_string()))
 }
 
 /// Each `key: scalar` pair in the flow collection this line opens, with the scalar's byte
@@ -402,20 +376,9 @@ pub(super) fn ends_plain_key(rest: &str) -> bool {
 pub(super) fn flow_scalar(line: &str, at: usize) -> Option<(usize, usize, usize)> {
     let rest = &line[at..];
     let quote = rest.chars().next().filter(|c| matches!(c, '"' | '\''));
-    if let Some(quote) = quote {
-        let mut chars = rest.char_indices().skip(1).peekable();
-        while let Some((i, c)) = chars.next() {
-            if c == '\\' && quote == '"' {
-                chars.next();
-            } else if c == quote {
-                // `''` is a quote inside a single-quoted scalar, not the end of one.
-                if quote == '\'' && chars.next_if(|(_, c)| *c == '\'').is_some() {
-                    continue;
-                }
-                return Some((at + 1, at + i, at + i + 1));
-            }
-        }
-        return None;
+    if quote.is_some() {
+        let end = crate::yaml_text::closing_quote(rest)?;
+        return Some((at + 1, at + end - 1, at + end));
     }
     let mut end = rest.len();
     let mut spaced = true;
@@ -494,7 +457,7 @@ pub(crate) fn respell(
     let mut edits = vec![];
     for (i, line) in masked.lines().enumerate() {
         for key in keys {
-            let flow = value_on(line, key).is_none();
+            let flow = scalar_on(line, key).is_none();
             for (_, _, value) in values_on(line, key) {
                 // A brace opens a property's value and a quoted example as readily as a link.
                 if flow && !before.iter().any(|(k, v)| k == key && *v == value) {
@@ -761,7 +724,7 @@ pub(crate) fn moved_from_line(file: String, text: &str, to: String) -> Edit {
         file,
         line: at.unwrap_or(lines.len()) + 1,
         from: at
-            .and_then(|i| value_on(lines[i], "moved-from"))
+            .and_then(|i| scalar_on(lines[i], "moved-from"))
             .map(|(_, _, v)| v)
             .unwrap_or_default(),
         to,
@@ -942,9 +905,9 @@ fn plan_catalog(root: &Path, corpus: &Path, from: String, new: &str) -> RenameRe
             // A `target:` has only the second: it is a path from the node, as `dangling-edge`
             // resolves it, and never a bare stem.
             let [by_stem, by_path] = source_targets(dir, Path::new(".yidam/catalog"), value);
-            if key != "target" && slash(&by_stem) == old_rel {
+            if key != "target" && lands_on(&by_stem, &old_rel) {
                 Some(new_stem.clone())
-            } else if slash(&by_path) == old_rel {
+            } else if lands_on(&by_path, &old_rel) {
                 Some(relative_from(&rel, &new_rel))
             } else {
                 None
@@ -986,7 +949,7 @@ fn plan_catalog(root: &Path, corpus: &Path, from: String, new: &str) -> RenameRe
                 m
             });
         for link in prose_links(&rel, dir, &text) {
-            if slash(&normalize(&link.resolved)) != old_rel {
+            if !lands_on(&normalize(&link.resolved), &old_rel) {
                 continue;
             }
             *handled.entry(link.line).or_default() += 1;
@@ -2002,19 +1965,33 @@ mod tests {
         );
     }
 
+    /// #2703: any run of dashes before a key was skipped, so `-target:`, which YAML reads as the
+    /// key `-target`, was rewritten as a link.
+    #[test]
+    fn a_key_that_only_ends_in_the_name_is_not_a_link() {
+        let text = "class: concept\nproperties:\n  -target: ../concept/a.yml\nlinks:\n  \
+                    - relationship: r\n    target: ../concept/a.yml\n";
+        let (edits, refused) = respell("f.yml", "f.yml", text, &["target"], |_, value| {
+            (value == "../concept/a.yml").then(|| "../concept/b.yml".to_string())
+        });
+        assert!(refused.is_empty(), "{refused:?}");
+        let lines: Vec<usize> = edits.iter().map(|e| e.line).collect();
+        assert_eq!(lines, [6]);
+    }
+
     /// `resource:` is not `source:`, and a value that mentions the key is not the key.
     #[test]
     fn a_key_is_read_only_in_key_position() {
         assert_eq!(
-            value_on("    source: acs # why", "source").map(|v| v.2),
+            scalar_on("    source: acs # why", "source").map(|v| v.2),
             Some("acs".to_string())
         );
         assert_eq!(
-            value_on("  - source: \"../../catalog/a.md\"", "source").map(|v| v.2),
+            scalar_on("  - source: \"../../catalog/a.md\"", "source").map(|v| v.2),
             Some("../../catalog/a.md".to_string())
         );
-        assert_eq!(value_on("    resource: acs", "source"), None);
-        assert_eq!(value_on("    note: the source: of it", "source"), None);
+        assert_eq!(scalar_on("    resource: acs", "source"), None);
+        assert_eq!(scalar_on("    note: the source: of it", "source"), None);
         assert_eq!(
             targets_on("  - target: ../concept/a.yml")
                 .pop()

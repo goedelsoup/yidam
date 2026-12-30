@@ -1,82 +1,10 @@
 use anyhow::{bail, Result};
 use std::path::Path;
 
-use crate::provenance::Provenance;
-
+use super::template_source::TemplateSource;
 use super::tracked;
 
-/// Top-level paths a derived repository does not inherit.
-///
-/// The rule is one question asked of each entry: **does this run yidam against yidam?** A
-/// derived repository has no `yidam/cli` to release, no Homebrew tap to render, no plugin
-/// marketplace to publish itself to, and no extension source for an editor launch config to
-/// point at. Everything here is machinery this repository operates on itself.
-///
-/// Every entry is **tracked**, and that is now the whole content of this list. What the copy
-/// delivers is `git ls-files` minus these names (see [`super::tracked`]), so a build
-/// directory, an install prefix or an agent worktree is not excluded here and never was —
-/// it is simply not part of the template. The list only ever has to answer for things
-/// somebody authored and committed on purpose.
-///
-/// It is a list of what does *not* travel rather than a list of what does, because the copy
-/// is wholesale within the tracked set: a file added to this repository ships into every
-/// repository created after it. `template_root.rs` asks the question of all of them, by
-/// discovering the tracked set rather than restating it — this list stayed at two entries
-/// for as long as nothing looked (#807).
-///
-/// Two of them carry their own argument, and it is not "yidam's machinery":
-///
-/// - `docs` documents yidam, not the repository being created. `sadhana/docs/` is a
-///   different directory at a different depth and must ship — step 3 of the bootstrap skill
-///   reads it — which is why these exclusions are top-level only.
-/// - `examples` holds a whole worked corpus, its own `.yidam/corpus`, catalog, decisions and
-///   skills. Copying it deposits a foreign domain's nodes into a repository at the moment of
-///   its creation, before it has an ontology of its own. A newcomer reads the example in
-///   yidam; they do not inherit it.
-///
-/// `.github` is one entry and twelve files. #589 found five of yidam's own workflows
-/// surviving genesis and fixed it by having step 3 replace the *workflows directory*
-/// wholesale — which left `.github/actions/`, `.github/scripts/`, `.github/dependabot.yml`
-/// and an ISSUE_TEMPLATE that files findings against **this** repository in every derived
-/// repository. Not one of them is a workflow, so the fix that named workflows did not reach
-/// them. Step 3 still replaces the directory: in existing-repo mode there was never a clone
-/// to exclude from, and the workflows being replaced there are the target's own.
-///
-/// `.oxlintrc.json` is the linter contract for three npm packages, all of which live under
-/// `yidam/` — which the bootstrap skill deletes. Excluding it leaves no dangling `extends`
-/// behind, because the configs that extend it do not survive genesis either. A derived
-/// repository has no `package.json` and no TypeScript at all; the file would configure a
-/// linter for nothing.
-///
-/// `rust-toolchain.toml` is yidam's toolchain, stated once (#1632). A derived repository builds
-/// no Rust until it grows a `crates/` workspace, and the file is not inert there: rustup reads
-/// it from every directory beneath it, so it would download yidam's compiler into any checkout
-/// that ran `cargo`, and win over the `@stable` the derived workflows install. A repository
-/// that grows crates chooses its own toolchain then, as `sadhana/root/mise.toml` says.
-///
-/// What is deliberately absent: `BOOTSTRAP.md` and `VERSIONING.md`. Both are yidam's, both
-/// are read during bootstrap — the first is the entry prompt that starts it — and the vendor
-/// step in step 8 deletes them once they have been used. Shipping a file the protocol
-/// consumes is not the same as leaking one it never names.
-pub const NOT_INHERITED: &[&str] = &[
-    ".agents",
-    ".changes",
-    ".claude-plugin",
-    ".config",
-    ".github",
-    ".oxlintrc.json",
-    ".vscode",
-    "deny.toml",
-    "docs",
-    "examples",
-    "install.sh",
-    "release.sh",
-    "render-formula.sh",
-    "render-manifest.sh",
-    "rust-toolchain.toml",
-    "scripts",
-    "server.json",
-];
+pub use super::payload::{INHERITED, NOT_INHERITED};
 
 /// What makes a directory the template lives in `paths.rs`, beside the refusal that also asks
 /// it (#1888); `clone` and `overlay` ask it through [`require_template_root`] as before.
@@ -128,7 +56,7 @@ pub(super) fn require_template_root(root: &Path, command: &str, remedy: &str) ->
 /// they already had, whose target is a directory that does not exist yet either way.
 const CLONE_REMEDY: &str = "      git clone https://github.com/goedelsoup/yidam && cd yidam";
 
-pub fn clone(target: &Path) -> Result<()> {
+pub fn clone(target: &Path, git_ref: Option<&str>) -> Result<()> {
     if target.exists() {
         bail!("target already exists: {}", target.display());
     }
@@ -136,15 +64,16 @@ pub fn clone(target: &Path) -> Result<()> {
     let root = crate::paths::working_root()?;
     crate::projection::refuse_if_projection(&root, "clone")?;
     require_template_root(&root, "clone", CLONE_REMEDY)?;
-    let tracked = tracked::paths(&root)?;
-
-    // Read before copying: the copy never carries `.git`, so once the copy is the only
-    // thing left there is nothing to read the origin commit from.
-    let provenance = Provenance::read(&root);
+    let template = TemplateSource::open(&root, git_ref)?;
 
     println!("Copying template → {} …", target.display());
-    let copied = tracked::copy_into(&root, target, &tracked, NOT_INHERITED)?;
+    let payload = tracked::inherited(&template.tracked, INHERITED);
+    let copied = tracked::copy_into(template.root(), target, &payload.paths)?;
+    if let Some(note) = unlisted_note(&payload.unlisted) {
+        println!("{note}");
+    }
 
+    let provenance = &template.provenance;
     provenance.write(target)?;
     println!(
         "Pinned to yidam {} ({})",
@@ -174,10 +103,28 @@ pub fn clone(target: &Path) -> Result<()> {
     Ok(())
 }
 
+/// What `clone` says about top-level paths it left behind that neither list names.
+///
+/// Nothing, for the commit this binary was built from: `template_root.rs` holds every
+/// top-level path there to [`INHERITED`] or [`NOT_INHERITED`]. A `--ref` to another commit can
+/// hold a path this binary does not know, and before #2710 such a path was copied.
+fn unlisted_note(unlisted: &[String]) -> Option<String> {
+    if unlisted.is_empty() {
+        return None;
+    }
+    let names: Vec<String> = unlisted.iter().map(|n| format!("`{n}`")).collect();
+    Some(format!(
+        "Not copied: {}\n  \
+         This yidam lists neither as inherited nor as withheld, and `clone` copies only \
+         what it lists. A yidam built from the commit being copied knows its own paths.",
+        names.join(", ")
+    ))
+}
+
 /// The by-hand route's page. A URL rather than a path: `docs/` is in [`NOT_INHERITED`], so
 /// the clone does not carry the page it would name. The same URL the `starting-a-corpus`
 /// skill links to.
-const FIRST_CORPUS_BY_HAND_URL: &str = "https://goedelsoup.github.io/yidam/first-corpus-by-hand/";
+const FIRST_CORPUS_BY_HAND_URL: &str = "https://yidam.goedelsoup.io/docs/first-corpus-by-hand/";
 
 /// What `clone` ends with (#2269): the two ways out of the state it leaves, a pin and no
 /// `.yidam/`. The agent route is [`crate::paths::BOOTSTRAP_REMEDY`], the sentence a gate run
@@ -221,7 +168,7 @@ mod tests {
     }
 
     #[test]
-    fn the_copy_is_the_tracked_set_minus_the_exclusions() {
+    fn the_copy_is_the_inherited_part_of_the_tracked_set() {
         let tmp = tempfile::TempDir::new().unwrap();
         let root = tmp.path().join("yidam");
         let dst = tmp.path().join("derived");
@@ -229,7 +176,8 @@ mod tests {
         template(&root, &[]);
 
         let tracked = tracked::paths(&root).unwrap();
-        tracked::copy_into(&root, &dst, &tracked, NOT_INHERITED).unwrap();
+        let payload = tracked::inherited(&tracked, INHERITED);
+        tracked::copy_into(&root, &dst, &payload.paths).unwrap();
 
         assert!(dst.join("yidam/prelude/GRAPH.md").exists());
         assert!(dst.join("LICENSE").exists());
@@ -268,7 +216,8 @@ mod tests {
         }
 
         let tracked = tracked::paths(&root).unwrap();
-        tracked::copy_into(&root, &dst, &tracked, NOT_INHERITED).unwrap();
+        let payload = tracked::inherited(&tracked, INHERITED);
+        tracked::copy_into(&root, &dst, &payload.paths).unwrap();
 
         for rel in [
             ".claude/worktrees",
@@ -299,9 +248,33 @@ mod tests {
         std::fs::write(root.join("build-out/blob"), "output").unwrap();
 
         let tracked = tracked::paths(&root).unwrap();
-        tracked::copy_into(&root, &dst, &tracked, NOT_INHERITED).unwrap();
+        let payload = tracked::inherited(&tracked, INHERITED);
+        tracked::copy_into(&root, &dst, &payload.paths).unwrap();
 
         assert!(!dst.join("build-out").exists());
+    }
+
+    /// #2710. The fixture's `docs/` is withheld by name; `notes-at-the-root.md` is tracked,
+    /// named by neither list, and does not travel either.
+    #[test]
+    fn a_tracked_root_file_nothing_lists_does_not_travel() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let root = tmp.path().join("yidam");
+        let dst = tmp.path().join("derived");
+        std::fs::create_dir_all(&root).unwrap();
+        template(&root, &[("notes-at-the-root.md", "added last week")]);
+
+        let tracked = tracked::paths(&root).unwrap();
+        assert!(tracked.iter().any(|p| p == "notes-at-the-root.md"));
+        let payload = tracked::inherited(&tracked, INHERITED);
+        tracked::copy_into(&root, &dst, &payload.paths).unwrap();
+
+        assert!(!dst.join("notes-at-the-root.md").exists());
+        assert!(dst.join("LICENSE").exists());
+        assert_eq!(payload.unlisted, vec!["notes-at-the-root.md".to_string()]);
+        let note = unlisted_note(&payload.unlisted).expect("an unlisted path is reported");
+        assert!(note.contains("`notes-at-the-root.md`"), "{note}");
+        assert!(unlisted_note(&[]).is_none());
     }
 
     #[test]
@@ -414,12 +387,16 @@ mod tests {
 pub struct CloneArgs {
     /// Directory to create (must not already exist)
     target: std::path::PathBuf,
+    /// Copy the template at this tag, branch or commit of the checkout, not at its newest
+    /// release. `HEAD` is the commit the checkout is on; uncommitted changes are left out
+    #[arg(long = "ref", value_name = "REF")]
+    git_ref: Option<String>,
 }
 
 impl CloneArgs {
     /// Run `yidam clone` as these arguments ask.
     pub fn run(self) -> Result<()> {
-        clone(&self.target)
+        clone(&self.target, self.git_ref.as_deref())
     }
 }
 
@@ -442,17 +419,23 @@ mod args_tests {
     }
 
     #[test]
-    fn clone_declares_its_target_alone() {
+    fn clone_declares_its_target_and_a_ref() {
+        let declared = crate::cmd::args::declared::<CloneArgsHarness>();
+        assert_eq!(declared.len(), 2, "{declared:?}");
         assert_eq!(
-            crate::cmd::args::declared::<CloneArgsHarness>(),
-            ["<TARGET> required — Directory to create (must not already exist)"]
+            declared[0],
+            "<TARGET> required — Directory to create (must not already exist)"
         );
+        assert!(declared[1].starts_with("--ref"), "{declared:?}");
     }
 
     #[test]
     fn clone_target_lands_in_its_field() {
         let a = clone_args(&["there"]).unwrap();
         assert_eq!(a.target, Path::new("there"));
+        assert!(a.git_ref.is_none());
+        let a = clone_args(&["there", "--ref", "HEAD"]).unwrap();
+        assert_eq!(a.git_ref.as_deref(), Some("HEAD"));
     }
 
     #[test]

@@ -36,7 +36,8 @@
 //! - **auth**: each credential is read from the variable the pack names and sent where the pack
 //!   says. A query credential is added to the URL as it is sent and to no URL this reports, so
 //!   neither the report nor the `refresh:` commit can carry it. Redirects with a credential
-//!   stay on the host it was sent to.
+//!   stay on the scheme, host and port it was sent to. So do redirects from
+//!   an address with a user name or password in it. Only the redirect rule treats that as one.
 //! - **spacing**: `min_interval` per host, across one run.
 //! - **atomic write**: the body streams into `<dest>.partial`, and is renamed into place only
 //!   once it has all arrived.
@@ -576,7 +577,7 @@ impl Session {
 
         self.space(url, policy);
         let sent = with_query_credentials(url, &policy.credentials);
-        let credentialed = !policy.credentials.is_empty();
+        let credentialed = !policy.credentials.is_empty() || crate::outbound::has_userinfo(url);
         let client = client(credentialed)?;
         let max = self.max;
         crate::runtime::block_on(async {
@@ -602,7 +603,8 @@ impl Session {
             let status = resp.status();
             if !status.is_success() {
                 let reason = if credentialed && status.is_redirection() {
-                    "redirected to another host, and this request carries a credential".into()
+                    "redirected to another scheme, host or port, and this request carries a credential"
+                        .into()
                 } else {
                     status.canonical_reason().unwrap_or("").to_string()
                 };
@@ -764,10 +766,11 @@ impl Session {
     }
 }
 
-/// A client whose redirects stay on one host when the request carries a credential.
+/// A client whose redirects stay on one origin when the request carries a credential.
 ///
-/// reqwest drops `Authorization` on a cross-host redirect, and a header a pack names is not
-/// one it knows to drop. Stopping returns the 3xx, which the caller records as a refusal.
+/// A followed redirect sends the headers a pack names again, so it is followed only where
+/// [`crate::outbound::same_origin`] allows. Stopping returns the 3xx, which the caller records as
+/// a refusal.
 #[cfg(feature = "catalog-fetch")]
 fn client(credentialed: bool) -> Result<reqwest::Client> {
     use anyhow::Context;
@@ -779,19 +782,7 @@ fn client(credentialed: bool) -> Result<reqwest::Client> {
         redirect: None,
     };
     if credentialed {
-        options.redirect = Some(reqwest::redirect::Policy::custom(|attempt| {
-            let from = attempt
-                .previous()
-                .first()
-                .and_then(|u| u.host_str().map(str::to_string));
-            if attempt.previous().len() > 10 {
-                attempt.error("too many redirects")
-            } else if from.as_deref() == attempt.url().host_str() {
-                attempt.follow()
-            } else {
-                attempt.stop()
-            }
-        }));
+        options.redirect = Some(crate::outbound::same_origin());
     }
     crate::outbound::client(options).context("building HTTP client")
 }
@@ -1146,7 +1137,15 @@ mod tests {
         ) -> (u16, std::thread::JoinHandle<Vec<String>>) {
             let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
             let port = listener.local_addr().unwrap().port();
-            let handle = std::thread::spawn(move || {
+            (port, answer(listener, answers))
+        }
+
+        /// [`serve`], on a listener whose port an answer had to name.
+        fn answer<A: Into<Vec<u8>> + Send + 'static>(
+            listener: std::net::TcpListener,
+            answers: Vec<A>,
+        ) -> std::thread::JoinHandle<Vec<String>> {
+            std::thread::spawn(move || {
                 let mut seen = Vec::new();
                 for answer in answers {
                     let (mut sock, _) = listener.accept().unwrap();
@@ -1163,8 +1162,7 @@ mod tests {
                     seen.push(String::from_utf8_lossy(&got).to_string());
                 }
                 seen
-            });
-            (port, handle)
+            })
         }
 
         fn ok(body: &str) -> String {
@@ -1221,6 +1219,159 @@ mod tests {
             );
         }
 
+        fn found(location: &str) -> String {
+            format!(
+                "HTTP/1.1 302 Found\r\nlocation: {location}\r\ncontent-length: 0\r\n\
+                 connection: close\r\n\r\n"
+            )
+        }
+
+        fn header_key() -> Policy {
+            Policy {
+                credentials: vec![Credential {
+                    var: "K".into(),
+                    value: "k1".into(),
+                    place: Place::Header {
+                        name: "X-Api-Key".into(),
+                        prefix: String::new(),
+                    },
+                }],
+                ..Policy::default()
+            }
+        }
+
+        /// Relative or absolute, with the host in another case, a redirect on the origin asked is
+        /// followed, and the pack's header goes with it.
+        #[test]
+        fn a_credentialed_request_follows_a_redirect_on_the_origin_asked() {
+            for absolute in [false, true] {
+                let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+                let port = listener.local_addr().unwrap().port();
+                let to = match absolute {
+                    true => format!("http://LOCALHOST:{port}/moved"),
+                    false => "/moved".to_string(),
+                };
+                let server = answer(listener, vec![found(&to), ok("a\n")]);
+                let dir = tempfile::tempdir().unwrap();
+                let dest = dir.path().join("staged");
+                let got = Session::within(MAX_BODY)
+                    .get(&format!("http://localhost:{port}/x"), &header_key(), &dest)
+                    .unwrap();
+                assert!(got.is_ok(), "{to}: {got:?}");
+                assert_eq!(std::fs::read(&dest).unwrap(), b"a\n");
+                let seen = server.join().unwrap();
+                assert!(seen[1].starts_with("GET /moved "), "{}", seen[1]);
+                for request in seen {
+                    let request = request.to_ascii_lowercase();
+                    assert!(request.contains("\r\nx-api-key: k1\r\n"), "{request}");
+                }
+            }
+        }
+
+        /// The same host on another port, or under another scheme on the same port, is not
+        /// followed: the 302 is the answer, as it is for another host.
+        #[test]
+        fn a_credentialed_request_does_not_follow_a_redirect_to_another_port_or_scheme() {
+            let other = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+            other.set_nonblocking(true).unwrap();
+            let elsewhere = other.local_addr().unwrap().port();
+            for scheme in ["http", "https"] {
+                let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+                let port = listener.local_addr().unwrap().port();
+                let to = if scheme == "http" { elsewhere } else { port };
+                let to = format!("{scheme}://127.0.0.1:{to}/x");
+                let server = answer(listener, vec![found(&to)]);
+                let dir = tempfile::tempdir().unwrap();
+                let dest = dir.path().join("staged");
+                let got = Session::within(MAX_BODY)
+                    .get(&format!("http://127.0.0.1:{port}/x"), &header_key(), &dest)
+                    .unwrap();
+                let refused = got.unwrap_err();
+                assert_eq!(refused.status, 302, "{to}");
+                assert!(
+                    refused.reason.contains("another scheme, host or port"),
+                    "{}",
+                    refused.reason
+                );
+                assert!(!dest.exists(), "{to}");
+                server.join().unwrap();
+            }
+            assert_eq!(
+                other.accept().map(|_| ()).unwrap_err().kind(),
+                std::io::ErrorKind::WouldBlock,
+                "the other port was asked"
+            );
+        }
+
+        /// A request with no credential follows a redirect to another port, and names no
+        /// earlier address there.
+        #[test]
+        fn a_request_with_no_credential_follows_a_redirect_to_another_port() {
+            let (to, second) = serve(vec![ok("a\n")]);
+            let (port, first) = serve(vec![found(&format!("http://127.0.0.1:{to}/x"))]);
+            let dir = tempfile::tempdir().unwrap();
+            let dest = dir.path().join("staged");
+            let got = Session::within(MAX_BODY)
+                .get(
+                    &format!("http://127.0.0.1:{port}/x?key=value"),
+                    &Policy::default(),
+                    &dest,
+                )
+                .unwrap();
+            assert!(got.is_ok(), "{got:?}");
+            assert!(first.join().unwrap()[0].contains("key=value"));
+            let seen = second.join().unwrap().remove(0).to_ascii_lowercase();
+            assert!(!seen.contains("referer"), "{seen}");
+            assert!(!seen.contains("key=value"), "{seen}");
+        }
+
+        /// A user name in the address holds its redirects as a pack's credential does. The other
+        /// listener would redirect once more to itself, and is not asked at all.
+        #[test]
+        fn an_address_with_a_user_name_follows_redirects_only_on_its_origin() {
+            use crate::outbound::listening::{listen, ok, redirect};
+            let get = |origin: &str, dest: &Path| {
+                let at = origin.replace("http://", "http://user:pass@");
+                Session::within(MAX_BODY)
+                    .get(&format!("{at}/x?key=value"), &Policy::default(), dest)
+                    .unwrap()
+            };
+            let dir = tempfile::tempdir().unwrap();
+            let dest = dir.path().join("staged");
+            let other = listen(|request| match request.starts_with("GET /one ") {
+                true => redirect(302, "/two"),
+                false => ok("a\n"),
+            });
+            let to = format!("{}/one", other.origin);
+            let server = listen(move |_| redirect(302, &to));
+            let scheme = listen(move |request| {
+                let host = request.lines().find_map(|l| l.strip_prefix("host: "));
+                redirect(302, &format!("https://{}/x", host.unwrap()))
+            });
+            for from in [&server, &scheme] {
+                let refused = get(&from.origin, &dest).unwrap_err();
+                assert_eq!(refused.status, 302);
+                assert!(refused.reason.contains("another scheme, host or port"));
+                for part in ["user", "pass", "value", "/one"] {
+                    assert!(!refused.reason.contains(part), "{}", refused.reason);
+                }
+                assert_eq!(from.seen().len(), 1);
+            }
+            assert_eq!(other.seen(), Vec::<String>::new());
+            assert!(!dest.exists());
+
+            let same = listen(|request| match request.starts_with("GET /moved ") {
+                true => ok("a\n"),
+                false => redirect(302, "/moved"),
+            });
+            let got = get(&same.origin, &dest);
+            assert!(got.is_ok(), "{got:?}");
+            assert_eq!(std::fs::read(&dest).unwrap(), b"a\n");
+            for request in same.seen() {
+                assert!(request.contains("authorization: Basic "), "{request}");
+            }
+        }
+
         /// A redirect to another host is returned and not followed, so neither form of
         /// credential reaches it.
         #[test]
@@ -1237,10 +1388,7 @@ mod tests {
                 let other = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
                 other.set_nonblocking(true).unwrap();
                 let to = other.local_addr().unwrap().port();
-                let (port, server) = serve(vec![format!(
-                    "HTTP/1.1 302 Found\r\nlocation: http://localhost:{to}/x\r\n\
-                     content-length: 0\r\nconnection: close\r\n\r\n"
-                )]);
+                let (port, server) = serve(vec![found(&format!("http://localhost:{to}/x"))]);
                 let dir = tempfile::tempdir().unwrap();
                 let policy = Policy {
                     credentials: vec![Credential {

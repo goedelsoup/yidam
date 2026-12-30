@@ -4,12 +4,12 @@ import starlight from '@astrojs/starlight';
 import { DOCS_BASE, publishedIds, resolveFrom } from './src/content/docs-source.ts';
 import { llmsTxt } from './src/llms-txt.mjs';
 
-// GitHub Pages serves this repository's site from a subpath, so `base` is part of
+// The site is served from `/docs` on the project's own domain, so `base` is part of
 // every URL Starlight generates and part of every link the loader rewrites. `site`
 // is what makes the sitemap and the canonical URLs absolute; without it Astro
 // skips the sitemap entirely, which it did for as long as this site had no host.
-const SITE = 'https://goedelsoup.github.io';
-const BASE = '/yidam';
+const SITE = 'https://yidam.goedelsoup.io';
+const BASE = '/docs';
 const TITLE = 'yidam';
 const DESCRIPTION = 'Knowledge graphs in git that people and agents write together, with a CLI that checks every change';
 
@@ -18,16 +18,14 @@ const sidebar = [
   // into this group. It is `docs/index.md`, listed by `link` rather than `slug` because a slug
   // of `index` would be published at `/index/`, and `sidebarSlugs` counts the link as the page.
   {
-    label: 'Start here',
+    label: 'YIDAM',
     items: [
       { label: 'Overview', link: '/' },
-      { slug: 'what-yidam-is', label: 'What yidam is' },
       { slug: 'quickstart', label: 'Quickstart' },
       { slug: 'installation', label: 'Installation' },
-      // After the quickstart rather than instead of it. The quickstart's route to a corpus
-      // of your own is an agent dialogue run from a template checkout, and a reader with
-      // neither stops at its §3. This is the same destination reached by typing (#951).
-      { slug: 'first-corpus-by-hand', label: 'Your first corpus, by hand' },
+      { slug: 'first-corpus-by-hand', label: 'Build a graph by hand' },
+      { slug: 'connect-an-agent', label: 'Connect an agent' },
+      { slug: 'what-yidam-is', label: 'What yidam is' },
     ],
   },
   // Keep the two learning paths together. Starlight expands the current subgroup.
@@ -39,10 +37,10 @@ const sidebar = [
         label: 'How yidam works',
         collapsed: true,
         items: [
-          { slug: 'visual-guide', label: 'The repository' },
+          { slug: 'visual-guide', label: 'How yidam works' },
           { slug: 'inside-a-query', label: 'Inside a query' },
-          { slug: 'inside-retrieval', label: 'Inside retrieval' },
-          { slug: 'inside-a-proposal', label: 'Inside a proposal' },
+          { slug: 'inside-retrieval', label: 'How search ranks results' },
+          { slug: 'inside-a-proposal', label: 'Review an agent draft' },
           { slug: 'agent-walkthrough', label: 'From question to answer' },
           { slug: 'two-agents', label: 'Two agents, one graph' },
           { slug: 'when-agents-disagree', label: 'When agents disagree' },
@@ -59,10 +57,10 @@ const sidebar = [
           { slug: 'walkthroughs/investigative-journalism', label: 'Investigative journalism' },
           { slug: 'walkthroughs/incident-retrospectives', label: 'Incident retrospectives' },
           { slug: 'walkthroughs/corpus-to-warehouse', label: 'Corpus to warehouse' },
-          { slug: 'walkthroughs/controls-over-an-inventory', label: 'Controls over an inventory' },
-          { slug: 'walkthroughs/a-change-to-an-inventory', label: 'A change to an inventory' },
-          { slug: 'walkthroughs/two-ceilings-over-one-inventory', label: 'Two ceilings over one inventory' },
-          { slug: 'walkthroughs/one-role-over-many-corpora', label: 'One role over many corpora' },
+          { slug: 'walkthroughs/controls-over-an-inventory', label: 'Check an inventory against a policy' },
+          { slug: 'walkthroughs/a-change-to-an-inventory', label: 'Compare inventory revisions' },
+          { slug: 'walkthroughs/two-ceilings-over-one-inventory', label: 'Apply two policies to one inventory' },
+          { slug: 'walkthroughs/one-role-over-many-corpora', label: 'Compare repositories (recorded)' },
           { slug: 'walkthroughs/genealogy', label: 'Genealogy' },
           { slug: 'walkthroughs/museum-provenance', label: 'Museum provenance (sketch)' },
           { slug: 'walkthroughs/language-documentation', label: 'Language documentation' },
@@ -87,7 +85,7 @@ const sidebar = [
           { slug: 'cli-reference', label: 'CLI reference' },
           { slug: 'configuration', label: 'Configuration' },
           { slug: 'editor-setup', label: 'Editor setup' },
-          { slug: 'mcp-server', label: 'Connecting an agent (MCP)' },
+          { slug: 'mcp-server', label: 'MCP server and tools' },
           { slug: 'artifact-vaults', label: 'Artifact vaults' },
           { slug: 'source-packs', label: 'Source packs' },
           { slug: 'sharing-derivations', label: 'Sharing a derivation' },
@@ -100,6 +98,13 @@ const sidebar = [
           // is the same moment somebody opens Troubleshooting.
           { slug: 'upgrading', label: 'Upgrade notes' },
         ],
+      },
+      {
+        // One line, written by `scripts/trim-upgrade-notes.py` when a release is filed. A line
+        // per page would move every line below it, which RFC-0030 cites by number.
+        label: 'Older upgrade notes',
+        collapsed: true,
+        items: [{ slug: 'upgrading-0-35-to-0-39', label: '0.35 to 0.39' }, { slug: 'upgrading-0-30-to-0-34', label: '0.30 to 0.34' }, { slug: 'upgrading-0-25-to-0-29', label: '0.25 to 0.29' }, { slug: 'upgrading-0-20-to-0-24', label: '0.20 to 0.24' }, { slug: 'upgrading-0-15-to-0-19', label: '0.15 to 0.19' }, { slug: 'upgrading-0-10-to-0-14', label: '0.10 to 0.14' }, { slug: 'upgrading-0-5-to-0-9', label: '0.5 to 0.9' }], // trim-upgrade-notes
       },
       {
         label: 'Ontology',
@@ -167,16 +172,11 @@ const sidebar = [
     ],
   },
   {
-    // Working documents, not user documentation: eighteen files, and by volume
-    // nearly two thirds of everything under docs/. They get their own collapsed
-    // section, near the end, rather than a place in the main flow — a reader arriving to
-    // find out what yidam is should not have to scroll past a design backlog to
-    // reach the answer. Labels are the index table's short titles, not the H1s,
-    // which run to a full sentence each.
+    // Keep the existing RFC index URL as the section landing page.
     label: 'RFCs',
     collapsed: true,
     items: [
-      { slug: 'rfcs/README', label: 'Overview' },
+      { slug: 'rfcs/README', label: 'Browse RFCs' },
       { slug: 'rfcs/0001-report-contract', label: '0001 · The report contract' },
       { slug: 'rfcs/0002-node-model-unification', label: '0002 · Node-model unification' },
       { slug: 'rfcs/0003-feature-gated-reports-binary', label: '0003 · Feature-gated builds' },
@@ -276,15 +276,22 @@ const sidebar = [
       { slug: 'rfcs/0098-a-question-is-answered-from-evidence', label: '0098 · a question is answered from evidence' },
       { slug: 'rfcs/0099-what-1-0-promises', label: '0099 · what 1.0 promises' },
       { slug: 'rfcs/0100-a-corpus-is-split-along-a-measured-cut', label: '0100 · a corpus is split along a measured cut' },
+      { slug: 'rfcs/0101-a-corpus-declares-what-it-must-answer', label: '0101 · a corpus declares what it must answer' },
+      { slug: 'rfcs/0102-an-elector-authorizes-a-run-in-advance', label: '0102 · an elector authorizes a run in advance' },
+      { slug: 'rfcs/0103-a-person-reads-claims-against-their-sources', label: '0103 · a person reads claims against their sources' },
+      { slug: 'rfcs/0104-a-running-server-announces-itself', label: '0104 · a running server announces itself' },
+      { slug: 'rfcs/0105-an-organization-bounds-a-corpus-configuration', label: '0105 · an organization bounds what a corpus configures' },
     ],
   },
   {
     label: 'Research',
+    collapsed: true,
     items: [
+      { slug: 'research/README', label: 'Explore research' },
       {
         label: 'Ontology-anchored path resolution',
         items: [
-          { slug: 'research/system/README', label: 'Overview' },
+          { slug: 'research/system/README', label: 'Paper overview' },
           { slug: 'research/system/outline', label: 'Outline' },
           {
             label: 'Notes',
@@ -297,6 +304,17 @@ const sidebar = [
               { slug: 'research/system/notes/efficiency', label: 'Efficiency analysis' },
             ],
           },
+        ],
+      },
+      {
+        label: 'Catching up a new corpus',
+        items: [
+          { slug: 'research/rfc-0101-review', label: 'Review of RFC-0101' },
+          { slug: 'research/objectives/README', label: 'Objectives field study' },
+          { slug: 'research/unattended-rounds/README', label: 'Pilot: unattended rounds' },
+          { slug: 'research/unattended-rounds/PROMPT', label: 'The prompt' },
+          { slug: 'research/unattended-rounds/AUDIT', label: 'The audit' },
+          { slug: 'research/unattended-rounds/corpus-c', label: 'Corpus C worksheet' },
         ],
       },
     ],
@@ -360,11 +378,11 @@ export default defineConfig({
       description: DESCRIPTION,
       // Two sources rather than one: the mark is monochrome ink, and an <img> cannot
       // inherit the page's theme, so the dark header needs its own file. Starlight picks
-      // between them; both are generated by `mise run mark-generate`.
+      // between them; both are copied by `mise run design-update`.
       logo: {
         light: './src/assets/logo-mark.svg',
         dark: './src/assets/logo-mark-dark.svg',
-        replacesTitle: false,
+        replacesTitle: true,
       },
       customCss: ['./src/styles/custom.css'],
       social: [

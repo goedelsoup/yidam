@@ -12,7 +12,21 @@ article sealed at genesis. It is the seed set at
 after a bootstrap, and every `console` block on this page is re-run against it by the test
 suite.
 
-[Browse this corpus as a page](https://goedelsoup.github.io/yidam/main/corpora/language-documentation/), with nothing installed.
+[Browse this corpus as a page](https://yidam.goedelsoup.io/docs/main/corpora/language-documentation/), with nothing installed.
+
+<details>
+<summary>Runnable example · Set up language-documentation locally</summary>
+
+[Install the CLI](../installation.md). Start in a new, empty directory outside your projects. Use a shell with Git identity configured.
+
+```sh
+git init -q -b main language-documentation && cd language-documentation
+yidam init --example language-documentation
+```
+
+Run the walkthrough commands from `language-documentation`.
+
+</details>
 
 ## Why the words are Japanese
 

@@ -23,6 +23,10 @@
 //! experimental only at a major, after a notice of its own, since that is a removal in two steps
 //! (#2753). An upgrade note lists it as it does a removal.
 //!
+//! **A notice is also held to every final release since `cli/v1.0.0`** (#2787, #2976). One that
+//! was withdrawn is not in the last release, and a user read it all the same. So a new notice
+//! gives no earlier release than any of those rosters did for that name.
+//!
 //! `src/surface_roster.rs` keeps the roster true of the code and says how each section is
 //! enumerated. The sections are read from the file here, so a new one is covered without an
 //! edit. A section that is dropped is every name in it, removed.
@@ -312,6 +316,32 @@ fn hastened(released: Version, then: Mark, here: Mark) -> Vec<String> {
         })
     })
     .collect()
+}
+
+/// The notices `here` that give an earlier release than one in `shipped` did for the same name:
+/// [`hastened`], asked of every release and not of the last one.
+///
+/// A notice many releases carried is reported once, for the first of them.
+fn earlier_than_promised(shipped: &[(String, Roster)], here: &Roster) -> Vec<String> {
+    let mut seen = BTreeSet::new();
+    let mut out = Vec::new();
+    for (tag, then) in shipped {
+        let released = version(tag).unwrap_or_else(|| panic!("{tag} is not cli/v<x>.<y>.<z>"));
+        for (section, names) in here {
+            for (name, now) in names.iter().filter(|(name, _)| markable(section, name)) {
+                let Some(was) = then.get(section).and_then(|names| names.get(name)) else {
+                    continue;
+                };
+                for why in hastened(released, *was, *now) {
+                    let found = format!("{section}: `{name}` {why}");
+                    if seen.insert(found.clone()) {
+                        out.push(format!("{found} (shipped in {tag})"));
+                    }
+                }
+            }
+        }
+    }
+    out
 }
 
 /// What is wrong between the roster at `released` and the one `here`, in a tree whose manifest
@@ -614,9 +644,12 @@ fn unannounced(
 fn filed_since(page: &str, released: Version) -> String {
     let mut out = String::new();
     let mut later = false;
-    for line in page.lines() {
-        if let Some(heading) = line.strip_prefix("## ") {
-            later = version(heading.trim()).is_some_and(|v| v > released);
+    let mut headings = common::note_headings(page).into_iter().peekable();
+    for (n, line) in page.lines().enumerate() {
+        if let Some((_, heading)) = headings.next_if(|(at, _)| *at == n + 1) {
+            if let Some(tag) = heading.strip_prefix("## ") {
+                later = version(tag).is_some_and(|v| v > released);
+            }
         }
         if later {
             out.push_str(line);
@@ -650,6 +683,47 @@ fn last_final(root: &Path) -> Option<String> {
         .try_run()
 }
 
+/// The roster file `tag` carries, or `None` where its tree has none.
+fn roster_text(root: &Path, tag: &str) -> Option<String> {
+    // Asked of the tree first, so that an unreadable object is an error and not an absence.
+    let carried = Git::new(root)
+        .args(["ls-tree", "--name-only"])
+        .rev(tag)
+        .paths([ROSTER])
+        .run()
+        .expect("the tree of a reachable tag is readable");
+    (!carried.trim().is_empty()).then(|| {
+        Git::new(root)
+            .arg("show")
+            .rev(format!("{tag}:{ROSTER}"))
+            .run()
+            .expect("a file the release lists is readable")
+    })
+}
+
+/// Every final release from `cli/v1.0.0` on that this checkout can reach, oldest first, with its
+/// roster. Reachable, as in [`last_final`]: a later release says nothing about an older tree.
+fn shipped_since_one(root: &Path) -> Vec<(String, Roster)> {
+    let tags = Git::new(root)
+        .args(["tag", "--merged", "HEAD", "--list", "cli/v*"])
+        .run()
+        .expect("the tags of a repository are readable");
+    let mut finals: Vec<(Version, &str)> = tags
+        .lines()
+        .filter_map(|tag| Some((version(tag)?, tag)))
+        .filter(|(v, _)| v.3 && *v >= (1, 0, 0, true))
+        .collect();
+    finals.sort_unstable();
+    finals
+        .into_iter()
+        .map(|(_, tag)| {
+            let carried = released_roster(tag, roster_text(root, tag).as_deref());
+            let roster = carried.unwrap_or_else(|why| panic!("{why}"));
+            (tag.into(), roster.expect("LAST_WITHOUT is before 1.0"))
+        })
+        .collect()
+}
+
 /// The last final release and the roster it carried, as text.
 ///
 /// Skipped where there is no release to compare with, and where the last release is older than
@@ -663,20 +737,7 @@ fn last_carried(root: &Path) -> Option<(String, String)> {
         );
         return None;
     };
-    // Asked of the tree first, so that an unreadable object is an error and not an absence.
-    let carried = Git::new(root)
-        .args(["ls-tree", "--name-only"])
-        .rev(&tag)
-        .paths([ROSTER])
-        .run()
-        .expect("the tree of a reachable tag is readable");
-    let text = (!carried.trim().is_empty()).then(|| {
-        Git::new(root)
-            .arg("show")
-            .rev(format!("{tag}:{ROSTER}"))
-            .run()
-            .expect("a file the release lists is readable")
-    });
+    let text = roster_text(root, &tag);
     match released_roster(&tag, text.as_deref()) {
         Ok(Some(_)) => text.map(|text| (tag, text)),
         Ok(None) => {
@@ -714,7 +775,39 @@ fn no_public_name_left_since_the_last_release_without_a_line() {
     );
 }
 
-/// Skipped where the comparison above is and for the same reasons.
+/// The comparison above reads one release, and a notice withdrawn before it is not there (#2976).
+///
+/// A clone that lacks some of the history would pass for what it cannot see, so it is skipped
+/// like one with no release at all, and under CI both are failures.
+#[test]
+fn no_notice_gives_an_earlier_release_than_any_release_since_one_did() {
+    let root = canonical_repo_root();
+    if last_final(&root).is_none() || yidam::git::is_shallow(&root) {
+        ci_report::skipped_unless_ci(
+            "run `git fetch --tags --unshallow` first: a notice is compared with the ones every \
+             final `cli/v*` release carried, and this clone does not have them all",
+        );
+        return;
+    }
+    let shipped = shipped_since_one(&root);
+    if shipped.is_empty() {
+        ci_report::skipped(
+            "release cli/v1.0.0 first: a notice binds from that release on, and no final release \
+             reachable here is that one or later",
+        );
+        return;
+    }
+    let found = earlier_than_promised(&shipped, &roster(&read(&root, ROSTER)));
+    assert!(
+        found.is_empty(),
+        "these notices give less time than a user was told, in a release that may since have \
+         been followed by one without the notice:\n  {}\n\nName that release or a later one in \
+         `yidam/cli/src/tiers.rs`, and regenerate {ROSTER}.",
+        found.join("\n  ")
+    );
+}
+
+/// Skipped where the first comparison is and for the same reasons.
 #[test]
 fn no_public_name_left_or_was_demoted_since_the_last_release_without_a_note() {
     let root = canonical_repo_root();
@@ -1666,6 +1759,135 @@ fn a_notice_moves_later_and_never_earlier() {
     }
 }
 
+/// The two columns of a notice, and what each says of the name.
+const NOTICES: [(&str, &str); 2] = [
+    ("deprecated", "leaves"),
+    ("experimental_in", "becomes experimental"),
+];
+
+/// A roster with one command, `old`, and `notice` as its `(column, release)`.
+fn noticed(notice: Option<(&str, &str)>) -> String {
+    let notice = notice.map_or_else(String::new, |(column, release)| {
+        format!(r#", "{column}": "{release}""#)
+    });
+    format!(r#"{{"commands": [{{"name": "old", "tier": "stable"{notice}}}]}}"#)
+}
+
+/// Every release a user may have read a notice in counts, and not the last one only (#2976).
+#[test]
+fn a_withdrawn_notice_still_holds_the_next_one() {
+    for (column, what) in NOTICES {
+        let found = |shipped: &[(&str, Option<&str>)], here: &str| {
+            let shipped: Vec<_> = shipped
+                .iter()
+                .map(|(tag, to)| (tag.to_string(), roster(&noticed(to.map(|to| (column, to))))))
+                .collect();
+            earlier_than_promised(&shipped, &roster(&noticed(Some((column, here)))))
+        };
+        let refused = |was: &str, is: &str, tag: &str| {
+            format!(
+                "commands: `old` was shipped with a notice that it {what} in {was}, and the \
+                 notice may not move earlier, to {is} (shipped in {tag})"
+            )
+        };
+        // Shipped, withdrawn, and then given an earlier release.
+        let three = Some("cli/v3.0.0");
+        let withdrawn = [("cli/v1.4.0", three), ("cli/v1.5.0", None)];
+        assert_eq!(
+            found(&withdrawn, "cli/v2.0.0"),
+            [refused("cli/v3.0.0", "cli/v2.0.0", "cli/v1.4.0")]
+        );
+        // The same release and a later one take nothing from anyone.
+        for allowed in ["cli/v3.0.0", "cli/v4.0.0"] {
+            assert_eq!(found(&withdrawn, allowed), [""; 0], "{column} {allowed}");
+        }
+        // One notice in two releases is one line. An earlier one that shipped all the same does
+        // not lower the bar.
+        let lowered = [
+            ("cli/v1.4.0", three),
+            ("cli/v1.5.0", three),
+            ("cli/v1.6.0", Some("cli/v2.0.0")),
+        ];
+        assert_eq!(
+            found(&lowered, "cli/v2.0.0"),
+            [refused("cli/v3.0.0", "cli/v2.0.0", "cli/v1.4.0")]
+        );
+        // 1.0.0 is the first release whose notice binds.
+        assert_eq!(found(&[("cli/v1.0.0", three)], "cli/v2.0.0").len(), 1);
+        assert_eq!(found(&[("cli/v0.40.0", three)], "cli/v2.0.0"), [""; 0]);
+    }
+    // The two notices promise different things, and another name's binds nothing here.
+    let shipped = |text: &str| [("cli/v1.4.0".to_string(), roster(text))];
+    let here = roster(&noticed(Some(("deprecated", "cli/v2.0.0"))));
+    let marker = noticed(Some(("experimental_in", "cli/v3.0.0")));
+    assert_eq!(earlier_than_promised(&shipped(&marker), &here), [""; 0]);
+    let other = noticed(Some(("deprecated", "cli/v3.0.0"))).replace("old", "older");
+    assert_eq!(earlier_than_promised(&shipped(&other), &here), [""; 0]);
+}
+
+/// The same, over the tags of a repository, which is where the gate gets its rosters.
+#[test]
+fn every_final_release_since_one_is_read_and_no_candidate() {
+    for (column, _) in NOTICES {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path().join("whole");
+        std::fs::create_dir_all(root.join(ROSTER).parent().unwrap()).unwrap();
+        common::git::init(&root, "gate@example.invalid", "gate");
+        let cut = |tag: &str, release: Option<&str>| {
+            let text = noticed(release.map(|release| (column, release)));
+            std::fs::write(root.join(ROSTER), text).unwrap();
+            common::git::git(&root, &["add", "-A"]);
+            common::git::git(&root, &["commit", "-q", "--allow-empty", "-m", tag]);
+            common::git::git(&root, &["tag", tag]);
+        };
+        let read = |root: &Path| -> Vec<String> {
+            let shipped = shipped_since_one(root);
+            shipped.into_iter().map(|(tag, _)| tag).collect()
+        };
+        let found = |release: &str| {
+            let here = roster(&noticed(Some((column, release))));
+            earlier_than_promised(&shipped_since_one(&root), &here).len()
+        };
+
+        // No tag, and then none that binds.
+        common::git::git(&root, &["commit", "-q", "--allow-empty", "-m", "start"]);
+        assert_eq!(read(&root), [""; 0]);
+        cut("cli/v0.40.0", Some("cli/v9.0.0"));
+        cut("cli/v1.0.0-rc.1", Some("cli/v9.0.0"));
+        assert_eq!((read(&root), found("cli/v2.0.0")), (vec![], 0));
+
+        cut("cli/v1.0.0", None);
+        cut("cli/v1.4.0-rc.1", Some("cli/v5.0.0"));
+        cut("cli/v1.4.0", Some("cli/v3.0.0"));
+        cut("cli/v1.5.0", None);
+        // By number and not by text.
+        cut("cli/v1.10.0", None);
+        // A release this tree does not come after.
+        common::git::git(&root, &["checkout", "-q", "-b", "later"]);
+        cut("cli/v1.11.0", Some("cli/v7.0.0"));
+        common::git::git(&root, &["checkout", "-q", "main"]);
+        assert_eq!(
+            read(&root),
+            ["cli/v1.0.0", "cli/v1.4.0", "cli/v1.5.0", "cli/v1.10.0"]
+        );
+        assert_eq!((found("cli/v2.0.0"), found("cli/v3.0.0")), (1, 0));
+
+        // What the comparison with the last release says of the same step.
+        let (tag, text) = last_carried(&root).expect("a final release with a roster");
+        let now = (version(&tag).unwrap(), version("cli/v1.11.0").unwrap());
+        let here = roster(&noticed(Some((column, "cli/v2.0.0"))));
+        assert_eq!(problems(now, &roster(&text), &here, &[]), [""; 0]);
+
+        // A shallow clone has the last release and not the notice, so the gate does not trust it.
+        let from = format!("file://{}", root.display());
+        let clone = ["clone", "-q", "--depth", "1", "-b", "main", &from, "part"];
+        common::git::git(tmp.path(), &clone);
+        let part = tmp.path().join("part");
+        assert_eq!(read(&part), ["cli/v1.10.0"]);
+        assert!(yidam::git::is_shallow(&part) && !yidam::git::is_shallow(&root));
+    }
+}
+
 /// A patch takes nothing away, of either tier and before 1.0 too (#2772).
 #[test]
 fn no_name_leaves_in_a_patch() {
@@ -2126,6 +2348,16 @@ fn only_a_note_for_a_release_not_yet_cut_counts() {
     let found = filed_since(page, RELEASED);
     assert!(found.contains("`b`") && found.contains("`d`"), "{found}");
     assert!(!found.contains("`a`") && !found.contains("`c`"), "{found}");
+}
+
+/// An example of a heading in a code block neither ends a release's notes nor begins another's.
+#[test]
+fn a_heading_in_a_code_block_is_not_a_release() {
+    let page = "## cli/v0.38.0\n\n### New\n\n~~~md\n## An example\n~~~\n\n`b`\n\n\
+                ## cli/v0.37.0\n\n```md\n## cli/v0.99.0\n```\n\n`c`\n";
+    let found = filed_since(page, RELEASED);
+    assert!(found.contains("`b`"), "{found}");
+    assert!(!found.contains("`c`"), "{found}");
 }
 
 /// The real roster, so that the clause is not reading a column that moved.

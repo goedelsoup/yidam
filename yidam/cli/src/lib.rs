@@ -47,6 +47,9 @@ mod capabilities;
 /// `lint`'s citation checks and `derive` are its callers, and neither is reached from outside.
 mod citation;
 mod claims;
+/// The parser the binary runs, where a test can ask it what the surface is (#2692).
+#[doc(hidden)]
+pub mod cli;
 mod cmd;
 // Not feature-gated. `.yidam/config.toml` carries `[lint] escalate_after`, and `lint` is
 // in the light `reports` binary — gating this on `index` made the corpus's own declaration
@@ -76,13 +79,16 @@ pub mod git;
 /// The typed calculator arm (RFC-0042) — its vocabulary always, its engine behind a feature.
 ///
 /// **Not gated, since #1099.** The engine — the VM, the budget, the marshalling and the typecheck
-/// — is behind `calculators-gluon` and outside the default set, and the module declares which of
+/// — is behind `calculators-gluon`, which a build can leave out, and the module declares which of
 /// its items are which. What is left in every build is the *vocabulary*: the closed prelude, the
 /// excluded modules and the macro refusal, which are text and need no gluon. `yidam lint` reads
 /// them, so the light binary refuses a calculator script that invokes a macro exactly as the full
 /// one does. The module note explains why the arm's purity needs two mechanisms rather than the
 /// one the RFC argued for, and where the feature line now falls.
 pub mod gluon_arm;
+/// The grouped `--help`, and the one table of which group a command is in and whether it writes.
+#[doc(hidden)]
+pub mod help;
 pub mod index_source;
 /// What a corpus declares its practice is aimed at (RFC-0028). Public so the guards over
 /// the shipped profiles can parse them the way the binary does, rather than a second way.
@@ -125,6 +131,8 @@ pub mod score;
 /// How much a finding matters (#1635). Private: [`LINT_SEVERITIES`] reaches the API through the
 /// `cmd` re-export below, and `lint`'s model re-exports both items to its checks.
 mod severity;
+/// A name made from text, for every command that names a file or a branch (#2703).
+mod slug;
 pub mod universal;
 /// What a derived repository has said to the template it came from (#1469): citations of
 /// the template's tracker, and the paths `directories.md` does not lay out.
@@ -161,6 +169,9 @@ mod warehouse;
 mod workflow_calls;
 /// What a linked worktree on a detached HEAD can do next (#2563).
 mod worktree;
+/// YAML read and written a line at a time (#2703). Below `cmd`, so that `findings` writes a
+/// record's `detail` by the rule the commands write every other scalar by.
+mod yaml_text;
 #[doc(hidden)]
 pub use workflow_calls::{scan as scan_workflows, Scan, Skipped, Unknown};
 
@@ -174,16 +185,9 @@ mod file_keys;
 mod golden;
 
 /// The one outbound HTTP client constructor (#2212): the TLS provider and root store every
-/// connection shares. Compiled for exactly the features that pull `reqwest`, which are the ones
-/// that pull `tokio` below.
-#[cfg(any(
-    feature = "tonpa",
-    feature = "vault-s3",
-    feature = "s3-vectors",
-    feature = "catalog-fetch",
-    feature = "serve-http",
-    feature = "github-app",
-))]
+/// connection shares. `_outbound` holds the crates it needs, and every feature that opens a
+/// connection implies it (#2699).
+#[cfg(feature = "_outbound")]
 pub mod outbound;
 
 /// The one tokio runtime (#930). Compiled for exactly the features that pull `tokio` —
@@ -224,9 +228,12 @@ pub use cmd::TonpaArgs;
 /// than from a list of names that stops covering a fourth built-in without going red.
 #[doc(hidden)]
 pub use cmd::CLUSTER_BUILTINS;
-/// Top-level paths `yidam clone` leaves behind. Public so the guard that holds the template
-/// root to the bootstrap protocol can ask the copy what it excludes, rather than restating
-/// the list a third time.
+/// Top-level paths `yidam clone` copies. Public so the guard that holds the template root to
+/// the bootstrap protocol reads the list the copy reads.
+#[doc(hidden)]
+pub use cmd::INHERITED;
+/// Top-level paths `yidam clone` is known to leave behind. Public for the same reason: the
+/// guard holds every top-level path to one of the two lists.
 #[doc(hidden)]
 pub use cmd::NOT_INHERITED;
 /// The seed kinds `yidam samudaya-audit` accepts. See [`samudaya_seed_kind`].
@@ -254,8 +261,9 @@ pub use cmd::{
     PhaseArgs, PhasesArgs, PolicyArgs, PracticeArgs, PreludeNorm, ProposeArgs, QueryArgs,
     RecordArgs, RegenArgs, Relocation, RenameArgs, ReplayArgs, RetrieveArgs, RootArg, RoutesArgs,
     RunArgs, SamudayaAuditArgs, SanghaArgs, SchemaArgs, ScoreArgs, ServeArgs, ShowArgs, SignalArgs,
-    SkillsIndexArgs, SourceArgs, StatusArgs, VaultArgs, VaultStatusArgs, VocabularyArgs, ACT_KINDS,
-    COMMIT_KINDS, CYCLE_SOURCES, DEFAULT_CLASSES, LINT_SEVERITIES, PRELUDE_NORMS,
+    SkillsIndexArgs, SourceArgs, StatusArgs, VaultArgs, VaultStatusArgs, VendorArgs,
+    VocabularyArgs, ACT_KINDS, COMMIT_KINDS, CYCLE_SOURCES, DEFAULT_CLASSES, LINT_SEVERITIES,
+    PRELUDE_NORMS,
 };
 /// The reader of `.yidam/bench/questions.yml`, the set an answer is scored against (#2638).
 /// `lint` holds a set to its corpus, and `question_set_checks` is those checks alone, so the

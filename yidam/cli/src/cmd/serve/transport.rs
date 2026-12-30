@@ -139,6 +139,8 @@ listed! {
         Loading,
         /// The corpus loaded, and a read of it failed.
         Unready,
+        /// The server was told to stop. It answers the calls in progress and takes no other.
+        Stopping,
     }
     #[cfg(test)]
     const ALL;
@@ -159,7 +161,7 @@ impl Refusal {
             Self::UnknownEndpoint => StatusCode::NOT_FOUND,
             Self::BodyTooLarge => StatusCode::PAYLOAD_TOO_LARGE,
             Self::BodyTimeout => StatusCode::REQUEST_TIMEOUT,
-            Self::Loading | Self::Unready => StatusCode::SERVICE_UNAVAILABLE,
+            Self::Loading | Self::Unready | Self::Stopping => StatusCode::SERVICE_UNAVAILABLE,
         }
     }
 
@@ -178,6 +180,7 @@ impl Refusal {
             Self::BodyUnreadable => "body-unreadable",
             Self::Loading => "loading",
             Self::Unready => "unready",
+            Self::Stopping => "stopping",
         }
     }
 }

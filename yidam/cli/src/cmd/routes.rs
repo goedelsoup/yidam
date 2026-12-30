@@ -84,7 +84,9 @@ pub(crate) fn block(root: &Path) -> Result<String> {
         ));
     }
     let text = std::fs::read_to_string(&path).with_context(|| format!("reading {VENDORED}"))?;
-    let routes = parse(&text).with_context(|| format!("parsing {VENDORED}"))?;
+    let routes = parse(&text)
+        .with_context(|| format!("parsing {VENDORED}"))
+        .map_err(|e| crate::newer::explain(e, &crate::newer::PinAt::Disk(root.to_path_buf())))?;
     Ok(render(&routes, VENDORED_PREFIX))
 }
 

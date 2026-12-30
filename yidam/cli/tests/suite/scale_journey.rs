@@ -53,43 +53,60 @@ type Bounds = &'static [(&'static str, f64)];
 /// took 7 s and 24 s. The `cli-full` runner's speed varies by more than three times between runs
 /// an hour apart: the slowest journey of each size took 13.8 s and 46.8 s in run 51653784753, and
 /// 47.7 s and 164.7 s in run 51654852914. These are twice the slowest.
+/// #3191 took `status` to 1.5 s and 5.6 s on the laptop, and these were left where they were.
 const STATUS_4K: Duration = Duration::from_secs(100);
 const STATUS_16K: Duration = Duration::from_secs(330);
 
-// Beside each multiple is what was measured, on an M-series laptop with three journeys running and
-// on the `cli-full` runner with four: debug builds, December 2026. After it is what the same step
-// cost before #2685, on the runner. A bound sits between the two.
+// Beside each multiple is what was measured: on an M-series laptop with the five journeys side
+// by side, then on the `cli-full` runner in run 52618019409, or in one of the two failed runs
+// before it where that was more. Debug builds, December 2026. After it is what the same step cost
+// before #2685, on the runner, multiplied by how far `status` has fallen there since. A bound sits
+// between the two, at about twice the larger measurement.
 //
 // That issue removed one loop that each of three bounds is there for: nodes × results from `query`
 // in `LARGEST`, nodes × sources from `lint` in `SOURCES`, and links × declared edges from `lint` in
-// `LARGEST_CLASSES`. The last two are the tightest, because one loop alone is a small part of
-// what `lint` cost before. `regen`, `export` and `graph-check` were not changed.
+// `LARGEST_CLASSES`.
+//
+// Every multiple here was restated after #3191, which changed the unit and not the steps. `status`
+// parses each node once where it parsed it several times, and its CPU fell to between a quarter
+// and a half of what it was: 5.0 s to 1.4 s over 4,096 nodes on the laptop, 19.1 s to 5.1 s over
+// 16,000. `lint` fell by an eighth in the same change, so a multiple that reads three times what it
+// did is a step that costs the same or less. The multiples before it were `lint` 1.4, `query` 0.17,
+// `regen` 2.3, `export` 5.4 and `graph-check` 0.16, under bounds of 3.0, 0.5, 5.0, 11.0 and 0.5.
+//
+// The node load runs on up to twelve threads since that change, and CPU is summed across them.
+// `graph-check` is little more than the load, and costs a quarter more CPU than it did for a
+// quarter of the wall time. `status` is the same load, so the runner's four cores and the laptop's
+// twelve no longer give the same multiple: the runner's are up to 1.45 times the laptop's.
 const NODES: Bounds = &[
-    ("graph-check", 0.5), // 0.16, 0.14
-    ("lint", 3.0),        // 1.4, 1.3; was 3.4
-    ("query", 0.5),       // 0.17, 0.15; was 1.1
-    ("show", 0.1),        // 0.01, 0.01; was 0.8
-    ("regen", 5.0),       // 2.3, 2.1
-    ("export", 11.0),     // 5.4, 5.0
+    ("graph-check", 2.0), // 0.73, 0.93
+    ("lint", 12.0),       // 4.1, 6.8; was 18
+    ("query", 2.0),       // 0.76, 0.97; was 5.8
+    ("show", 0.1),        // 0.03, 0.01; was 4.2
+    ("regen", 12.0),      // 4.1, 5.8
+    ("export", 55.0),     // 18.5, 30.6
 ];
 const CLASSES: Bounds = &[
-    ("lint", 3.0),  // 1.8, 1.7; was 3.3
-    ("query", 1.0), // 0.4, 0.4; was 0.4, over a relationship that reaches few nodes
-    ("show", 0.1),  // 0.01, 0.01; was 2.4
-    ("regen", 5.5), // 2.8, 2.6
+    ("lint", 7.0),  // 2.6, 3.7; was 10
+    ("query", 3.0), // 0.98, 1.1; was 1.2, over a relationship that reaches few nodes
+    ("show", 0.1),  // 0.02, 0.02; was 7.3
+    ("regen", 8.0), // 2.8, 3.7
 ];
 const SOURCES: Bounds = &[
-    ("lint", 2.0),  // 1.4, 1.3; was 4.2
-    ("query", 0.5), // 0.16, 0.14; was 1.1
-    ("show", 0.1),  // 0.01, 0.01; was 1.8
-    ("regen", 5.0), // 2.3, 2.2
+    ("lint", 10.0),  // 3.6, 5.3; was 19
+    ("query", 2.0),  // 0.66, 0.68; was 5.0
+    ("show", 0.1),   // 0.02, 0.00; was 8.1
+    ("regen", 12.0), // 3.8, 4.8
 ];
 const LARGEST: Bounds = &[
-    ("lint", 2.6),  // 1.4, 1.2; was 2.8
-    ("query", 0.5), // 0.17, 0.08; was 3.0
+    ("lint", 11.0), // 4.4, 6.5; was 16
+    ("query", 3.0), // 0.92, 0.89; was 17
 ];
+// #2743 took four of the five parses of each class file out of `lint`, and moved this step by a
+// seventh. `status` parses each class file too, so the multiple understates what `lint` stopped
+// doing.
 const LARGEST_CLASSES: Bounds = &[
-    ("lint", 2.5), // 1.6, 0.8; was 3.7
+    ("lint", 7.0), // 3.0, 3.7; was 12.6
 ];
 
 /// A journey over one generated corpus, and the graph the corpus was written from.

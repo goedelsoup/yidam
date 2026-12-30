@@ -4,14 +4,16 @@
 - **Surface:** `path yidam/cli/src/cmd/fit/asked.rs`
 - **Track:** I78
 - **Relates to:**
-  - #2135, which this answers, and its epic #2130 (the ontology is written once).
+  - #2135, which this answers.
+  - #2130 (parent epic, the ontology is written once).
   - RFC-0080 (the ontology fit report). It compares the declarations with the instances, and
     left the comparison with the questions to #2135. This adds it to the same report.
   - RFC-0077 (`covers`). §5 keeps a count of unmatched words and never the words. §2 here
     answers its reason, and amends it for a corpus that opts in.
-  - #1909 (questions raised from usage). §6 draws the line between the two, and RFC-0020 has what
-    it built.
-  - #719 and #1018, the consumption record and its fold, which this reads and extends.
+  - #1909 (questions raised from usage). §6 draws the line between the two.
+  - RFC-0020 (what #1909 built).
+  - #719 (the consumption record)
+  - #1018 (its fold). This RFC reads and extends both.
   - RFC-0094 (the ontology clock). Nothing here feeds it.
 - **Versioning layers touched:**
   - **Config.** `.yidam/config.toml` gains `[serve] record_words`, off by default.

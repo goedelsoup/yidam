@@ -32,7 +32,7 @@ export function Select({
             borderRadius: 'var(--radius-md)',
             padding: '8px 32px 8px 12px',
             outline: 'none', cursor: disabled ? 'not-allowed' : 'pointer',
-            boxShadow: focused ? 'var(--shadow-focus-gold)' : 'var(--shadow-inset)',
+            boxShadow: focused ? 'var(--shadow-focus)' : 'var(--shadow-inset)',
             transition: 'border-color var(--duration-fast) var(--ease-standard), box-shadow var(--duration-fast) var(--ease-standard)',
             opacity: disabled ? 0.6 : 1,
           }}

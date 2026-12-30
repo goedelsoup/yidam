@@ -53,6 +53,18 @@ pub(crate) const GIT_LOCATION_VARS: &[&str] = &[
     "GIT_COMMON_DIR",
 ];
 
+/// Variables that change what a pathspec means.
+///
+/// With the first exported, `:(top)a` is a file of that name and `*.md` is another. `git
+/// check-ignore` refuses to run under any of the four (#2952). Removed on every invocation, so
+/// what [`Git::paths`] and [`Git::patterns`] pass is read as they wrote it.
+const PATHSPEC_VARS: &[&str] = &[
+    "GIT_LITERAL_PATHSPECS",
+    "GIT_GLOB_PATHSPECS",
+    "GIT_NOGLOB_PATHSPECS",
+    "GIT_ICASE_PATHSPECS",
+];
+
 /// Configuration this crate needs to be true of every invocation, whatever the user's own
 /// config says.
 ///
@@ -87,6 +99,13 @@ const SCRATCH_CONFIG: &[(&str, &str)] = &[
     ("core.sparseCheckout", "false"),
     ("submodule.recurse", "false"),
 ];
+
+/// Configuration for every `fetch`.
+///
+/// `git fetch` starts `git maintenance run --auto` and does not wait for it. Every fetch in this
+/// crate is into a scratch clone, and the process was still writing there while the clone was
+/// removed (#3010, #3068). A git before 2.29 does not know the key, and runs `gc --auto` as it did.
+const FETCH_CONFIG: &[(&str, &str)] = &[("maintenance.auto", "false")];
 
 /// The separator after which git reads no more options.
 ///
@@ -202,10 +221,41 @@ impl Git {
         self
     }
 
-    /// Pathspecs, placed after `--`.
-    pub fn paths<I: IntoIterator<Item = S>, S: AsRef<OsStr>>(mut self, p: I) -> Self {
+    /// Files and directories, each meaning itself, placed after `--`.
+    ///
+    /// Git reads `*`, `?`, `[` and `\` in a path it is given as a pattern, and a leading `:` as
+    /// magic, so `add -- 'a[b].md'` stages `ab.md` too (#2952). `:(literal)` turns both off. It is
+    /// a prefix and not `--literal-pathspecs`, which git exports to every hook it runs.
+    pub fn paths<I: IntoIterator<Item = S>, S: AsRef<OsStr>>(self, p: I) -> Self {
+        self.behind_dashes(p, |p| literal(":(literal)", p))
+    }
+
+    /// [`Git::paths`], each named from the top of the repository and not from where git runs.
+    pub fn paths_from_top<I: IntoIterator<Item = S>, S: AsRef<OsStr>>(self, p: I) -> Self {
+        self.behind_dashes(p, |p| literal(":(top,literal)", p))
+    }
+
+    /// Patterns this crate wrote, such as `*.ont.yml` or `:(exclude)x`. Never a name from outside.
+    pub fn patterns<I: IntoIterator<Item = S>, S: AsRef<OsStr>>(self, p: I) -> Self {
+        self.behind_dashes(p, OsStr::to_owned)
+    }
+
+    /// Files for `hash-object`, which takes no pathspec, and `check-ignore`, which refuses
+    /// `:(literal)` and reads no wildcard. A leading `:` is still magic to the second.
+    pub fn names<I: IntoIterator<Item = S>, S: AsRef<OsStr>>(self, p: I) -> Self {
+        self.behind_dashes(p, |p| match p.as_encoded_bytes().first() {
+            Some(b':') => prefixed("./", p),
+            _ => p.to_owned(),
+        })
+    }
+
+    fn behind_dashes<I: IntoIterator<Item = S>, S: AsRef<OsStr>>(
+        mut self,
+        p: I,
+        written: impl Fn(&OsStr) -> OsString,
+    ) -> Self {
         self.paths
-            .extend(p.into_iter().map(|s| s.as_ref().to_owned()));
+            .extend(p.into_iter().map(|s| written(s.as_ref())));
         self
     }
 
@@ -242,6 +292,13 @@ impl Git {
                 v.push(format!("{k}={val}").into());
             }
         }
+        // Asked here and not of each caller, so a new fetch cannot leave it out.
+        if self.args.first().is_some_and(|a| a == "fetch") {
+            for (k, val) in FETCH_CONFIG {
+                v.push("-c".into());
+                v.push(format!("{k}={val}").into());
+            }
+        }
         v.extend(self.args.iter().cloned());
         if !self.revs.is_empty() {
             v.push(END_OF_OPTIONS.into());
@@ -266,17 +323,15 @@ impl Git {
     fn command(&self) -> Command {
         let mut cmd = Command::new("git");
         cmd.args(self.argv());
-        for k in GIT_LOCATION_VARS {
+        for k in GIT_LOCATION_VARS.iter().chain(PATHSPEC_VARS) {
             cmd.env_remove(k);
         }
-        // A test build only (#1841). The released binary lets an exported identity win — a
-        // deployment names its committer that way — but a unit test runs this in its own
-        // process, so a shell's identity would outrank the fixture's config in the commit
-        // an assertion reads. Before `self.env`, so a deliberate author still lands.
+        // A test build only (#1841). The released binary lets an exported identity win, and
+        // injected config with it (#3133): a deployment names its committer that way. A unit
+        // test runs this in its own process, so a shell's would outrank the fixture's in the
+        // commit an assertion reads. Before `self.env`, so a deliberate author still lands.
         #[cfg(test)]
-        for k in super::fixture::INHERITED_IDENTITY {
-            cmd.env_remove(k);
-        }
+        super::fixture::shield(&mut cmd);
         // Belt-and-braces rather than a fix: no reader in this crate parses localized
         // output — `--format` placeholders, `--porcelain` and `--name-status` are all
         // locale-independent by construction. It is here so that the stderr we bubble up
@@ -401,14 +456,39 @@ impl Git {
     /// stderr is discarded — the batch protocol reports a missing object in its own stdout
     /// framing, so git's stderr here is noise on a path that handles absence itself.
     pub fn spawn_piped(self) -> Result<Child> {
+        self.piped(Stdio::null())
+    }
+
+    /// [`Git::spawn_piped`] with stderr piped too, for the caller that says why git stopped
+    /// (#3106). It has to be drained while stdout is read, or git blocks on it.
+    pub fn spawn_heard(self) -> Result<Child> {
+        self.piped(Stdio::piped())
+    }
+
+    fn piped(self, stderr: Stdio) -> Result<Child> {
         let shown = self.display();
         self.command()
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
-            .stderr(Stdio::null())
+            .stderr(stderr)
             .spawn()
             .with_context(|| format!("running git {shown}"))
     }
+}
+
+/// `path` behind `magic`. Git refuses an empty path, and behind magic it would be every file, so
+/// an empty one is left for git to refuse.
+fn literal(magic: &str, path: &OsStr) -> OsString {
+    match path.is_empty() {
+        true => path.to_owned(),
+        false => prefixed(magic, path),
+    }
+}
+
+fn prefixed(prefix: &str, path: &OsStr) -> OsString {
+    let mut out = OsString::from(prefix);
+    out.push(path);
+    out
 }
 
 #[cfg(test)]
@@ -459,9 +539,30 @@ mod tests {
                 "--end-of-options",
                 "HEAD",
                 "--",
-                "a/b",
+                ":(literal)a/b",
             ]
         );
+    }
+
+    /// The three kinds of path, each as git has to be given it.
+    #[test]
+    fn a_path_is_literal_a_pattern_is_as_written_and_a_name_is_no_magic() {
+        let behind = |g: Git| {
+            let v = shown(g);
+            let i = v.iter().position(|a| a == "--").expect("separator");
+            v[i + 1..].to_vec()
+        };
+        let given = ["a[b].md", ":x", ""];
+        assert_eq!(
+            behind(Git::here().paths(given)),
+            [":(literal)a[b].md", ":(literal):x", ""]
+        );
+        assert_eq!(
+            behind(Git::here().paths_from_top(given)),
+            [":(top,literal)a[b].md", ":(top,literal):x", ""]
+        );
+        assert_eq!(behind(Git::here().patterns(given)), given);
+        assert_eq!(behind(Git::here().names(given)), ["a[b].md", "./:x", ""]);
     }
 
     /// A separator with nothing behind it is a separator git has to interpret. Neither is

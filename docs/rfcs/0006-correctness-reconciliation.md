@@ -3,7 +3,10 @@
 - **Status:** Implemented
 - **Commands:** `index verify`
 - **Track:** I6
-- **Relates to:** RFC-0001, RFC-0002, RFC-0007
+- **Relates to:**
+  - RFC-0001
+  - RFC-0002
+  - RFC-0007
 - **Versioning layers touched:** SDK+parity (primary); template (docs, embed contract)
 - **Downstream reference case:** Project BOSC (watermark-directory)
 - **Amended 2026-09-07 (#714):** the fixture paths quoted below —

@@ -94,7 +94,7 @@ cat <<FORMULA
 #
 # A binary formula, not a source one. The whole point of the tap is to skip a
 # compile: the default build is what ships, semantic retrieval included, and
-# \`--features full\` (the sqlite export, the gluon calculators) remains a source
+# \`--features full\` (the sqlite export, symbol pins) remains a source
 # build.
 class Yidam < Formula
   desc "Knowledge graphs in git that people and agents write together, with a CLI that checks every change"

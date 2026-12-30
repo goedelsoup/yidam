@@ -9,8 +9,8 @@
     `outputSchema` is the precedent for a declaration that a gate holds the surface to.
   - RFC-0005 (the MCP tool contract), whose tool names and tiers the declaration is checked
     against.
-  - RFC-0012 and RFC-0026 §9 (the elector seat and its declaration). This shows what a
-    declared, refusable run already looks like where yidam does the running.
+  - RFC-0012 (the elector seat)
+  - RFC-0026 §9 (the seat’s declaration). This shows what a declared, refusable run already looks like where yidam does the running.
   - RFC-0026 §7.1 (the receipt says what ran). This is the reader that has no run to read here
     (§6).
 - **Versioning layers touched:**

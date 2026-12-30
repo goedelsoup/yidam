@@ -138,6 +138,9 @@ pub(crate) enum Verdict {
     /// environment with no `ssh-keygen`. The raw status code, so the finding names what
     /// happened rather than guessing why.
     Undecided(String),
+    /// git could not list the branches, so nothing was looked up (#3106). It read as
+    /// [`Verdict::NoBranch`], which is silent.
+    Unlisted(String),
 }
 
 /// One seat's verification outcome.
@@ -209,10 +212,25 @@ pub(crate) fn attest(root: &Path, electors: &[Elector]) -> Vec<Attestation> {
         // The common case, and it costs nothing: no temp file, no `git`, no `ssh-keygen`.
         return Vec::new();
     }
-    let refs: std::collections::HashMap<String, String> = crate::git::phase_refs(root)
-        .into_iter()
-        .map(|r| (r.name, r.git_ref))
-        .collect();
+    let listed = match crate::git::read_phase_refs(root) {
+        Ok(listed) => listed,
+        Err(why) => {
+            let why = super::unread::said("for-each-ref", &why);
+            let verdict = match super::unread::reason(root, &why) {
+                Some(why) => Verdict::Unlisted(why),
+                None => Verdict::NoBranch,
+            };
+            return seats
+                .into_iter()
+                .map(|s| Attestation {
+                    branch: s.branch,
+                    verdict: verdict.clone(),
+                })
+                .collect();
+        }
+    };
+    let refs: std::collections::HashMap<String, String> =
+        listed.into_iter().map(|r| (r.name, r.git_ref)).collect();
     let Some(allowed) = Generated::write(&allowed_signers(&seats)) else {
         return seats
             .iter()
@@ -306,6 +324,20 @@ pub(crate) fn elector_signature_unverified(attestations: &[Attestation]) -> Chec
                     .to_string(),
                 Verdict::Undecided(why) => {
                     format!("the tip's signature could not be checked here: {why}")
+                }
+                // Warn where the rest gate: this says nothing about the seat, only that git
+                // did not answer.
+                Verdict::Unlisted(why) => {
+                    return Some(
+                        Violation::new(
+                            a.branch.clone(),
+                            format!(
+                                "git could not be asked for this seat's branch, so its \
+                                 signature was not checked — {why}"
+                            ),
+                        )
+                        .at(Severity::Warn),
+                    )
                 }
             };
             Some(Violation::new(a.branch.clone(), detail))

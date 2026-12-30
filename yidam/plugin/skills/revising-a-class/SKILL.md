@@ -129,6 +129,6 @@ the expected answer.
 
 ## Where the reasoning is
 
-[RFC-0096](https://goedelsoup.github.io/yidam/rfcs/0096-the-ontology-is-revised-in-a-dialogue/)
+[RFC-0096](https://yidam.goedelsoup.io/docs/rfcs/0096-the-ontology-is-revised-in-a-dialogue/)
 for what is drafted, what is not, and why the threshold is the corpus's. `GRAPH.md` in the prelude
 has the table of migrations under "Changing a class".

@@ -40,7 +40,7 @@ The rule was unenforceable until a corpus existed on which some tier goes unback
 "capabilities": {
   "tools": {}, "resources": {}, "prompts": {},
   "yidam": {
-    "contract": "0.66.0",
+    "contract": "0.71.0",
     "corpus": {
       "domain": "streamflow",
       "commit": "a1b2c3d",
@@ -103,7 +103,7 @@ Only the last is load-bearing against reuse; the first four are copies, and a co
 with a copy is what #940 was about.
 
 Which number to take is the table under *The MCP contract* in [`VERSIONING.md`](../../../../VERSIONING.md),
-and `yidam/cli/tests/gates/mcp_contract_bump.rs` holds the part of it that names can show. A
+and `yidam/cli/tests/gates/mcp_contract_bump.rs` holds the part of it that structure can show. A
 major is a call that worked and now fails, or a result a client would mis-read; below 1.0.0
 that change takes the minor.
 
@@ -1090,6 +1090,64 @@ the words are present and not that the question is answerable (RFC-0077, #1906).
 gains an `unmatched` key on every line, the count of a `covers` question's unmatched words and
 null for every other tool.
 
+### Across the dependency set (contract 0.68.0)
+
+`covers` takes `across` (RFC-0100 §3.1, #2800). With it, the corpus being served and each installed
+dependency keep a vocabulary each. Every matched row lists the corpora that name the word, and
+`across.spans` is the fewest corpora that between them name every matched word.
+
+- **The set read is the set `query`'s `across` reads.** A live path dependency is in it and is
+  marked `unpinned`.
+- **A server with no dependency installed answers for its own corpus.** `across.corpora` then has
+  one entry.
+- **A call without the argument carries neither `across` nor a row's `corpora`.** Its vocabulary
+  gained a class's declared other names in 0.70.0, below.
+- **It is not `query`'s spanning.** It returns no node of any corpus. `pack` and `estimate` still
+  take no `across`.
+
+A new optional argument and new keys on one tool's answer, so this is a minor.
+
+### A dependency is asked in its own words (contract 0.69.0)
+
+A spanning `query` asked each dependency for a class by the slug the caller wrote. One that files the
+same class under another slug was left out, even where it declares the caller's word (#3097).
+
+- **Each step's class is looked up in the dependency first.** By slug, then label, then a name the
+  class declares with `aliases:`. It is the reading `absence.elsewhere` and `covers` with `across`
+  make, so the three agree about which dependency names a class.
+- **A match by label or other name is said.** The new diagnostic code `class-resolved` carries it.
+  The row shows the class its own corpus files it under.
+- **A name two classes share chooses neither.** That dependency is `corpus-excluded`, and the
+  message names both.
+
+`corpus-renamed/` is the corpus for it. Its `partner` dependency files `organization` as `company`,
+and has two classes that answer to `zone`.
+
+A new code in a frozen vocabulary, and rows where there were none, so this is a minor.
+
+### A class's declared other names (contract 0.70.0)
+
+The names a class declares with `aliases:` are class names to `covers`, with `across` and without it
+(#3098). A call with `across` already read them. A call without it did not, so the two disagreed
+about one corpus. `cases/covers/a-class-is-named-by-a-declared-other-name.json` asks without it.
+
+A node's own `aliases:` are in neither vocabulary. Whether they should be is not decided.
+
+A word that was unmatched can now be matched, so this is a minor.
+
+## The agents a declaration's commit names (contract 0.71.0)
+
+An edge's `review` from `licensed_edges` gains an optional `agents` (RFC-0078 §8, #2923). It lists the
+`Co-Authored-By:` values of the writer commit whose address is a known agent harness's, as written.
+
+- **`state` does not change.** `attested` beside `agents` is a signed commit an agent took part in,
+  and not a review.
+- **It is absent when no line matches**, never null and never empty. Absent means unknown.
+- **The addresses are in the tool's notes.** A server that knows none of them omits the key.
+
+No case here asserts it. The harness commits a corpus as an ordinary author with no trailer, so
+yidam's own tests hold it. A new optional key on one tool's answer, so this is a minor.
+
 ## A reader's question (contract 0.50.0)
 
 | Tool | Tier | Writes |
@@ -1135,6 +1193,16 @@ it accepts, the statuses it answers, and the codes it refuses with. They were in
 The Rust server's `http.rs` can answer no path or refusal that `transport.rs` does not list. Its
 unit tests compare that list with this section, then send every kind of request and compare what
 comes back.
+
+### A server told to stop (contract 0.67.0)
+
+A server that is told to stop answers the calls in progress and takes no other (#2780). From
+that moment `/readyz` and a new request to `/mcp` are refused `stopping`, a 503. `/healthz` still
+answers 200, and a request already being answered is answered before its connection closes.
+
+`stopping` is new on two paths that were already declared, so a request that worked may now be
+refused. That is why this is a minor and not a patch. How long the calls in progress are given is
+the server's to choose, and the refusal's words name it.
 
 ## Resources and prompts (contract 0.66.0)
 

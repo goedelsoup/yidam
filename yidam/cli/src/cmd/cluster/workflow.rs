@@ -1470,9 +1470,9 @@ fn task_name(step: &str) -> String {
         .collect()
 }
 
-/// A double-quoted YAML scalar.
+/// A double-quoted YAML scalar, as every in-place editor writes one.
 pub(super) fn quote(s: &str) -> String {
-    format!("\"{}\"", s.replace('\\', "\\\\").replace('"', "\\\""))
+    crate::yaml_text::quoted(s)
 }
 
 pub(super) fn indent(text: &str, by: usize) -> String {
@@ -1493,6 +1493,18 @@ pub(super) fn indent(text: &str, by: usize) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// #2703: a quote and a backslash were escaped and nothing else, so a line break in a quoted
+    /// string was folded to a space and a control character was not YAML.
+    #[test]
+    fn a_quoted_string_reads_back_whatever_it_holds() {
+        for text in ["plain", "a \"b\" \\ c", "one\ntwo", "a\tb", "bell\u{7}"] {
+            let read: yidam_core::yaml::Value =
+                yidam_core::yaml::from_str(&format!("k: {}\n", quote(text))).unwrap();
+            assert_eq!(read["k"].as_str(), Some(text));
+        }
+        assert_eq!(quote("a \"b\" \\ c"), r#""a \"b\" \\ c""#);
+    }
 
     fn overrides() -> Overrides {
         Overrides {

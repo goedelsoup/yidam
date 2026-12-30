@@ -1337,6 +1337,7 @@ fn the_feature_gated_build_is_compiled_on_every_event() {
 
     let full = condition(&job_block("cli-full"));
     let check = condition(&job_block("cli-features"));
+    assert_eq!(condition(&job_block("cli-features-alone")), check);
     assert_eq!(
         full, "if: github.event_name != 'pull_request'",
         "`cli-full` no longer skips pull requests in the spelling `cli-features` was written \
@@ -1518,7 +1519,7 @@ fn the_pull_request_check_compiles_what_the_merge_compiles() {
     };
 
     let merge = legs(&task_commands("ci-cli-full"));
-    let check = legs(&task_commands("check-features"));
+    let check = legs(&task_commands("check-features-combined"));
     assert!(
         merge.len() >= 2,
         "`ci-cli-full` runs {} clippy leg(s); it has had two since the vector-read split, so \
@@ -1527,15 +1528,22 @@ fn the_pull_request_check_compiles_what_the_merge_compiles() {
     );
     assert_eq!(
         merge, check,
-        "`check-features` and `ci-cli-full` no longer compile the same feature sets. The \
+        "`check-features-combined` and `ci-cli-full` no longer compile the same feature sets. The \
          pull-request gate is worth exactly its resemblance to the merge gate, and the legs \
          must also match character for character or they miss the cache they borrow."
     );
 
     let job = job_block("cli-features");
+    let alone = job_block("cli-features-alone");
+    assert!(alone.contains("mise run check-features-alone"));
+    assert!(!job.contains("mise run check-features-alone"));
     assert!(
-        job.contains("mise run check-features"),
-        "the `cli-features` job does not run `check-features`, so the task above is compared \
+        alone.contains("mise run test-lib-no-features"),
+        "no pull-request job runs the library's tests with no feature on (#3019):\n{alone}"
+    );
+    assert!(
+        job.contains("mise run check-features-combined"),
+        "the `cli-features` job does not run `check-features-combined`, so the task above is compared \
          against a gate that runs something else:\n{job}"
     );
 }
@@ -1559,9 +1567,8 @@ fn the_pull_request_check_compiles_what_the_merge_compiles() {
 #[test]
 fn the_feature_check_borrows_the_full_feature_cache() {
     let full = job_block("cli-full");
-    let check = job_block("cli-features");
-
-    for (name, block) in [("cli-full", &full), ("cli-features", &check)] {
+    for name in ["cli-full", "cli-features", "cli-features-alone"] {
+        let block = job_block(name);
         assert!(
             block.contains("shared-key: cli-full"),
             "`{name}` does not restore under `shared-key: cli-full`. With rust-cache's `key` \
@@ -1569,14 +1576,6 @@ fn the_feature_check_borrows_the_full_feature_cache() {
              — the pull-request one built from nothing, every time.\n{block}"
         );
     }
-    assert!(
-        check.contains("save-if: ${{ false }}"),
-        "`cli-features` would save a cache. A pull request's writes land in the PR's own \
-         scope, where nothing else can read them and where they count against the \
-         repository's limit until they are evicted — so it would pay to store a tree it \
-         borrowed.\n{check}"
-    );
-
     // The prefixes rust-cache hashes, from its `config.ts`. An `env:` key is `NAME: value`
     // at some indent; nothing else in a job body starts with one of these in upper case.
     let keyed_env = |block: &str| -> BTreeSet<String> {
@@ -1592,14 +1591,18 @@ fn the_feature_check_borrows_the_full_feature_cache() {
             .map(str::to_string)
             .collect()
     };
-    assert_eq!(
-        keyed_env(&full),
-        keyed_env(&check),
-        "`cli-full` and `cli-features` set different cache-keyed environment variables, so \
-         they compute different cache keys and the pull-request job restores nothing. \
-         rust-cache hashes CARGO*, CC*, CFLAGS*, CXX*, CMAKE* and RUST* into the key; \
-         whatever one job sets, the other has to set too."
-    );
+    for name in ["cli-features", "cli-features-alone"] {
+        let check = job_block(name);
+        assert!(
+            check.contains("save-if: ${{ false }}"),
+            "`{name}` would save a PR-scoped copy of the cache it borrows from main."
+        );
+        assert_eq!(
+            keyed_env(&full),
+            keyed_env(&check),
+            "`cli-full` and `{name}` set different cache-keyed variables, so the PR misses main's cache."
+        );
+    }
 }
 
 // ── the listing is a build, and it has to be the one that ran ────────────────

@@ -3,7 +3,7 @@
 *A series canon says Ilse was thirty-one when the ferry burned. Chapter three said so too, until
 it was rewritten. Both files are still there, and neither one knows about the other.*
 
-**This is a sketch.** There is no `examples/design-bible/` corpus and **no command output on this
+**Design sketch.** There is no `examples/design-bible/` corpus and **no command output on this
 page** — every block below is illustrative, showing the shape a corpus would take. What is
 runnable is the seed set at
 [`samudaya/examples/design-bible/`](../../samudaya/examples/design-bible/).

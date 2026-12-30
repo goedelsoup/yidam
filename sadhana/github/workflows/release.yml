@@ -91,8 +91,8 @@ jobs:
             echo "::error::.yidam.toml is missing — this repo has no recorded yidam provenance."
             exit 1
           fi
-          commit=$(sed -n 's/^ *commit *= *"\(.*\)"/\1/p' .yidam.toml)
-          origin=$(sed -n 's/^ *origin *= *"\(.*\)"/\1/p' .yidam.toml)
+          commit=$(sed -n 's/^ *commit *= *"\([^"]*\)".*/\1/p' .yidam.toml)
+          origin=$(sed -n 's/^ *origin *= *"\([^"]*\)".*/\1/p' .yidam.toml)
           if [ -z "$commit" ] || [ "$commit" = "unknown" ]; then
             echo "::error::.yidam.toml records no resolvable commit."
             exit 1
@@ -215,8 +215,8 @@ jobs:
             echo "::error::.yidam.toml is missing — this repo has no recorded yidam provenance."
             exit 1
           fi
-          commit=$(sed -n 's/^ *commit *= *"\(.*\)"/\1/p' .yidam.toml)
-          origin=$(sed -n 's/^ *origin *= *"\(.*\)"/\1/p' .yidam.toml)
+          commit=$(sed -n 's/^ *commit *= *"\([^"]*\)".*/\1/p' .yidam.toml)
+          origin=$(sed -n 's/^ *origin *= *"\([^"]*\)".*/\1/p' .yidam.toml)
           if [ -z "$commit" ] || [ "$commit" = "unknown" ]; then
             echo "::error::.yidam.toml records no resolvable commit."
             exit 1

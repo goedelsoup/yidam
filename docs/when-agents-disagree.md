@@ -82,7 +82,7 @@ parameters to inspect the statements individually.
 ```
 
 Compare `text`, `standing` and `sources` for the two `scope: "statement"` rows.
-Both have standing `inference`. Both report `sources: []`. The
+Both have [evidence standing](vocabulary.md#checks-and-revisions) `inference`. Both report `sources: []`. The
 [claims reader](mcp-server.md) reports the node's citations. It does not
 automatically carry the gage's sources across the graph or judge the argument.
 Use `get_node` for the full wording, including untagged qualifications.

@@ -3,7 +3,10 @@
 - **Status:** Implemented
 - **Surface:** `path .github/workflows/publish-crates.yml`, `path .github/workflows/release.yml`, `path yidam/cli/tests/gates/light_build.rs`, `path yidam/cli/tests/gates/feature_split.rs`
 - **Track:** I3
-- **Relates to:** RFC-0001 (the report contract), RFC-0004 (drift detection), RFC-0007 (the Python index layer)
+- **Relates to:**
+  - RFC-0001 (the report contract)
+  - RFC-0004 (drift detection)
+  - RFC-0007 (the Python index layer)
 - **Versioning layers touched:** template (the CLI ships in the template tree; its build + install story is template-owned)
 - **Downstream reference case:** Project BOSC (watermark-directory)
 
@@ -97,7 +100,7 @@ Introduce a `[features]` table in `yidam/cli/Cargo.toml` and move the heavy depe
 
 Three placements are load-bearing and worth stating explicitly:
 
-- **`embed` is a report, not an index step.** `yidam embed` ([`main.rs:379-380`](../../yidam/cli/src/main.rs#L379-L380): *"Extract embedding text from corpus instances to .yidam/embeddings/ … Embed(yidam::EmbedArgs)"*) extracts embedding
+- **`embed` is a report, not an index step.** `yidam embed` ([`cli.rs:378-379`](https://github.com/goedelsoup/yidam/blob/e814108b78b35a489c2e2549a2f0262ab9484575/yidam/cli/src/cli.rs#L378-L379): *"Extract embedding text from corpus instances to .yidam/embeddings/ … Embed(crate::EmbedArgs)"*) extracts embedding
   *text* to `.yidam/embeddings/`; it imports nothing heavy. Only `index-build` vectorizes
   (via `fastembed`). So `embed` stays in `reports` and only the LanceDB build crosses into
   `index`.
@@ -152,16 +155,16 @@ Command::IndexBuild { model } => {
 ```
 
 So absent capabilities announce themselves and name the fix, instead of disappearing.
-`export --list` ([`cmd/export.rs:124-156`](../../yidam/cli/src/cmd/export.rs#L124-L156): *"pub fn list_formats() { … needs --features export-sqlite"*) is amended to mark each format `compiled` /
+`export --list` ([`cmd/export.rs:124-156`](https://github.com/goedelsoup/yidam/blob/e814108b78b35a489c2e2549a2f0262ab9484575/yidam/cli/src/cmd/export.rs#L124-L156): *"pub fn list_formats() { … needs --features export-sqlite"*) is amended to mark each format `compiled` /
 `needs --features export-sqlite` so `--list` tells the truth about *this* build.
 
 **Confine `tokio` to `index`.** `main` was `#[tokio::main]` when this was written
 (`main.rs:132-133` at `7a6a9875`, the commit that added this RFC; since `96afd0ad` it is a
-plain function, [`main.rs:667-668`](../../yidam/cli/src/main.rs#L667-L668): *"fn main() { … if let Err(e) = run() {"*),
+plain function, [`main.rs:30-31`](https://github.com/goedelsoup/yidam/blob/e814108b78b35a489c2e2549a2f0262ab9484575/yidam/cli/src/main.rs#L30-L31): *"fn main() { … if let Err(e) = run() {"*),
 but the only async commands were `index-build` (`cmd/index_build.rs:44` at `7a6a9875`, where it was
 `pub async fn index_build`; it is synchronous today) and the `tonpa` subtree
-([`cmd/tonpa/mod.rs:53`](../../yidam/cli/src/cmd/tonpa/mod.rs#L53): *"pub async fn run(sub: TonpaCommand"*, network fetch via `reqwest`,
-[`cmd/tonpa/install.rs:40-41`](../../yidam/cli/src/cmd/tonpa/install.rs#L40-L41): *"let client = client(idle, … .get(url)"*). Under
+([`cmd/tonpa/mod.rs:79`](https://github.com/goedelsoup/yidam/blob/e814108b78b35a489c2e2549a2f0262ab9484575/yidam/cli/src/cmd/tonpa/mod.rs#L79): *"pub async fn run(sub: TonpaCommand"*, network fetch via `reqwest`,
+[`cmd/tonpa/install.rs:104-107`](https://github.com/goedelsoup/yidam/blob/e814108b78b35a489c2e2549a2f0262ab9484575/yidam/cli/src/cmd/tonpa/install.rs#L104-L107): *"let client = client(idle, … .get(url)"*). Under
 `reports` there is no runtime and no async work. Make `main` a plain `fn main() -> Result<()>`
 and have the `index`-gated arms build a `tokio::runtime::Runtime` locally and `block_on` the
 future. `tokio`, `futures`, and `reqwest` then live entirely inside the optional features.

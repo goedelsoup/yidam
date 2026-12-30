@@ -600,7 +600,7 @@ fn the_launcher_prescribes_commands_that_exist() {
     let installation = read("docs/installation.md");
     // A row of the listing, not a substring of it: `help.contains("init")` would be satisfied
     // by the word appearing anywhere in any description, which is most of what a help text is.
-    let commands = common::commands_from_help();
+    let commands = common::commands();
 
     for (name, dir) in marketplace_plugins() {
         for entry in common::repo_walk(&dir.join("scripts")).filter(|e| e.file_type().is_file()) {
@@ -1783,7 +1783,7 @@ const READ_ONLY_FLAG: &[(&str, &str)] = &[("regen", "--check")];
 /// written against.
 #[test]
 fn every_command_the_module_runs_exists_and_answers_in_json() {
-    let offered = common::commands_from_help();
+    let offered = common::commands();
     for row in common::plugin_commands() {
         let command = row.argv[0].as_str();
         assert!(
@@ -1806,7 +1806,7 @@ fn every_command_the_module_runs_exists_and_answers_in_json() {
 /// marked command in the table has to carry the flag that stops it.
 #[test]
 fn a_command_that_writes_is_run_with_the_flag_that_stops_it() {
-    let writers = common::writers_from_help();
+    let writers = common::writers();
     let rows = common::plugin_commands();
 
     for row in &rows {
@@ -1842,12 +1842,8 @@ fn a_command_that_writes_is_run_with_the_flag_that_stops_it() {
             rows.iter().any(|row| row.argv[0] == *command),
             "READ_ONLY_FLAG excuses `{command}`, which the table no longer runs"
         );
-        let help = common::yidam()
-            .args([*command, "--help"])
-            .output()
-            .expect("running --help");
         assert!(
-            String::from_utf8_lossy(&help.stdout).contains(flag),
+            common::takes_flag(&[command], flag.trim_start_matches('-')),
             "READ_ONLY_FLAG says `{flag}` stops `yidam {command}`, and its `--help` names no \
              such flag"
         );

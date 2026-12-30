@@ -2,9 +2,13 @@
 
 - **Status:** Implemented
 - **Track:** I11
-- **Relates to:** RFC-0001 (the report contract this consumes), RFC-0003 (the light binary it
-  depends on), RFC-0004 (drift detection it surfaces), RFC-0005 (the sibling agent surface),
-  RFC-0014 (`yidam rename`, which becomes F2), RFC-0015 (`--format json` convention)
+- **Relates to:**
+  - RFC-0001 (the report contract this consumes)
+  - RFC-0003 (the light binary it depends on)
+  - RFC-0004 (drift detection it surfaces)
+  - RFC-0005 (the sibling agent surface)
+  - RFC-0014 (`yidam rename`, which becomes F2)
+  - RFC-0015 (`--format json` convention)
 - **Versioning layers touched:** tooling (`yidam` CLI + a new editor client) —
   [Layer 4](../../VERSIONING.md#layer-4--tooling), declared in answer to this RFC
 - **Downstream reference case:** Project BOSC (watermark-directory)
@@ -41,15 +45,15 @@ cheap is gone.
 
 The rules themselves are unusually well specified, which is what makes this worth building.
 Thirteen checks with stable ids and three severities live in
-[`lint/checks/`](../../yidam/cli/src/cmd/lint/checks/mod.rs); each is a [`Check`](../../yidam/cli/src/cmd/lint/model.rs#L202) carrying `id`,
+[`lint/checks/`](../../yidam/cli/src/cmd/lint/checks/mod.rs); each is a [`Check`](https://github.com/goedelsoup/yidam/blob/e814108b78b35a489c2e2549a2f0262ab9484575/yidam/cli/src/cmd/lint/model.rs#L202) carrying `id`,
 `title`, `severity`, `rationale`, and a `Vec<Violation{node, detail}>`
-([`Violation`](../../yidam/cli/src/cmd/lint/model.rs#L82)). This is already an
+([`Violation`](https://github.com/goedelsoup/yidam/blob/e814108b78b35a489c2e2549a2f0262ab9484575/yidam/cli/src/cmd/lint/model.rs#L82)). This is already an
 editor diagnostic in all but serialization.
 
 ### The reports render prose, not data
 
 There is no `--format json` on any command. The full surface is 26 subcommand variants, one feature-gated
-([`main.rs:99-656`](../../yidam/cli/src/main.rs#L99-L656): *"enum Command {"*) and every report writes human text:
+([`cli.rs:95-660`](https://github.com/goedelsoup/yidam/blob/e814108b78b35a489c2e2549a2f0262ab9484575/yidam/cli/src/cli.rs#L95-L660): *"enum Command {"*) and every report writes human text:
 `graph-check` and `lint` print findings and exit nonzero, `corpus-index` and `catalog-audit`
 rewrite REGEN blocks in place, `status` and `phases` print tables. The only structured output in
 the tree is written *to disk* for other purposes — `embed.config.json`, `meta.json`, bundle
@@ -71,7 +75,7 @@ links:
 ```
 
 resolved by `resolve_target` against the instance's own directory
-([`graph_check.rs:186`](../../yidam/cli/src/corpus/graph_check.rs#L186) — "let resolved = crate::corpus::resolve_target(path, target)"). To VS Code that is an
+([`graph_check.rs:186`](https://github.com/goedelsoup/yidam/blob/e814108b78b35a489c2e2549a2f0262ab9484575/yidam/cli/src/corpus/graph_check.rs#L186) — "let resolved = crate::corpus::resolve_target(path, target)"). To VS Code that is an
 opaque scalar: no ctrl-click, no completion, no squiggle on a typo, and — the expensive one — no
 rename. The docs warn three separate times that renaming a node severs edges, and RFC-0014
 exists because the manual repair is unreliable. The editor is where renames actually happen, and
@@ -84,7 +88,7 @@ gating against `.yidam/lint-baseline.yml`
 ([`lint/mod.rs`](../../yidam/cli/src/cmd/lint/mod.rs), and the rationale in its module doc:
 conflating the two "produces a gate that is either permanently red or permanently ignored").
 Two distinct things fail it — a violation not in the baseline, and a baseline entry that no
-longer occurs ([`lint/mod.rs:1474`](../../yidam/cli/src/cmd/lint/mod.rs#L1474): *"the baseline is stale"*).
+longer occurs ([`lint/mod.rs:1538`](https://github.com/goedelsoup/yidam/blob/e814108b78b35a489c2e2549a2f0262ab9484575/yidam/cli/src/cmd/lint/mod.rs#L1538): *"the baseline is stale"*).
 
 An extension that renders every finding as an Error reproduces exactly the failure the baseline
 was designed to prevent, one layer up: a Problems panel permanently full of inherited debt is a
@@ -103,7 +107,7 @@ is quiet and delayed: the edit works locally, survives review, and disappears at
 ### The one editor integration that exists is a copy-paste
 
 `yidam schema --settings` prints a `yaml.schemas` mapping for the user to paste into
-`.vscode/settings.json` ([`editor_settings_for`](../../yidam/cli/src/cmd/schema.rs#L1049)).
+`.vscode/settings.json` ([`editor_settings_for`](https://github.com/goedelsoup/yidam/blob/e814108b78b35a489c2e2549a2f0262ab9484575/yidam/cli/src/cmd/schema.rs#L1051)).
 It works, and it is the whole of the editor story. It requires a third-party extension, a manual
 step at genesis, and a second manual step whenever the schema set changes. The doc comment on
 `editor_settings` names Neovim and Helix as targets too — a signal worth keeping (see Phase 3).
@@ -173,7 +177,7 @@ Three constraints on that shape, each of which the naive version gets wrong:
 2. **`span` must not enter the baseline's identity.** The baseline compares on
    `(check id, node)` — deliberately, and the field docs say so:
    `node` is "half of the identity the baseline compares on"
-   ([`Violation::node`](../../yidam/cli/src/cmd/lint/model.rs#L83-L84)). Adding a line
+   ([`Violation::node`](https://github.com/goedelsoup/yidam/blob/e814108b78b35a489c2e2549a2f0262ab9484575/yidam/cli/src/cmd/lint/model.rs#L83-L84)). Adding a line
    number to the *comparison* would make the baseline churn on every edit above a violation.
    `span` is output-only, best-effort, and omissible; a violation with no span anchors at the
    file's first line.
@@ -286,7 +290,7 @@ and above all **rename** — that logic must not be in TypeScript.
 
 Add `yidam serve --lsp`, a sibling to the existing `serve --mcp`, in the light `reports` feature
 set. Note that `serve` is today gated behind the heavy `index` feature
-([`lib.rs:27`](../../yidam/cli/src/lib.rs#L27)); LSP needs none of fastembed, lancedb, or protoc
+([`lib.rs:27`](https://github.com/goedelsoup/yidam/blob/94cea0921be4512b1274ad70456ca8b6770e672c/yidam/cli/src/lib.rs#L27)); LSP needs none of fastembed, lancedb, or protoc
 and must not inherit that gate.
 
 The prize is rename. RFC-0014 proposes `yidam rename` as an atomic operation with a dangling-edge
@@ -295,7 +299,7 @@ rewritten in one transaction, refused outright if any edge would dangle. That cl
 the docs warn about three times and currently guard zero times.
 
 And it is how Neovim and Helix get all of this for free — users the codebase already names in
-[`editor_settings`](../../yidam/cli/src/cmd/schema.rs#L1038-L1043). The VS Code extension did not
+[`editor_settings`](https://github.com/goedelsoup/yidam/blob/e814108b78b35a489c2e2549a2f0262ab9484575/yidam/cli/src/cmd/schema.rs#L1040-L1045). The VS Code extension did not
 become a thin LSP client. It keeps its own providers beside the views, decorations, and SCM
 integration that are genuinely VS Code-shaped. The server answers the same requests for every
 other editor, completion included, and the two ranking copies read one shared fixture.

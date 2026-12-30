@@ -1,39 +1,31 @@
 # Your first corpus, by hand
 
-*Six files, an editor, and the binary. No agent session and no template checkout. Under
-twenty minutes.*
+Build a small knowledge graph from six files. You’ll connect a river gauge to a concept and cite a source.
+Then you’ll check the links and find an open question.
 
-[quickstart.md](quickstart.md) §4 makes a corpus the way the product means it to be made.
-The ontology is argued out in a dialogue with an agent. That is the better corpus, and it is not the
-shortest way to see what one is. It needs a checkout of the yidam template and an agent
-session, and a reader without either stops at §3.
+You need Git with your name and email configured, an editor and the [yidam CLI](installation.md).
+Use a disposable repository for this exercise.
 
-This page is the other route. You write the files. Nothing here is a lesser corpus. The tree you
-finish with passes `graph-check` and `lint`, answers `open-questions`, and serves over MCP. It is the same shape the bootstrap dialogue produces, reached by typing instead of
-talking.
+**Decide whether you need the full template first.**
+For inherited guidance and continuous integration, [start with agent-assisted bootstrap](quickstart.md#design-a-graph-with-an-agent).
+`yidam overlay` refuses repositories that already contain `.yidam/`.
 
-**What is not here.** No `.yidam.toml`, no REGEN blocks, no lint baseline, no decision
-records. Each is optional, and each is easier to add once you have something to add it to.
-
-**If you want the skeleton without typing it,** run `yidam init` in a git repository. It
-writes this same shape with placeholders, and every placeholder says what to replace it with.
-It also writes an `AGENTS.md` for an agent working here, unless the project has one.
-This page is then the explanation of what it produced: the keys, and why each one is there.
-Read it either way — the command saves the typing, not the understanding.
+To explore the same structure with placeholders, run `yidam init` in a separate Git repository.
+It also creates `AGENTS.md` if the project lacks one.
+Follow the steps below to write each file yourself.
 
 ---
 
-## What a corpus is, as files
+## Identify the files
 
-Everything lives under `.yidam/corpus/`, and there are two kinds of file in it.
+Under `.yidam/corpus/`, two kinds of files describe the graph.
 
 | File | What it is |
 |---|---|
 | `<class>.ont.yml` | A **class** — the kinds of thing in your domain, and what may link to what |
 | `<class>/<slug>.yml` | An **instance** — one node of that class |
 
-A third directory, `.yidam/catalog/`, registers the sources nodes draw on. One entry is
-enough, and step 4 says why you want it.
+The sixth file lives in `.yidam/catalog/`. It describes the source behind a claim.
 
 ---
 
@@ -45,16 +37,14 @@ git init
 mkdir -p .yidam/corpus/concept .yidam/corpus/gauge .yidam/catalog
 ```
 
-The `git init` is not ceremony. A corpus is a git history with a gate over it, and `lint`
-dates a finding against that history.
+The first commit gives you a starting point for reviewing later edits.
 
 ---
 
 ## 2. Declare two classes — five minutes
 
-This is the part the dialogue exists for, and the part to spend your time on. Two classes and
-one relationship are enough to start. A concept is something you are trying to understand; a
-gauge is an instrument that measures one.
+Create the two files below. A concept describes something you want to understand.
+A gauge measures it in the field.
 
 **`.yidam/corpus/concept.ont.yml`**
 
@@ -94,18 +84,15 @@ edges:
     description: The concept this gauge reads.
 ```
 
-Three things are being decided here, and only the first looks like a decision.
+**Check the direction.** The gauge declares `measured-by` as `out`, so write the link in the gauge’s file.
+The concept declares the same relationship as `in`. You can follow the link from either end.
 
-**`direction` says who authors the edge.** `measured-by` is declared `out` on the gauge and
-`in` on the concept. So the link is written in the gauge's file, and the concept gets it
-without being edited. Declaring it `out` on both would let two files disagree.
+**Mark the evidence.** The `claim` type lets yidam count `verified` as an evidence tag.
+It also counts `[verified]` in prose.
 
-**A property typed `claim` is an evidence tag**, not a string that happens to hold one. The
-declaration is what makes the bare value `verified` count. Untyped, it is an ordinary string.
-A bracketed `[verified]` in the prose is counted either way.
-
-**An edge you do not declare is a broken link.** That is the whole of what a class is for.
-`relates-to` between two concepts is licensed, and anything else fails the gate.
+**Choose how strictly to check relationships.** By default, `lint` warns about an undeclared relationship between instances.
+Set `edge_policy: exhaustive` to make it an error. A missing target fails `graph-check`.
+[Compare the three relationship policies](ontology/what-an-ontology-is.md#what-a-class-declares).
 
 ---
 
@@ -154,19 +141,15 @@ links:
     relationship: measured-by
 ```
 
-One node is `[verified]` and one is `[open]`, and that asymmetry is the point. A corpus where
-every claim is settled is a corpus whose tags are decoration.
+Low flow cites a source. Mixing zone carries `[open]` because the team still needs measurements.
 
-`links:` targets are paths relative to the file they are written in, which is why each one
-starts `../`. The gauge authors the `measured-by` edge because step 2 declared it `out`
-there.
+Each `target` path starts from the file containing the link. Here `..` takes you back to the class directories.
 
 ---
 
 ## 4. Register the source — two minutes
 
-A `[verified]` claim resting on nothing is a finding, and `lint` will say so. A catalog entry
-is what it rests on.
+Create a catalog entry for the source cited in `low-flow.yml`.
 
 **`.yidam/catalog/stage-discharge.md`**
 
@@ -181,29 +164,25 @@ obtained: true
 Where the numbers came from.
 ```
 
-The link in `low-flow.yml` is an ordinary markdown link into `.yidam/catalog/`. That is the
-whole citation mechanism. Nothing else has to be configured.
+The Markdown link in `low-flow.yml` points to this entry. In your own graph, include enough information to locate the source.
 
 ---
 
-## 5. Let the editor fill in the rest — one minute
+## 5. Set up editor completion (optional)
 
 ```sh
 yidam schema
 ```
 
-It writes JSON Schema for every shape above into `.yidam/schemas/`. That includes one file
-per class, derived from what you declared in step 2. `yidam schema --settings` prints the block to paste
-into `.vscode/settings.json`. After that an editor completes property names and rejects a
-class you have not declared.
-
-This is optional and it is the step that changes how the next hour feels.
+`yidam schema` writes JSON Schema files to `.yidam/schemas/`, including one per class.
+Run `yidam schema --settings` to print the editor settings.
+Copy them into `.vscode/settings.json` to enable property completion and class validation.
 
 ---
 
-## 6. Run the gates — two minutes
+## 6. Check the graph
 
-Commit first. The genesis subject is where `export` and `bundle` read the domain name from.
+Commit the files to record your starting point. The `genesis:` subject gives `export` and `bundle` the domain name.
 
 ```sh
 git add -A && git commit -m 'genesis: tailwater'
@@ -223,82 +202,40 @@ yidam status
 # **3 nodes** · 1 open · 1 sources · claims 2v / 0i / 2o
 ```
 
-Now break it, because a gate you have not watched fail is a gate you do not believe. Delete
-the `links:` block from `low-flow.yml`:
+Now delete the `links:` block from `low-flow.yml`. Save the file and run `yidam lint` again.
+Look for this finding.
 
 ```text
 ERROR [orphan-out] Node connected to nothing — 1 finding(s)
   .yidam/corpus/concept/low-flow.yml: no outgoing links
 ```
 
-Exit code 1. Put it back, and read [quality-rubric.md](quality-rubric.md) for what else is
-checked.
+The check exits with code 1. Restore the link and run `yidam lint` again.
+You should see zero findings.
 
-`yidam doctor` will warn that there is no vector index. That is accurate and it is not a
-problem. `retrieve` falls back to keyword search, and says `degraded` when it does.
+If `yidam doctor` warns about a missing vector index, you can still use keyword search.
 
 ---
 
-## 7. Point an agent at it
+## 7. Connect an agent (optional)
+
+To use Claude Code, register the server from the `tailwater` directory.
 
 ```sh
 claude mcp add yidam -- yidam serve --mcp
 ```
 
-The server answers on this tree with no further setup. [mcp-server.md](mcp-server.md) has the
-tools and the ways to read their answers.
+For other clients, [register the server](connect-an-agent.md#2-register-the-server-once). Start a new session.
+Ask the agent to read `gauge/riffle-station` with `get_node` and report the station number.
+Compare `properties.station` with the value in `riffle-station.yml`. Check that the answer includes the leading zero in `03274000`.
 
-The Claude Code plugin registers the same server and adds the skills that call it. One of
-them, `starting-a-corpus`, is this page driven by an agent. Reach for it on the next corpus;
-this one is already written.
+## Extend the graph
 
----
+- [Compare your files with the example used in the report tests](../yidam/sdks/parity/fixtures/reports/basic/repo/.yidam/).
+- [Decide what belongs in a class](ontology/what-an-ontology-is.md).
+- [Write another node](information-architecture.md#corpus-instance-objects) and [check your changes](cli-reference.md#checks-and-gates).
+- [Practice renaming a node](quickstart.md) in a separate example repository.
 
-## The worked minimum, kept honest
-
-The corpus above is the shape of
-[`yidam/sdks/parity/fixtures/reports/basic/repo/.yidam/`](../yidam/sdks/parity/fixtures/reports/basic/repo/.yidam/),
-which every report golden in this repository is generated from. It is two `.ont.yml` files,
-four instances and a catalog, and it is exercised on every commit.
-
-`yidam/cli/tests/suite/first_corpus.rs` builds this page's files out of the blocks above and runs
-the gates over them. A command whose output drifts from what is printed here fails there.
-
----
-
-## Then grow it with the dialogue
-
-What you have is a corpus, not an ontology you have argued about. Two classes were chosen in
-five minutes, and the second week is where that shows.
-
-The bootstrap dialogue is the repair, and it reads better as a second step than a first. You
-arrive at it with files to disagree with rather than a blank page.
-
-**Derive the repository before you write the corpus, if you can.** Both `yidam clone` and
-`yidam overlay` refuse a tree that already holds `.yidam/`. Run this on the empty repository
-from step 1, then write steps 2 to 4 inside it:
-
-```sh
-git clone https://github.com/goedelsoup/yidam
-cd yidam && yidam overlay /path/to/tailwater
-```
-
-`overlay` adds the prelude, the task layer and the agent routing to a repository that already
-has content. An agent opening it afterwards finds no commits, reads `BOOTSTRAP.md` and enters
-the dialogue.
-
-Already wrote the corpus first? `yidam clone ~/tailwater-full` makes a fresh derived
-repository, and `.yidam/corpus/` moves across as ordinary files.
-
-[quickstart.md](quickstart.md) §4 is the dialogue itself, and
-[bootstrap-flow.md](bootstrap-flow.md) is its specification.
-
-## Where to go next
-
-| If you want | Read |
-|---|---|
-| The rest of the loop | [quickstart.md](quickstart.md) |
-| What a class should span | [`ontology/what-an-ontology-is.md`](ontology/what-an-ontology-is.md) |
-| How to write a node | [information-architecture.md](information-architecture.md) |
-| What the gates check | [quality-rubric.md](quality-rubric.md) |
-| What the terms mean | [vocabulary.md](vocabulary.md) |
+If you adopt the full template later, [bootstrap a fresh repository](quickstart.md#design-a-graph-with-an-agent).
+Review your existing classes against the new ones. Copy the nodes and their catalog sources together.
+Run `yidam graph-check` and `yidam lint` in the destination before committing.

@@ -1,0 +1,814 @@
+[
+ {
+  "file": "src/widget.rs",
+  "text": [
+   "//! A module.",
+   "",
+   "pub const LIMIT: usize = 3;",
+   "",
+   "pub(crate) static NAMES: &[&str] = &[",
+   "    \"a\",",
+   "    \"b\",",
+   "];",
+   "",
+   "/// A thing.",
+   "#[derive(Debug)]",
+   "pub struct Widget {",
+   "    pub name: String,",
+   "    size: usize,",
+   "}",
+   "",
+   "pub enum Shape {",
+   "    Round,",
+   "    Square { side: usize },",
+   "    Long {",
+   "        a: usize,",
+   "    },",
+   "}",
+   "",
+   "impl Widget {",
+   "    pub fn new(name: &str) -> Self {",
+   "        Self { name: name.into(), size: 0 }",
+   "    }",
+   "",
+   "    pub(crate) async fn grow(",
+   "        &mut self,",
+   "        by: usize,",
+   "    ) -> usize {",
+   "        self.size += by;",
+   "        self.size",
+   "    }",
+   "}",
+   "",
+   "impl std::fmt::Display for Widget {",
+   "    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {",
+   "        write!(f, \"{}\", self.name)",
+   "    }",
+   "}",
+   "",
+   "impl<T: Into<String>> From<T> for Shape {",
+   "    fn from(_: T) -> Self {",
+   "        Shape::Round",
+   "    }",
+   "}",
+   "",
+   "pub fn new() -> Widget {",
+   "    Widget::new(\"x\")",
+   "}",
+   "",
+   "const fn double(n: usize) -> usize {",
+   "    n * 2",
+   "}",
+   "",
+   "pub fn generic<T>(t: T) -> T",
+   "where",
+   "    T: Clone,",
+   "{",
+   "    t.clone()",
+   "}",
+   "",
+   "macro_rules! shout {",
+   "    ($e:expr) => {",
+   "        $e",
+   "    };",
+   "}",
+   "",
+   "pub trait Named {",
+   "    fn name(&self) -> String;",
+   "}",
+   "",
+   "#[cfg(test)]",
+   "mod tests {",
+   "    fn new() {}",
+   "",
+   "    fn helper() -> usize {",
+   "        1",
+   "    }",
+   "}",
+   "",
+   "pub type Alias = Widget;"
+  ],
+  "cases": [
+   {
+    "symbol": "LIMIT",
+    "range": [
+     3,
+     3
+    ]
+   },
+   {
+    "symbol": "NAMES",
+    "range": [
+     5,
+     8
+    ]
+   },
+   {
+    "symbol": "Widget",
+    "range": [
+     10,
+     15
+    ]
+   },
+   {
+    "symbol": "Shape",
+    "range": [
+     17,
+     23
+    ]
+   },
+   {
+    "symbol": "Widget::new",
+    "range": [
+     26,
+     28
+    ]
+   },
+   {
+    "symbol": "new",
+    "range": [
+     51,
+     53
+    ]
+   },
+   {
+    "symbol": "Widget::grow",
+    "range": [
+     30,
+     36
+    ]
+   },
+   {
+    "symbol": "Widget::fmt",
+    "range": [
+     40,
+     42
+    ]
+   },
+   {
+    "symbol": "fmt",
+    "range": [
+     40,
+     42
+    ]
+   },
+   {
+    "symbol": "Widget::name",
+    "range": [
+     13,
+     13
+    ]
+   },
+   {
+    "symbol": "Widget::size",
+    "range": [
+     14,
+     14
+    ]
+   },
+   {
+    "symbol": "Shape::Round",
+    "range": [
+     18,
+     18
+    ]
+   },
+   {
+    "symbol": "Shape::Square",
+    "range": [
+     19,
+     19
+    ]
+   },
+   {
+    "symbol": "Shape::Long",
+    "range": [
+     20,
+     22
+    ]
+   },
+   {
+    "symbol": "Shape::from",
+    "range": [
+     46,
+     48
+    ]
+   },
+   {
+    "symbol": "double",
+    "range": [
+     55,
+     57
+    ]
+   },
+   {
+    "symbol": "generic",
+    "range": [
+     59,
+     64
+    ]
+   },
+   {
+    "symbol": "shout",
+    "range": [
+     66,
+     70
+    ]
+   },
+   {
+    "symbol": "Named",
+    "range": [
+     72,
+     74
+    ]
+   },
+   {
+    "symbol": "Named::name",
+    "range": [
+     73,
+     73
+    ]
+   },
+   {
+    "symbol": "tests",
+    "range": [
+     76,
+     83
+    ]
+   },
+   {
+    "symbol": "tests::helper",
+    "range": [
+     80,
+     82
+    ]
+   },
+   {
+    "symbol": "helper",
+    "range": [
+     80,
+     82
+    ]
+   },
+   {
+    "symbol": "tests::new",
+    "range": [
+     78,
+     78
+    ]
+   },
+   {
+    "symbol": "Alias",
+    "range": [
+     85,
+     85
+    ]
+   },
+   {
+    "symbol": "widget::Widget::new",
+    "range": [
+     26,
+     28
+    ]
+   },
+   {
+    "symbol": "crate::widget::double",
+    "range": [
+     55,
+     57
+    ]
+   },
+   {
+    "symbol": "Missing",
+    "range": null
+   },
+   {
+    "symbol": "Widget::missing",
+    "range": null
+   },
+   {
+    "symbol": "Gone::new",
+    "range": null
+   },
+   {
+    "symbol": "size",
+    "range": null
+   }
+  ]
+ },
+ {
+  "file": "src/shapes/mod.rs",
+  "text": [
+   "//! A module.",
+   "",
+   "pub const LIMIT: usize = 3;",
+   "",
+   "pub(crate) static NAMES: &[&str] = &[",
+   "    \"a\",",
+   "    \"b\",",
+   "];",
+   "",
+   "/// A thing.",
+   "#[derive(Debug)]",
+   "pub struct Widget {",
+   "    pub name: String,",
+   "    size: usize,",
+   "}",
+   "",
+   "pub enum Shape {",
+   "    Round,",
+   "    Square { side: usize },",
+   "    Long {",
+   "        a: usize,",
+   "    },",
+   "}",
+   "",
+   "impl Widget {",
+   "    pub fn new(name: &str) -> Self {",
+   "        Self { name: name.into(), size: 0 }",
+   "    }",
+   "",
+   "    pub(crate) async fn grow(",
+   "        &mut self,",
+   "        by: usize,",
+   "    ) -> usize {",
+   "        self.size += by;",
+   "        self.size",
+   "    }",
+   "}",
+   "",
+   "impl std::fmt::Display for Widget {",
+   "    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {",
+   "        write!(f, \"{}\", self.name)",
+   "    }",
+   "}",
+   "",
+   "impl<T: Into<String>> From<T> for Shape {",
+   "    fn from(_: T) -> Self {",
+   "        Shape::Round",
+   "    }",
+   "}",
+   "",
+   "pub fn new() -> Widget {",
+   "    Widget::new(\"x\")",
+   "}",
+   "",
+   "const fn double(n: usize) -> usize {",
+   "    n * 2",
+   "}",
+   "",
+   "pub fn generic<T>(t: T) -> T",
+   "where",
+   "    T: Clone,",
+   "{",
+   "    t.clone()",
+   "}",
+   "",
+   "macro_rules! shout {",
+   "    ($e:expr) => {",
+   "        $e",
+   "    };",
+   "}",
+   "",
+   "pub trait Named {",
+   "    fn name(&self) -> String;",
+   "}",
+   "",
+   "#[cfg(test)]",
+   "mod tests {",
+   "    fn new() {}",
+   "",
+   "    fn helper() -> usize {",
+   "        1",
+   "    }",
+   "}",
+   "",
+   "pub type Alias = Widget;"
+  ],
+  "cases": [
+   {
+    "symbol": "shapes::double",
+    "range": [
+     55,
+     57
+    ]
+   },
+   {
+    "symbol": "widget::double",
+    "range": null
+   }
+  ]
+ },
+ {
+  "file": "src/graph.ts",
+  "text": [
+   "import { x } from './x';",
+   "",
+   "export const LIMIT = 3;",
+   "",
+   "export function nodeHref(id: string): string {",
+   "  return `#${id}`;",
+   "}",
+   "",
+   "export default async function load(",
+   "  path: string,",
+   "): Promise<void> {",
+   "  await x(path);",
+   "}",
+   "",
+   "export class Graph {",
+   "  private readonly nodes: string[] = [];",
+   "",
+   "  static async load(path: string): Promise<Graph> {",
+   "    return new Graph();",
+   "  }",
+   "",
+   "  get size(): number {",
+   "    return this.nodes.length;",
+   "  }",
+   "}",
+   "",
+   "export interface Options {",
+   "  base: string;",
+   "}",
+   "",
+   "export type Id = string;",
+   "",
+   "const table = {",
+   "  first: 1,",
+   "  second() {",
+   "    return 2;",
+   "  },",
+   "};"
+  ],
+  "cases": [
+   {
+    "symbol": "LIMIT",
+    "range": [
+     3,
+     3
+    ]
+   },
+   {
+    "symbol": "nodeHref",
+    "range": [
+     5,
+     7
+    ]
+   },
+   {
+    "symbol": "load",
+    "range": [
+     9,
+     13
+    ]
+   },
+   {
+    "symbol": "Graph",
+    "range": [
+     15,
+     25
+    ]
+   },
+   {
+    "symbol": "Graph.load",
+    "range": [
+     18,
+     20
+    ]
+   },
+   {
+    "symbol": "Graph.size",
+    "range": [
+     22,
+     24
+    ]
+   },
+   {
+    "symbol": "Graph.nodes",
+    "range": [
+     16,
+     16
+    ]
+   },
+   {
+    "symbol": "Options",
+    "range": [
+     27,
+     29
+    ]
+   },
+   {
+    "symbol": "Options.base",
+    "range": [
+     28,
+     28
+    ]
+   },
+   {
+    "symbol": "Id",
+    "range": [
+     31,
+     31
+    ]
+   },
+   {
+    "symbol": "table",
+    "range": [
+     33,
+     38
+    ]
+   },
+   {
+    "symbol": "table.first",
+    "range": [
+     34,
+     34
+    ]
+   },
+   {
+    "symbol": "table.second",
+    "range": [
+     35,
+     37
+    ]
+   },
+   {
+    "symbol": "Graph.missing",
+    "range": null
+   },
+   {
+    "symbol": "missing",
+    "range": null
+   },
+   {
+    "symbol": "nodes",
+    "range": null
+   }
+  ]
+ },
+ {
+  "file": "scripts/release.sh",
+  "text": [
+   "#!/usr/bin/env bash",
+   "set -euo pipefail",
+   "",
+   "die() {",
+   "  echo \"$1\" >&2",
+   "  exit 1",
+   "}",
+   "",
+   "function check_tag {",
+   "  git tag --list \"$1\"",
+   "}",
+   "",
+   "main() { die \"no\"; }",
+   "",
+   "main \"$@\""
+  ],
+  "cases": [
+   {
+    "symbol": "die",
+    "range": [
+     4,
+     7
+    ]
+   },
+   {
+    "symbol": "check_tag",
+    "range": [
+     9,
+     11
+    ]
+   },
+   {
+    "symbol": "main",
+    "range": [
+     13,
+     13
+    ]
+   },
+   {
+    "symbol": "missing",
+    "range": null
+   },
+   {
+    "symbol": "set",
+    "range": null
+   }
+  ]
+ },
+ {
+  "file": "mise.toml",
+  "text": [
+   "# tools",
+   "min_version = \"2026.1\"",
+   "",
+   "[tools]",
+   "node = \"26\"",
+   "rust = \"1.90\"",
+   "",
+   "[tasks.ci]",
+   "description = \"all of it\"",
+   "run = [",
+   "  \"cargo fmt\",",
+   "  \"cargo test\",",
+   "]",
+   "",
+   "# the docs",
+   "[tasks.\"docs:build\"]",
+   "run = \"npm run build\"",
+   "",
+   "[[bin]]",
+   "name = \"yidam\""
+  ],
+  "cases": [
+   {
+    "symbol": "min_version",
+    "range": [
+     1,
+     2
+    ]
+   },
+   {
+    "symbol": "tools",
+    "range": [
+     4,
+     6
+    ]
+   },
+   {
+    "symbol": "tools.node",
+    "range": [
+     5,
+     5
+    ]
+   },
+   {
+    "symbol": "tasks.ci",
+    "range": [
+     8,
+     13
+    ]
+   },
+   {
+    "symbol": "tasks.ci.description",
+    "range": [
+     9,
+     9
+    ]
+   },
+   {
+    "symbol": "tasks.ci.run",
+    "range": [
+     10,
+     13
+    ]
+   },
+   {
+    "symbol": "bin",
+    "range": [
+     19,
+     20
+    ]
+   },
+   {
+    "symbol": "bin.name",
+    "range": [
+     20,
+     20
+    ]
+   },
+   {
+    "symbol": "tools.missing",
+    "range": null
+   },
+   {
+    "symbol": "missing",
+    "range": null
+   },
+   {
+    "symbol": "tasks",
+    "range": null
+   }
+  ]
+ },
+ {
+  "file": ".github/workflows/ci.yml",
+  "text": [
+   "name: ci",
+   "",
+   "on:",
+   "  push:",
+   "    branches: [main]",
+   "",
+   "jobs:",
+   "  build:",
+   "    runs-on: ubuntu-latest",
+   "    steps:",
+   "      - uses: actions/checkout@v4",
+   "      - name: test",
+   "        run: cargo test",
+   "",
+   "  # the docs job",
+   "  docs:",
+   "    runs-on: ubuntu-latest",
+   "    steps:",
+   "    - run: npm test",
+   "",
+   "env:",
+   "  CARGO_TERM_COLOR: always"
+  ],
+  "cases": [
+   {
+    "symbol": "name",
+    "range": [
+     1,
+     1
+    ]
+   },
+   {
+    "symbol": "on",
+    "range": [
+     3,
+     5
+    ]
+   },
+   {
+    "symbol": "on.push.branches",
+    "range": [
+     5,
+     5
+    ]
+   },
+   {
+    "symbol": "jobs",
+    "range": [
+     7,
+     19
+    ]
+   },
+   {
+    "symbol": "jobs.build",
+    "range": [
+     8,
+     13
+    ]
+   },
+   {
+    "symbol": "jobs.build.steps",
+    "range": [
+     10,
+     13
+    ]
+   },
+   {
+    "symbol": "jobs.build.steps.name",
+    "range": [
+     12,
+     13
+    ]
+   },
+   {
+    "symbol": "jobs.docs",
+    "range": [
+     15,
+     19
+    ]
+   },
+   {
+    "symbol": "jobs.docs.steps",
+    "range": [
+     18,
+     19
+    ]
+   },
+   {
+    "symbol": "jobs.docs.runs-on",
+    "range": [
+     17,
+     17
+    ]
+   },
+   {
+    "symbol": "env.CARGO_TERM_COLOR",
+    "range": [
+     22,
+     22
+    ]
+   },
+   {
+    "symbol": "jobs.missing",
+    "range": null
+   },
+   {
+    "symbol": "missing",
+    "range": null
+   },
+   {
+    "symbol": "name.missing",
+    "range": null
+   }
+  ]
+ }
+]

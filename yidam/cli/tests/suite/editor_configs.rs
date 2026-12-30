@@ -15,7 +15,6 @@
 use crate::common;
 use crate::common::canonical_repo_root;
 
-use crate::common::yidam;
 use std::path::{Path, PathBuf};
 
 fn guide() -> PathBuf {
@@ -24,25 +23,6 @@ fn guide() -> PathBuf {
 
 fn read_guide() -> String {
     std::fs::read_to_string(guide()).expect("yidam/editors/README.md")
-}
-
-/// A subcommand's own `--help`, which is clap's listing and not [`yidam::help`]'s.
-///
-/// The top level is not asked here. Its listing is a different document, and its reader is
-/// [`common::commands_from_help`].
-fn help(args: &[&str]) -> String {
-    let out = yidam()
-        .args(args)
-        .arg("--help")
-        .output()
-        .expect("running yidam <command> --help");
-    // clap writes long help to stdout and errors to stderr; take both so an unknown
-    // subcommand surfaces as an empty command list rather than as a silent pass.
-    format!(
-        "{}{}",
-        String::from_utf8_lossy(&out.stdout),
-        String::from_utf8_lossy(&out.stderr)
-    )
 }
 
 /// Inline code spans outside fenced blocks — where this guide names its commands.
@@ -93,13 +73,17 @@ fn assert_accepted(argv: &[&str], where_: &str) {
         .split_first()
         .expect("an invocation names a subcommand");
     assert!(
-        common::commands_from_help().contains(*sub),
+        common::commands().contains(*sub),
         "the guide names {where_}, and this binary has no `{sub}` subcommand"
     );
-    let sub_help = help(&[sub]);
     for flag in rest.iter().filter(|t| t.starts_with("--")) {
+        let long = flag
+            .trim_start_matches('-')
+            .split('=')
+            .next()
+            .unwrap_or_default();
         assert!(
-            sub_help.contains(flag),
+            common::takes_flag(&[sub], long),
             "the guide names {where_}, and `yidam {sub} --help` does not list `{flag}`"
         );
     }
@@ -115,7 +99,7 @@ fn assert_accepted(argv: &[&str], where_: &str) {
 #[test]
 fn every_command_the_guide_names_is_one_the_binary_accepts() {
     let text = read_guide();
-    let subs = common::commands_from_help();
+    let subs = common::commands();
     let mut checked = 0usize;
 
     for span in prose_spans(&text) {

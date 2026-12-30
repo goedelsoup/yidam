@@ -5,7 +5,9 @@
 - **Relates to:**
   - RFC-0026 (the orchestrator layer: the receipt, its input state, and the lander that holds the only credential for a ref)
   - #1162 (a proposal that reproduces itself lands nothing, the precedent for a run that writes no commit)
-  - #1497 (the evidence this answers), #1536 (one commit per whole-manifest run, kept separate), parent epic #1513
+  - #1497 (the evidence this answers)
+  - #1536 (one commit per whole-manifest run, kept separate)
+  - #1513 (parent epic)
 - **Versioning layers touched:** template (`guidelines/directories.md` says what `YIDAM_INPUT_COMMIT` is for, and what it is not for) / tooling (`run`'s freshness, `doctor`'s standing, one doctor check). No receipt format change: the receipt a run commits is byte-for-byte what it commits today. No MCP change. No SDK parity change.
 - **Downstream reference cases:** allen-county-ohio-democratic-party (pinned v0.16.0), whose receipt-only commits #1497 counts, and city-engine, measured read-only on 2026-11-20 at its v0.15.0 pin.
 - **Amended 2026-11-27 (#1598, #1600):** §2.7 lets a step declare an output whose consumer
@@ -36,23 +38,23 @@ input commit.
 
 ### 1.1 Why a step re-runs, and why a re-run commits
 
-[`Receipt::input_state`](../../yidam/cli/src/cmd/run/receipt.rs#L259) hashes
+[`Receipt::input_state`](https://github.com/goedelsoup/yidam/blob/e814108b78b35a489c2e2549a2f0262ab9484575/yidam/cli/src/cmd/run/receipt.rs#L259) hashes
 what a step declares and reads: its kind, verb and run, the manifest and config digests, its
 declared reads and the digest of each file they match, the resolved graph, the script, and its
 declared writes. It does not hash `input.commit`. A head that moves without touching anything
-the step reads leaves the input state where it was, [`freshness`](../../yidam/cli/src/cmd/run/mod.rs#L1087) reports the step fresh, and nothing
+the step reads leaves the input state where it was, [`freshness`](https://github.com/goedelsoup/yidam/blob/e814108b78b35a489c2e2549a2f0262ab9484575/yidam/cli/src/cmd/run/mod.rs#L1087) reports the step fresh, and nothing
 runs. That part works.
 
 A step that declares a broad read is a different case. allen-county-ohio-democratic-party's
 `seat-coverage` reads `crates/local-seat-targets/src/lib.rs`, so an edit to that file moves its
 input state. The step runs again and writes the same `.yidam/computed/seat-coverage.yml`. Its
 receipt does change, in three fields: `input_state`, `input.commit`, and the digest of the one
-read. [`commit`](../../yidam/cli/src/cmd/run/mod.rs#L1908) decides from the tree
+read. [`commit`](https://github.com/goedelsoup/yidam/blob/e814108b78b35a489c2e2549a2f0262ab9484575/yidam/cli/src/cmd/run/mod.rs#L1897) decides from the tree
 alone, and the tree differs by the receipt. So `b634a8f compute: seat-coverage — 2 files at
 c96a1dd` lands, changing one file under `.yidam/runs/`.
 
-The run already knows. It sets [`unchanged_outputs`](../../yidam/cli/src/cmd/run/mod.rs#L611) from
-[`outputs_already_committed`](../../yidam/cli/src/cmd/run/mod.rs#L1580), which
+The run already knows. It sets [`unchanged_outputs`](https://github.com/goedelsoup/yidam/blob/e814108b78b35a489c2e2549a2f0262ab9484575/yidam/cli/src/cmd/run/mod.rs#L611) from
+[`outputs_already_committed`](https://github.com/goedelsoup/yidam/blob/e814108b78b35a489c2e2549a2f0262ab9484575/yidam/cli/src/cmd/run/mod.rs#L1569), which
 compares object ids. That function's own doc says the commit is written anyway, *"so the check is
 recorded whether or not the answer moved."* The commit is the record of having looked. It is
 the only record there is.
@@ -62,7 +64,7 @@ the only record there is.
 `freshness` compares the current input state with the one in the receipt at the parent commit.
 If a run that reproduced its outputs wrote no commit, that comparison would fail on the next
 call, the step would run again, reproduce its outputs again, and write nothing again. `doctor`'s
-[`standing`](../../yidam/cli/src/cmd/run/mod.rs#L1219) reads the same receipt and
+[`standing`](https://github.com/goedelsoup/yidam/blob/e814108b78b35a489c2e2549a2f0262ab9484575/yidam/cli/src/cmd/run/mod.rs#L1208) reads the same receipt and
 would report the step stale for as long as nobody changed its outputs. Skipping the commit trades
 one bookkeeping commit for an invocation that never ends and a doctor finding that is never
 true.
@@ -73,10 +75,10 @@ lives, if not in the branch's history.
 ### 1.3 Ageing
 
 A step with `ageing_days` re-runs once its receipt is old enough, even with no input change
-([`aged`](../../yidam/cli/src/cmd/run/mod.rs#L1449)). The age is the committer date
-of the commit that last touched the receipt ([`receipt_age`](../../yidam/cli/src/cmd/run/mod.rs#L1154)). The receipt carries no date of its own,
+([`aged`](https://github.com/goedelsoup/yidam/blob/e814108b78b35a489c2e2549a2f0262ab9484575/yidam/cli/src/cmd/run/mod.rs#L1438)). The age is the committer date
+of the commit that last touched the receipt ([`receipt_age`](https://github.com/goedelsoup/yidam/blob/e814108b78b35a489c2e2549a2f0262ab9484575/yidam/cli/src/cmd/run/mod.rs#L1154)). The receipt carries no date of its own,
 and the module doc's "No clock" section says why
-([`receipt.rs:18-24`](../../yidam/cli/src/cmd/run/receipt.rs#L18-L24)): *"a second date written
+([`receipt.rs:18-24`](https://github.com/goedelsoup/yidam/blob/e814108b78b35a489c2e2549a2f0262ab9484575/yidam/cli/src/cmd/run/receipt.rs#L18-L24)): *"a second date written
 into the file would be the same fact recorded twice and the only copy anyone could forge."* An aged re-run that reproduces its
 outputs commits a receipt naming the new head. That commit is the only thing that resets the
 clock. A record outside history has to carry a date that `aged` can read, and that date must not
@@ -84,7 +86,7 @@ be a field a person can write.
 
 ### 1.4 An output that stamps its own input commit
 
-The step's environment carries [`YIDAM_INPUT_COMMIT`](../../yidam/cli/src/env.rs#L211), the commit the step read. city-engine's
+The step's environment carries [`YIDAM_INPUT_COMMIT`](https://github.com/goedelsoup/yidam/blob/e814108b78b35a489c2e2549a2f0262ab9484575/yidam/cli/src/env.rs#L226), the commit the step read. city-engine's
 `engine-state` calculator writes it into the output it produces, as `input_commit:`. Measured
 over the whole of city-engine's history on 2026-11-20:
 

@@ -1,0 +1,48 @@
+function = "update_node_regen"
+description = "A fence closes at its own character, at least as long as it opened, with nothing after it (#3085)"
+
+[input]
+command = "a"
+new_content = "2"
+content = """
+class: c
+description: |
+  ````md
+  ```md
+  <!-- REGEN: a -->1<!-- /REGEN -->
+  ```
+  <!-- REGEN: a -->1<!-- /REGEN -->
+  `````
+  <!-- REGEN: a -->1<!-- /REGEN -->
+  ~~~~
+  ~~~
+  <!-- REGEN: a -->1<!-- /REGEN -->
+  ~~~~ x
+  <!-- REGEN: a -->1<!-- /REGEN -->
+  ~~~~
+  <!-- REGEN: a -->1<!-- /REGEN -->
+  ```one line``` is a code span, and opens nothing.
+  <!-- REGEN: a -->1<!-- /REGEN -->
+"""
+
+[expected]
+content = """
+class: c
+description: |
+  ````md
+  ```md
+  <!-- REGEN: a -->1<!-- /REGEN -->
+  ```
+  <!-- REGEN: a -->1<!-- /REGEN -->
+  `````
+  <!-- REGEN: a -->2<!-- /REGEN -->
+  ~~~~
+  ~~~
+  <!-- REGEN: a -->1<!-- /REGEN -->
+  ~~~~ x
+  <!-- REGEN: a -->1<!-- /REGEN -->
+  ~~~~
+  <!-- REGEN: a -->2<!-- /REGEN -->
+  ```one line``` is a code span, and opens nothing.
+  <!-- REGEN: a -->2<!-- /REGEN -->
+"""

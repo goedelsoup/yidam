@@ -30,7 +30,7 @@ for a derived repository's own.
 **The article did not survive a re-vendor.** The bootstrap skill said to "append it to the repo's
 copy of the constitution". That copy is `.yidam/.vendor/prelude/CONSTITUTION.md`.
 `yidam-vendor-update` deletes that directory first
-([mise.yidam.toml](../../mise.yidam.toml#L1019): *"rm -rf .yidam/.vendor/prelude"*). So the first upgrade erased every article the
+([mise.yidam.toml](https://github.com/goedelsoup/yidam/blob/e814108b78b35a489c2e2549a2f0262ab9484575/mise.yidam.toml#L1521): *"rm -rf .yidam/.vendor/prelude"*). So the first upgrade erased every article the
 genesis commit had appended. "Permanent" meant "until the next upgrade".
 
 **The obvious home is editable.** A rule in `.yidam/policy/` is authoritative under RFC-0024: a

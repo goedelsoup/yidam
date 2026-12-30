@@ -120,7 +120,8 @@ pub fn exchange(w: &WebIdentity) -> Result<Lease> {
             user_agent: Some(concat!("yidam-vault/", env!("CARGO_PKG_VERSION"))),
             connect_timeout: CONNECT_TIMEOUT,
             limit: crate::outbound::Limit::Total(TIMEOUT),
-            redirect: None,
+            // STS answers where it is asked. A redirect is an endpoint named wrong.
+            redirect: Some(reqwest::redirect::Policy::none()),
         })
         .context("building the HTTP client")?;
         let body = body.clone();
@@ -137,6 +138,12 @@ pub fn exchange(w: &WebIdentity) -> Result<Lease> {
                             .context(format!("AssumeRoleWithWebIdentity at {url}")),
                     )
                 })?;
+            if let Some(said) = crate::outbound::unfollowed(&resp) {
+                return Err(Failed::of(
+                    Fault::Permanent,
+                    anyhow!("AssumeRoleWithWebIdentity at {url}: {said}"),
+                ));
+            }
             let status = resp.status().as_u16();
             let text = resp.text().await.map_err(|e| {
                 Failed::transient(anyhow::Error::new(e).context(format!("reading {url}")))
@@ -445,6 +452,36 @@ mod tests {
             !request.to_ascii_lowercase().contains("authorization:"),
             "unsigned"
         );
+    }
+
+    /// A redirect is the answer, asked for once and reported with the origin it points at.
+    #[test]
+    fn an_exchange_follows_no_redirect() {
+        use crate::outbound::listening::{listen, ok, redirect};
+        let dir = tempfile::tempdir().unwrap();
+        let token = dir.path().join("token");
+        std::fs::write(&token, "eyJ.projected.token").unwrap();
+        for status in [307, 308, 301, 302, 303] {
+            let other = listen(|_| ok(OK));
+            let to = other.origin.clone();
+            let sts = listen(move |_| redirect(status, &format!("{to}/?a=b")));
+            let got = exchange(&WebIdentity {
+                role_arn: "arn:aws:iam::123456789012:role/yidam".into(),
+                token_file: token.clone(),
+                session_name: "yidam-test".into(),
+                sts_endpoint: sts.origin.clone(),
+                role_var: "AWS_ROLE_ARN".into(),
+            });
+            assert_eq!(other.seen(), Vec::<String>::new(), "{status}");
+            let msg = format!("{:#}", got.map(|_| ()).unwrap_err());
+            assert!(
+                msg.contains(&format!("a redirect to {}, which", other.origin)),
+                "{msg}"
+            );
+            assert!(msg.contains(&sts.origin), "{msg}");
+            assert!(!msg.contains("projected"), "{msg}");
+            assert_eq!(sts.seen().len(), 1, "{status}: not asked again");
+        }
     }
 
     #[test]

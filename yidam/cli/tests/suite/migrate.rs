@@ -8,6 +8,7 @@
 //! and the `instance-of` edge every instance carries pointing at a file that had moved.
 
 use crate::common::yidam;
+use crate::migrate_reclass::{both_nested_nodes_are_at, with_nested_nodes};
 use std::path::Path;
 
 use crate::common;
@@ -459,16 +460,22 @@ fn a_value_rename_keeps_the_quoting_of_a_block_list_item() {
 /// records, whatever it holds, and it can be renamed again.
 #[test]
 fn a_value_yaml_would_misread_is_written_so_that_it_reads_back() {
+    for declared in [
+        "    values: [cubic feet per second, cubic metres per second]\n",
+        "    values:\n      - cubic feet per second\n      - cubic metres per second\n",
+    ] {
+        renames_through_awkward_values(declared);
+    }
+}
+
+fn renames_through_awkward_values(declared: &str) {
     use yidam_core::yaml::Value;
     let parsed = |c: &Corpus, file: &str| -> Value {
         let text = c.read(file);
         yidam_core::yaml::from_str(&text).unwrap_or_else(|e| panic!("{file}: {e}\n{text}"))
     };
     let c = Corpus::new();
-    with_units_set(
-        &c,
-        "    values: [cubic feet per second, cubic metres per second]\n",
-    );
+    with_units_set(&c, declared);
     let mut from = "cubic feet per second";
     for to in [
         "a\\q: b",
@@ -484,6 +491,18 @@ fn a_value_yaml_would_misread_is_written_so_that_it_reads_back() {
         let before = c.untracked();
         let (ok, out) = c.run(&["migrate", "value", "gage", "units", from, to]);
         assert!(ok, "{to:?}: {out}");
+        // #2936: the value typed may hold a line break, and the line that names it does not.
+        let shown = |v: &str| v.replace('\n', "\\n");
+        let says = format!(
+            "Migrated `gage.units`: `{}` → `{}`\n3 edit(s)",
+            shown(from),
+            shown(to)
+        );
+        assert!(out.contains(&says), "{to:?}: {out}");
+        let edits = out
+            .lines()
+            .filter(|l| l.starts_with("  .yidam/") && l.contains(" → "));
+        assert_eq!(edits.count(), 3, "{to:?}: {out}");
         let class = parsed(&c, ".yidam/corpus/gage.ont.yml");
         let units = class["properties"].as_sequence().unwrap().iter();
         let units = units.filter(|p| p["name"].as_str() == Some("units"));
@@ -522,18 +541,13 @@ fn a_value_yaml_would_misread_is_written_so_that_it_reads_back() {
     }
 }
 
-/// A value written with an anchor, a tag or a comment after a tab is more than the value, on the
-/// declaration or on an instance. The rename is refused and nothing is written.
+/// A value written with an anchor or a tag is more than the value, on the declaration or on an
+/// instance. The rename is refused and nothing is written.
 #[test]
-fn a_value_written_with_an_anchor_a_tag_or_a_tab_comment_is_refused() {
+fn a_value_written_with_an_anchor_or_a_tag_is_refused() {
     let old = "cubic feet per second";
     let rename = ["migrate", "value", "gage", "units", old, "cfs"];
-    for written in [
-        format!("&u {old}"),
-        format!("!!str {old}"),
-        format!("{old}\t# note"),
-        format!("\"{old}\"\t# \"note\""),
-    ] {
+    for written in [format!("&u {old}"), format!("!!str {old}")] {
         let declared = Corpus::new();
         with_units_set(&declared, &format!("    values:\n      - {written}\n"));
         let held = Corpus::new();
@@ -551,6 +565,127 @@ fn a_value_written_with_an_anchor_a_tag_or_a_tab_comment_is_refused() {
             assert!(!ok && out.contains("cannot rewrite"), "{written}: {out}");
             assert!(!c.dirty(), "{written}");
         }
+    }
+}
+
+/// #3094: a comment after a tab is a comment, as the parser reads it, so the value beside one is
+/// renamed and the comment stays where it was. It was read as part of the value, and refused.
+#[test]
+fn a_value_rename_leaves_a_comment_after_a_tab_where_it_was() {
+    let old = "cubic feet per second";
+    for (written, after) in [
+        (format!("{old}\t# note"), "cfs\t# note"),
+        (format!("\"{old}\"\t# \"note\""), "\"cfs\"\t# \"note\""),
+    ] {
+        let c = Corpus::new();
+        with_units_set(&c, &format!("    values:\n      - {written}\n"));
+        let node = ".yidam/corpus/gage/valley-bridge.yml";
+        let text = c
+            .read(node)
+            .replace(&format!("units: {old}"), &format!("units: {written}"));
+        std::fs::write(c.path().join(node), text).unwrap();
+        c.git(&[
+            "commit",
+            "-qam",
+            "migrate: a value with a comment beside it",
+        ]);
+        assert!(c.gate_is_clean(), "{written}");
+        let (ok, out) = c.run(&["migrate", "value", "gage", "units", old, "cfs"]);
+        assert!(ok, "{written}: {out}");
+        let ont = c.read(".yidam/corpus/gage.ont.yml");
+        assert!(ont.contains(&format!("      - {after}\n")), "{ont}");
+        let text = c.read(node);
+        assert!(text.contains(&format!("  units: {after}\n")), "{text}");
+        assert!(c.gate_is_clean(), "{written}");
+    }
+}
+
+/// #3094: a quoted value ends at its closing quote, so one that holds ` #` is a value like any
+/// other, in either spelling of the declared list and on the instance. The reader cut it at the
+/// `#`, and the rename was refused as written "in a form this cannot rewrite in place".
+#[test]
+fn a_value_holding_a_hash_inside_its_quotes_is_renamed() {
+    for declared in [
+        "    values: [\"ft #3\", cubic feet per second] # the set\n",
+        "    values:\n      - \"ft #3\" # the old unit\n      - cubic feet per second\n",
+        "    values:\n      - 'ft #3'\n      - cubic feet per second\n",
+    ] {
+        let c = Corpus::new();
+        with_units_set(&c, declared);
+        let node = ".yidam/corpus/gage/valley-bridge.yml";
+        let text = c.read(node).replace(
+            "units: cubic feet per second",
+            "units: \"ft #3\" # as published",
+        );
+        assert!(text.contains("ft #3"), "the fixture drifted:\n{text}");
+        std::fs::write(c.path().join(node), text).unwrap();
+        c.git(&["commit", "-qam", "migrate: a unit with a hash in it"]);
+        assert!(c.gate_is_clean(), "{declared}");
+
+        let (ok, out) = c.run(&["migrate", "value", "gage", "units", "ft #3", "cfs"]);
+        assert!(ok, "{declared}: {out}");
+        assert!(out.contains("2 edit(s) across 2 file(s)"), "{out}");
+        let ont = c.read(".yidam/corpus/gage.ont.yml");
+        assert!(!ont.contains("ft #3") && ont.contains("cfs"), "{ont}");
+        assert!(
+            c.read(node).contains("  units: \"cfs\" # as published\n"),
+            "{}",
+            c.read(node)
+        );
+        assert!(c.gate_is_clean(), "{declared}");
+    }
+}
+
+/// #3094: `class:gage` is one string, since a colon makes a key only before a blank. A class
+/// rename read it as the class file's `class:` and rewrote a declared value no one asked it to.
+#[test]
+fn a_class_rename_leaves_a_string_that_only_looks_like_a_pair() {
+    let c = Corpus::new();
+    with_units_set(
+        &c,
+        "    values:\n      - cubic feet per second\n      - class:gage\n      - target:gage\n",
+    );
+    let (ok, out) = c.run(&["migrate", "class", "gage", "station"]);
+    assert!(ok, "{out}");
+    let ont = c.read(".yidam/corpus/station.ont.yml");
+    assert!(ont.starts_with("class: station\n"), "{ont}");
+    assert!(
+        ont.contains("      - class:gage\n      - target:gage\n"),
+        "{ont}"
+    );
+    assert!(c.gate_is_clean());
+}
+
+/// #3094: what `rename` says the moved node's `moved-from:` line held is what the parser reads
+/// there. It reported `"../gage/old` for the first line and `# never moved` for the second.
+#[test]
+fn rename_reads_the_moved_from_line_it_replaces_as_the_parser_does() {
+    for (line, held) in [
+        (
+            "moved-from: \"../gage/old #2.yml\" # moved twice",
+            "../gage/old #2.yml",
+        ),
+        ("moved-from: # never moved", ""),
+    ] {
+        let c = Corpus::new();
+        let node = ".yidam/corpus/gage/valley-bridge.yml";
+        std::fs::write(c.path().join(node), format!("{}{line}\n", c.read(node))).unwrap();
+        c.git(&[
+            "commit",
+            "-qam",
+            "migrate: a node that says where it came from",
+        ]);
+        let (ok, out) = c.run(&[
+            "rename",
+            "--dry-run",
+            "--format",
+            "json",
+            "gage/valley-bridge",
+            "gage/valley",
+        ]);
+        assert!(ok, "{out}");
+        let report: serde_json::Value = serde_json::from_str(&out).unwrap();
+        assert_eq!(report["moved_from"]["from"], held, "{line}: {out}");
     }
 }
 
@@ -698,6 +833,26 @@ fn a_property_and_a_value_rename_reach_a_goals_filter() {
     }
 }
 
+/// #2936: a dry run lists the edit to a goal and the goals it leaves, and writes neither.
+#[test]
+fn a_dry_run_lists_what_it_would_do_to_the_goal_set() {
+    let c = Corpus::new();
+    with_goals(&c, ANY_CLASS);
+    let args: Vec<&str> = ["migrate", "--dry-run"]
+        .into_iter()
+        .chain(RENAME_UNITS.split(' '))
+        .collect();
+    let (ok, out) = c.run(&args);
+    assert!(ok, "{out}");
+    let query = "cubic metres per second";
+    let edit = format!("  gage[units=\"{query}\"] → gage[unit=\"{query}\"]");
+    let listed = |l: &&str| l.starts_with(&format!("  {GOALS}:")) && l.ends_with(&edit);
+    assert_eq!(out.lines().filter(listed).count(), 1, "{out}");
+    assert!(out.contains("\n1 goal(s) this affects"), "{out}");
+    assert!(out.contains("goal `any-class`: "), "{out}");
+    assert!(!c.dirty(), "a dry run wrote");
+}
+
 /// #2887: what no rewrite can say again is named, in the text too, and the goals are not touched.
 #[test]
 fn a_migration_that_strands_a_goal_names_it_and_leaves_it() {
@@ -719,7 +874,223 @@ fn a_migration_that_strands_a_goal_names_it_and_leaves_it() {
         assert!(out.contains(&format!("{GOALS}:")), "{args:?}: {out}");
         let stage = out.lines().find(|l| l.starts_with("stage: ")).unwrap();
         assert!(!stage.contains(GOALS), "{args:?}: {stage}");
+
+        // The same goals, each a row of the JSON.
+        let c = Corpus::new();
+        with_goals(&c, ANY_CLASS);
+        let (ok, json) = c.run(&[&["migrate", "--format", "json"], &args[1..]].concat());
+        assert!(ok, "{args:?}: {json}");
+        let json: serde_json::Value = serde_json::from_str(&json).unwrap();
+        let rows = json["unhandled"].as_array().unwrap().iter();
+        let rows: Vec<_> = rows.filter(|r| r["file"] == GOALS).collect();
+        assert_eq!(rows.len(), goals, "{args:?}: {rows:?}");
+        for row in rows {
+            let (line, text) = (&row["line"], row["text"].as_str().unwrap());
+            assert!(text.starts_with("goal `"), "{args:?}: {text}");
+            assert!(
+                out.contains(&format!("  {GOALS}:{line}  {text}\n")),
+                "{args:?}: {out}"
+            );
+        }
     }
+}
+
+/// Goals for the two migrations that no goal of `streamflow` is wrong after.
+const MORE_GOALS: &str = "
+  - {id: a-list, question: q, kind: one-hop, anchored: 'reach[parameters=x]', flat: q,
+     expect: [reach/tailwater], why: w}
+  - {id: any-landing, question: q, kind: one-hop, anchored: 'reach -measured-by-> *', flat: q,
+     expect: [gage/canyon-outlet], why: w}
+  - {id: at-a-weir, question: q, kind: one-hop, anchored: weir, flat: q,
+     expect: [reach/tailwater], why: w}
+  - {id: to-a-weir, question: q, kind: one-hop, anchored: '* -held-by-> weir', flat: q,
+     expect: [reach/tailwater], why: w}
+  - {id: to-anything, question: q, kind: one-hop, anchored: '* -held-by-> *', flat: q,
+     expect: [reach/tailwater], why: w}
+  - {id: at-a-flume, question: q, kind: one-hop, anchored: flume, flat: q,
+     expect: [reach/tailwater], why: w}
+";
+
+/// #2931: a hop with no edge, a filter with no property, and a step whose instances are not the
+/// ones they were. Each goal is named with its reason, in the text and as a row of the JSON.
+#[test]
+fn a_migration_that_restructures_names_each_goal_it_strands() {
+    let hops = [
+        "gage-for-the-regulated-reach",
+        "concepts-computed-from-the-regulated-record",
+        "reaches-behind-the-low-flow-statistic",
+    ];
+    let cases: [(&str, &[&str], &str); 9] = [
+        (
+            "remove-edge reach measured-by",
+            &[&hops[..], &["any-landing"]].concat(),
+            "` follows `measured-by`, which was removed from `reach`",
+        ),
+        (
+            "remove-edge reach measured-by --target gage",
+            &[&hops[..], &["any-landing"]].concat(),
+            "which was removed from `reach` where it targets `gage`",
+        ),
+        // A `*` still reads the links, which stay.
+        (
+            "edge reach measured-by concept",
+            &hops,
+            "which now targets `concept` from `reach`, and not `gage`",
+        ),
+        (
+            "promote reach parameters reading --name-from code",
+            &["a-list"],
+            "`reach[parameters=x]` filters on `reach.parameters`, which became `reading` nodes",
+        ),
+        (
+            "split reach canyon lower-canyon",
+            &[&hops[..], &["a-list", "any-landing"]].concat(),
+            "a step at `reach`, which no longer has the 1 instance(s) that are now `canyon`",
+        ),
+        (
+            "merge station gage",
+            &["at-the-merged-class"],
+            "a step at `station`, which was merged into `gage`",
+        ),
+        (
+            "merge station gage",
+            &[
+                &hops[..],
+                &[
+                    "the-units-discharge-is-published-in",
+                    "no-station-publishes-in-metric",
+                ],
+            ]
+            .concat(),
+            "a step at `gage`, which now has the 1 instance(s) of `station` too",
+        ),
+        // #3023: a step at it, and a hop that ends at it. A `*` answers as it did.
+        (
+            "retire weir",
+            &["at-a-weir", "to-a-weir"],
+            "a step at `weir`, which was retired",
+        ),
+        (
+            "retire weir flume",
+            &["at-a-flume"],
+            "a step at `flume`, which was retired",
+        ),
+    ];
+    for (args, goals, why) in cases {
+        for json in [false, true] {
+            let c = Corpus::new();
+            to_strand(&c);
+            let query = |text: &str| -> Vec<String> {
+                let lines = text.lines().filter(|l| l.contains("anchored: "));
+                lines.map(String::from).collect()
+            };
+            let was = query(&c.read(GOALS));
+            let mut run = vec!["migrate"];
+            if json {
+                run.extend(["--format", "json"]);
+            }
+            run.extend(args.split(' '));
+            let (ok, out) = c.run(&run);
+            assert!(ok, "{args}: {out}");
+            assert_eq!(query(&c.read(GOALS)), was, "{args}: no query changes");
+            let rows: Vec<String> = match json {
+                false => {
+                    let says = "goal(s) this affects, whose query was NOT rewritten";
+                    assert!(out.contains(says), "{args}: {out}");
+                    let at =
+                        |l: &&str| l.starts_with(&format!("  {GOALS}:")) && l.contains("goal `");
+                    out.lines().filter(at).map(String::from).collect()
+                }
+                true => {
+                    let json: serde_json::Value = serde_json::from_str(&out).unwrap();
+                    let rows = json["unhandled"].as_array().unwrap().iter();
+                    rows.filter(|r| r["file"] == GOALS)
+                        .map(|r| r["text"].as_str().unwrap().to_string())
+                        .collect()
+                }
+            };
+            let named = rows.iter().filter(|r| r.contains(why)).count();
+            assert_eq!(named, goals.len(), "{args}: {rows:#?}");
+            for goal in goals {
+                let one = |r: &&String| r.contains(&format!("goal `{goal}`: ")) && r.contains(why);
+                assert_eq!(
+                    rows.iter().filter(one).count(),
+                    1,
+                    "{args}: {goal}: {rows:#?}"
+                );
+            }
+            if !args.starts_with("merge") && args != "retire weir flume" {
+                assert_eq!(rows.len(), goals.len(), "{args}: {rows:#?}");
+            }
+        }
+    }
+}
+
+/// `streamflow` with a list on a reach to promote, a class like `gage` to merge into it, two
+/// classes with no instance to retire, and the goals that name them.
+fn to_strand(c: &Corpus) {
+    let corpus = c.path().join(".yidam/corpus");
+    let edit = |file: &str, from: &str, to: &str| {
+        let text = std::fs::read_to_string(corpus.join(file)).unwrap();
+        assert!(text.contains(from), "{file}: {from}");
+        std::fs::write(corpus.join(file), text.replacen(from, to, 1)).unwrap();
+    };
+    edit(
+        "reach.ont.yml",
+        "properties:\n",
+        "properties:\n  - name: parameters\n    type: list\n    description: What it carries.\n",
+    );
+    edit(
+        "reach/tailwater.yml",
+        "properties:\n",
+        "properties:\n  parameters:\n    - code: x\n",
+    );
+    for class in ["weir", "flume"] {
+        let text = format!("class: {class}\nlabel: A {class}\ndescription: None is known yet.\n");
+        std::fs::write(corpus.join(format!("{class}.ont.yml")), text).unwrap();
+    }
+    edit(
+        "reach.ont.yml",
+        "edges:\n",
+        "edges:\n  - relationship: held-by\n    target: weir\n    direction: out\n",
+    );
+    let gage = std::fs::read_to_string(corpus.join("gage.ont.yml")).unwrap();
+    let station = gage.replacen("class: gage", "class: station", 1);
+    std::fs::write(corpus.join("station.ont.yml"), station).unwrap();
+    std::fs::create_dir(corpus.join("station")).unwrap();
+    std::fs::write(
+        corpus.join("station/old-weir.yml"),
+        "class: station\nlabel: Old weir\nproperties:\n  units: cubic feet per second\n",
+    )
+    .unwrap();
+    c.git(&["add", "-A"]);
+    let merged = "  - {id: at-the-merged-class, question: q, kind: one-hop, anchored: station, \
+                  flat: q,\n     expect: [station/old-weir], why: w}\n";
+    with_goals(c, &format!("{MORE_GOALS}{merged}"));
+}
+
+/// A split reads both sets under `bench/`. One that does not read is named once, and beside the
+/// goals of the one that does.
+#[test]
+fn a_split_names_a_set_that_does_not_read_apart_from_the_goals() {
+    let broken = |file: &str| {
+        let c = Corpus::with_questions();
+        let text = c.read(file).replace("version: 1\n", "version: 9\n");
+        std::fs::write(c.path().join(file), text).unwrap();
+        let (ok, out) = c.run(&["migrate", "split", "reach", "canyon", "lower-canyon"]);
+        assert!(ok, "{out}");
+        out
+    };
+    let out = broken(QUESTIONS);
+    assert_eq!(
+        out.matches("question set cannot be read").count(),
+        1,
+        "{out}"
+    );
+    assert!(out.contains("\n3 goal(s) this affects"), "{out}");
+    let out = broken(GOALS);
+    assert_eq!(out.matches("goal set cannot be read").count(), 1, "{out}");
+    assert!(!out.contains("goal(s) this affects"), "{out}");
 }
 
 // ── class rename ──────────────────────────────────────────────────────────────
@@ -747,6 +1118,16 @@ fn a_class_rename_leaves_the_corpus_passing_its_own_gate() {
     // The empty directory left behind reads as a class with no instances.
     assert!(!c.path().join(".yidam/corpus/gage").exists());
     assert!(c.gate_is_clean(), "{out}");
+}
+
+/// #3046: each went to `place/weir.yml`, and the first was lost.
+#[test]
+fn a_class_rename_keeps_a_nested_nodes_path_below_the_class() {
+    let c = Corpus::new();
+    with_nested_nodes(&c);
+    let (ok, out) = c.run(&["migrate", "class", "site", "place"]);
+    assert!(ok, "{out}");
+    both_nested_nodes_are_at(&c, "place");
 }
 
 /// A question cites a node by id, and a class rename changes the id (#2670). Each citation
@@ -872,6 +1253,174 @@ fn a_class_rename_updates_the_edge_declared_at_the_other_end() {
     assert!(!reach.contains("target: gage"), "{reach}");
 }
 
+/// Add `entries` to the end of a class file, which in `streamflow` is the end of its `edges:`.
+fn with_edges(c: &Corpus, class: &str, entries: &str) {
+    let ont = format!(".yidam/corpus/{class}.ont.yml");
+    let text = c.read(&ont);
+    assert!(
+        text.trim_end().ends_with('.'),
+        "the fixture drifted:\n{text}"
+    );
+    std::fs::write(c.path().join(&ont), format!("{text}{entries}")).unwrap();
+    c.git(&["commit", "-qam", "migrate: more edges"]);
+}
+
+/// #3050: a class may declare an edge at itself, and its instances link by it. The rename
+/// passed over the class's own file, so the edge kept the old name and every such link failed
+/// `edge-target-class`. `reach` and `concept` each ship with one.
+#[test]
+fn a_class_rename_renames_an_edge_the_class_declares_at_itself() {
+    for class in ["reach", "concept"] {
+        let c = Corpus::new();
+        let own = format!("    target: {class}\n");
+        assert!(c
+            .read(&format!(".yidam/corpus/{class}.ont.yml"))
+            .contains(&own));
+        let (ok, out) = c.run(&["migrate", "class", class, "feature"]);
+        assert!(ok, "{out}");
+        let ont = c.read(".yidam/corpus/feature.ont.yml");
+        assert!(!ont.contains(&own), "{ont}");
+        assert!(ont.contains("    target: feature\n"), "{ont}");
+        assert!(c.gate_is_clean(), "{class}: {out}");
+    }
+}
+
+/// #3050: the same where no instance links by the edge, which is the half `lint` says nothing
+/// about. The edge's mirror, declared by the same class, names the class too; so does a mirror
+/// another class holds, and an edge written as a flow mapping.
+#[test]
+fn a_class_rename_renames_a_self_edge_no_instance_uses_and_each_mirror() {
+    let c = Corpus::new();
+    with_edges(
+        &c,
+        "gage",
+        "  - relationship: upstream-of\n    target: gage\n    direction: out\n    description: d.\n  \
+         - relationship: upstream-of\n    target: gage\n    direction: in\n  \
+         - {relationship: beside, target: gage, direction: out, description: d.}\n",
+    );
+    with_edges(
+        &c,
+        "concept",
+        "  - relationship: sources-from\n    target: gage\n    direction: in\n",
+    );
+    assert!(c.gate_is_clean());
+    let (ok, out) = c.run(&["migrate", "class", "gage", "station"]);
+    assert!(ok, "{out}");
+    let ont = c.read(".yidam/corpus/station.ont.yml");
+    assert!(!ont.contains("gage"), "{ont}");
+    assert_eq!(ont.matches("    target: station\n").count(), 2, "{ont}");
+    assert!(ont.contains("target: station, direction: out"), "{ont}");
+    let concept = c.read(".yidam/corpus/concept.ont.yml");
+    assert!(
+        concept.contains("    target: station\n") && !concept.contains("target: gage"),
+        "{concept}"
+    );
+    // Its own `class:` line and the three edges, each named in the plan.
+    assert_eq!(out.matches("gage.ont.yml:").count(), 4, "{out}");
+    assert!(c.gate_is_clean(), "{out}");
+}
+
+/// An edge at the class that is on no line the rename can rewrite is a refusal with nothing
+/// written. It would otherwise be left on the old name with nothing said (#3050).
+#[test]
+fn a_class_rename_refuses_an_edge_it_cannot_rewrite() {
+    let c = Corpus::new();
+    with_edges(
+        &c,
+        "gage",
+        "  - {relationship: upstream-of,\n     target: gage, direction: out, description: d.}\n",
+    );
+    assert!(c.gate_is_clean());
+    let (ok, out) = c.run(&["migrate", "class", "gage", "station"]);
+    assert!(!ok, "{out}");
+    assert!(
+        out.contains("gage.ont.yml: declares 1 edge(s) at `gage`, and 0 of them on a line"),
+        "{out}"
+    );
+    assert!(!c.dirty(), "{out}");
+}
+
+/// #3166: a class renamed onto one of its own aliases drops it. It went on declaring its own name
+/// as another one, which `alias-declaration-invalid` is an error on. Read as that check reads it,
+/// so the case, the punctuation and the entry's form make no difference.
+#[test]
+fn a_class_rename_onto_the_class_s_own_alias_drops_the_alias() {
+    let said = "`station` was an alias of this class and is now its name, so the alias is dropped.";
+    for (aliases, left) in [
+        ("aliases: [station, meter]\n", "aliases: [meter]\n"),
+        (
+            "aliases:\n  - meter\n  - name: Station.\n    kind: former\n",
+            "aliases:\n  - meter\n",
+        ),
+        ("aliases: [STATION]\n", ""),
+    ] {
+        let c = Corpus::new();
+        let before = c.read(GAGE_CLASS);
+        with_edges(&c, "gage", aliases);
+        assert!(c.gate_is_clean());
+
+        let (ok, planned) = c.run(&["migrate", "--dry-run", "class", "gage", "station"]);
+        assert!(ok && planned.contains(said), "{planned}");
+        assert!(!c.dirty(), "{planned}");
+        let (ok, json) = c.run(&[
+            "migrate",
+            "--format",
+            "json",
+            "--dry-run",
+            "class",
+            "gage",
+            "station",
+        ]);
+        assert!(ok, "{json}");
+        let json: serde_json::Value = serde_json::from_str(&json).unwrap();
+        assert_eq!(
+            json["removed"][GAGE_CLASS].as_array().map(Vec::len),
+            Some(1),
+            "{json}"
+        );
+
+        let (ok, out) = c.run(&["migrate", "class", "gage", "station"]);
+        assert!(ok && out.contains(said), "{out}");
+        let ont = c.read(".yidam/corpus/station.ont.yml");
+        let was = before.replacen("class: gage\n", "class: station\n", 1);
+        // The old name is not added in its place.
+        assert_eq!(ont, format!("{was}{left}"));
+        assert!(c.gate_is_clean(), "{out}");
+        let record = c.read(".yidam/migrations/class-rename-class-gage-station.yml");
+        assert!(record.contains("removed:"), "{record}");
+    }
+}
+
+/// #3166: a name another class goes by is refused, and both are named. It was taken, and then
+/// `alias-collides` was an error on the other class.
+#[test]
+fn a_class_rename_onto_another_class_s_alias_is_refused() {
+    let c = Corpus::new();
+    with_edges(&c, "reach", "aliases: [segment, Gauging-Station]\n");
+    assert!(c.gate_is_clean());
+    for flag in [&["migrate", "--dry-run"][..], &["migrate"]] {
+        let args = [flag, &["class", "gage", "gauging_station"]].concat();
+        let (ok, out) = c.run(&args);
+        assert!(!ok, "{out}");
+        let why = "`gauging_station` is an alias of class `reach`: .yidam/corpus/reach.ont.yml \
+                   declares `Gauging-Station` at `aliases[1]`";
+        assert!(out.contains(why), "{out}");
+        assert!(!c.dirty(), "{out}");
+    }
+}
+
+/// An alias on a line the rename cannot edit is a refusal, and not a corpus that fails `lint`.
+#[test]
+fn a_class_rename_refuses_an_alias_it_cannot_drop() {
+    let c = Corpus::new();
+    with_edges(&c, "gage", "aliases: [station,\n  meter]\n");
+    assert!(c.gate_is_clean());
+    let (ok, out) = c.run(&["migrate", "class", "gage", "station"]);
+    assert!(!ok, "{out}");
+    assert!(out.contains("gage.ont.yml: `aliases:` is written"), "{out}");
+    assert!(!c.dirty(), "{out}");
+}
+
 /// The move is not staged (#2847), and git still pairs the two halves of each once it is: `R`, and
 /// not a delete and an add, is what lets `--follow` reach a node's earlier history.
 #[test]
@@ -923,6 +1472,208 @@ fn an_edge_retarget_at_a_class_that_does_not_exist_is_refused() {
     assert!(!ok, "{out}");
     assert!(out.contains("has no nonesuch.ont.yml"), "{out}");
     assert!(!c.dirty());
+}
+
+const GAGE_CLASS: &str = ".yidam/corpus/gage.ont.yml";
+
+/// `gage` with `entries` first among its edges, committed.
+fn with_gage_edges(c: &Corpus, entries: &str) {
+    let text = c.read(GAGE_CLASS);
+    let text = text.replacen("edges:\n", &format!("edges:\n{entries}"), 1);
+    std::fs::write(c.path().join(GAGE_CLASS), text).unwrap();
+    c.git(&["commit", "-qam", "sketch: more edges on a gage"]);
+}
+
+const MEASURED_BY_A_REACH: &str =
+    "  - relationship: measured-by\n    target: reach\n    direction: in\n";
+
+/// #3024: it was planned as if `gage` authored it, and left each class naming `concept` as the
+/// other end of an edge that the other class did not declare.
+#[test]
+fn an_edge_retarget_at_the_class_that_does_not_author_it_is_refused() {
+    let c = Corpus::new();
+    with_gage_edges(&c, MEASURED_BY_A_REACH);
+    for args in [
+        &[
+            "migrate",
+            "--dry-run",
+            "edge",
+            "gage",
+            "measured-by",
+            "concept",
+        ][..],
+        &["migrate", "edge", "gage", "measured-by", "concept"],
+    ] {
+        let (ok, out) = c.run(args);
+        assert!(!ok, "{out}");
+        let why = "`gage` declares `measured-by` `direction: in`: `reach` authors it";
+        assert!(out.contains(why), "{out}");
+        assert!(!c.dirty(), "{out}");
+    }
+}
+
+/// A class can author a relationship and be the other end of one of the same name. Only the edge
+/// it authors moves, whichever is declared first, and so does nothing `reach` authors.
+#[test]
+fn an_edge_retarget_moves_only_the_edge_the_class_authors() {
+    let c = Corpus::new();
+    let authored = "  - relationship: measured-by\n    target: reach\n    direction: out\n";
+    with_gage_edges(&c, &format!("{MEASURED_BY_A_REACH}{authored}"));
+    let (gage, reach) = (c.read(GAGE_CLASS), c.read(".yidam/corpus/reach.ont.yml"));
+    let (ok, out) = c.run(&["migrate", "edge", "gage", "measured-by", "concept"]);
+    assert!(ok, "{out}");
+    let moved = authored.replace("reach", "concept");
+    assert_eq!(c.read(GAGE_CLASS), gage.replacen(authored, &moved, 1));
+    assert_eq!(c.read(".yidam/corpus/reach.ont.yml"), reach);
+}
+
+/// `entries` at the end of a class file, which in `streamflow` is the end of its `edges:`.
+fn with_last_edges(c: &Corpus, class: &str, entries: &str) {
+    let ont = format!(".yidam/corpus/{class}.ont.yml");
+    let text = c.read(&ont);
+    assert!(
+        text.trim_end().ends_with('.'),
+        "the fixture drifted:\n{text}"
+    );
+    std::fs::write(c.path().join(&ont), format!("{text}{entries}")).unwrap();
+    c.git(&[
+        "commit",
+        "-qam",
+        "sketch: an edge declared from the other end",
+    ]);
+}
+
+/// #3051: `reach` authors `measured-by` to `gage`, and `gage` says so from its end. Once `reach`
+/// authors it to `concept`, nothing authors it to `gage`, so that mirror goes. It was rewritten
+/// to say that `concept` authors the edge to `gage`, which no class declares. The plan says what
+/// became of it, and that `concept` has none.
+#[test]
+fn an_edge_retarget_removes_the_mirror_at_the_old_target() {
+    let c = Corpus::new();
+    let (gage, concept) = (c.read(GAGE_CLASS), c.read(".yidam/corpus/concept.ont.yml"));
+    with_last_edges(
+        &c,
+        "gage",
+        &format!("  # from the other end\n{MEASURED_BY_A_REACH}"),
+    );
+    assert!(c.gate_is_clean());
+
+    let (ok, plan) = c.run(&[
+        "migrate",
+        "--dry-run",
+        "edge",
+        "reach",
+        "measured-by",
+        "concept",
+    ]);
+    assert!(ok, "{plan}");
+    for said in [
+        ".yidam/corpus/reach.ont.yml:19  gage → concept",
+        ".yidam/corpus/gage.ont.yml:24  - relationship: measured-by removed",
+        "    # from the other end\n    - relationship: measured-by\n      target: reach\n      direction: in\n",
+        "The declaration at the other end:",
+        "`gage` declared `measured-by` `direction: in` from `reach`. `reach` no longer authors \
+         it to `gage`, so that declaration is removed.",
+        "`concept` declares no `measured-by` `direction: in` from `reach`. One is optional and \
+         this writes none: add it to .yidam/corpus/concept.ont.yml",
+        "2 instance(s) now in violation",
+    ] {
+        assert!(plan.contains(said), "{said}\n{plan}");
+    }
+    assert!(!plan.contains("reach → concept"), "{plan}");
+    assert!(!c.dirty(), "{plan}");
+
+    let (ok, out) = c.run(&["migrate", "edge", "reach", "measured-by", "concept"]);
+    assert!(ok, "{out}");
+    assert_eq!(c.read(GAGE_CLASS), gage, "the mirror, and only it, is gone");
+    assert_eq!(c.read(".yidam/corpus/concept.ont.yml"), concept);
+    assert!(c
+        .read(".yidam/corpus/reach.ont.yml")
+        .contains("  - relationship: measured-by\n    target: concept\n    direction: out\n"));
+    // What the mirror said is in the record, since it is written nowhere else.
+    let record =
+        c.read(".yidam/migrations/edge-retarget-reach-measured-by-now-targets-concept.yml");
+    assert!(record.contains("direction: in"), "{record}");
+    // The instances the plan named are the gate's findings, and it has no other.
+    c.gate_reports_only(&["reach/lower-canyon.yml", "reach/tailwater.yml"]);
+}
+
+/// A plan that names no instance leaves a corpus the gate passes (#3051). With the mirror
+/// rewritten, `concept` read as a class that authors the edge, and `lint` reported its nodes.
+/// Where the new target already declares the mirror, the plan does not say that it has none.
+#[test]
+fn an_edge_retarget_no_instance_uses_leaves_the_gate_clean() {
+    let c = Corpus::new();
+    let reach = c.read(".yidam/corpus/reach.ont.yml");
+    let mirror = "  - relationship: upstream-of\n    target: gage\n    direction: in\n";
+    with_gage_edges(
+        &c,
+        "  - relationship: upstream-of\n    target: reach\n    direction: out\n    description: d.\n",
+    );
+    with_last_edges(&c, "concept", mirror);
+    let concept = c.read(".yidam/corpus/concept.ont.yml");
+    with_last_edges(&c, "reach", mirror);
+    // `reach` is now a class an edge is meant to land on, and one of its nodes has no link to it.
+    c.gate_reports_only(&["reach/lower-canyon.yml: nothing links to this node"]);
+
+    let (ok, out) = c.run(&["migrate", "edge", "gage", "upstream-of", "concept"]);
+    assert!(ok, "{out}");
+    assert!(!out.contains("in violation"), "{out}");
+    assert!(out.contains("so that declaration is removed"), "{out}");
+    assert!(!out.contains("declares no `upstream-of`"), "{out}");
+    assert_eq!(c.read(".yidam/corpus/reach.ont.yml"), reach);
+    assert_eq!(c.read(".yidam/corpus/concept.ont.yml"), concept);
+    assert!(c.gate_is_clean(), "{out}");
+}
+
+/// A class may author an edge at itself and say so from the other end in the same file. Both
+/// are in one file, and the mirror goes from it as it would from another (#3051).
+#[test]
+fn an_edge_retarget_removes_a_mirror_the_class_holds_itself() {
+    let c = Corpus::new();
+    let reach = c.read(".yidam/corpus/reach.ont.yml");
+    assert!(reach.contains("  - relationship: downstream-of\n    target: reach\n"));
+    with_last_edges(
+        &c,
+        "reach",
+        "  - relationship: downstream-of\n    target: reach\n    direction: in\n",
+    );
+    assert!(c.gate_is_clean());
+    let (ok, out) = c.run(&["migrate", "edge", "reach", "downstream-of", "concept"]);
+    assert!(ok, "{out}");
+    let moved = reach.replacen(
+        "  - relationship: downstream-of\n    target: reach\n",
+        "  - relationship: downstream-of\n    target: concept\n",
+        1,
+    );
+    assert_eq!(c.read(".yidam/corpus/reach.ont.yml"), moved, "{out}");
+    assert!(out.contains("1 instance(s) now in violation"), "{out}");
+    c.gate_reports_only(&["reach/lower-canyon.yml"]);
+}
+
+/// The mirror stays where the class still authors the relationship to the old target by another
+/// declaration: what it says is still true.
+#[test]
+fn an_edge_retarget_keeps_a_mirror_that_is_still_true() {
+    let c = Corpus::new();
+    let near =
+        "  - relationship: near\n    target: reach\n    direction: out\n    description: d.\n";
+    with_gage_edges(&c, &format!("{near}{near}"));
+    with_last_edges(
+        &c,
+        "reach",
+        "  - relationship: near\n    target: gage\n    direction: in\n",
+    );
+    let reach = c.read(".yidam/corpus/reach.ont.yml");
+    let (ok, out) = c.run(&["migrate", "edge", "gage", "near", "concept"]);
+    assert!(ok, "{out}");
+    assert_eq!(c.read(".yidam/corpus/reach.ont.yml"), reach, "{out}");
+    assert!(!out.contains("The declaration at the other end"), "{out}");
+    let gage = c.read(GAGE_CLASS);
+    assert!(
+        gage.contains(&format!("{}{near}", near.replace("reach", "concept"))),
+        "{gage}"
+    );
 }
 
 // ── refusals and the record ───────────────────────────────────────────────────

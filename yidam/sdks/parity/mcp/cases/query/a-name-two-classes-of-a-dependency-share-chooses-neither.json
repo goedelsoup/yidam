@@ -1,0 +1,30 @@
+{
+  "tool": "query",
+  "corpus": "corpus-renamed",
+  "capability": "ontology",
+  "why": "`district` and `parcel` in `partner` both declare `zone`. Only `district` holds an instance, which makes the guess tempting and still a guess: a server that answered with it would report one class's rows under a word that means two. The dependency is left out with the reason, and the local row comes back.",
+  "call": {
+    "query": "zone",
+    "across": true
+  },
+  "expect": {
+    "equals": {
+      "scope": "across",
+      "matched": 1,
+      "rejected": null,
+      "absence": null
+    },
+    "count": {
+      "results": 1,
+      "diagnostics": 1
+    },
+    "equalsAt": {
+      "results.0.origin": null,
+      "diagnostics.0.code": "corpus-excluded",
+      "diagnostics.0.level": "info"
+    },
+    "presentAt": [
+      "results.0.origin"
+    ]
+  }
+}

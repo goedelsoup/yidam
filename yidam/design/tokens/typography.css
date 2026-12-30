@@ -1,19 +1,11 @@
 /* ─────────────────────────────────────────────────────────────────
    yidam · Typography
-   Four families; each carries meaning. Scale is in rem (16px base).
+   Four families; each carries meaning. The size scale, line heights,
+   weights and letter spacing come from the parent.
    ───────────────────────────────────────────────────────────────── */
 
 :root {
-
-  /* ── Font families ──────────────────────────────────────────────── */
-  /* Display: Cormorant Garamond — scholarly, contemplative headings   */
-  --font-display: 'Cormorant Garamond', 'Georgia', serif;
-  /* Serif: Spectral — flowing, readable body prose                    */
-  --font-serif:   'Spectral', 'Georgia', serif;
-  /* UI: DM Sans — clean, neutral UI labels and controls               */
-  --font-ui:      'DM Sans', system-ui, -apple-system, sans-serif;
-  /* Mono: IBM Plex Mono — node paths, refs, code, commit hashes       */
-  --font-mono:    'IBM Plex Mono', 'Courier New', monospace;
+  /* From the parent */
 
   /* ── Size scale ─────────────────────────────────────────────────── */
   --text-2xs:  0.625rem;   /* 10px */
@@ -50,4 +42,15 @@
   --tracking-wider:    0.08em;
   --tracking-widest:   0.18em;
   --tracking-caps:     0.12em;   /* small-caps headings */
+
+
+  /* ── Font families ──────────────────────────────────────────────── */
+  /* Display: Cormorant Garamond — scholarly, contemplative headings   */
+  --font-display: 'Cormorant Garamond', 'Georgia', serif;
+  /* Serif: Spectral — flowing, readable body prose                    */
+  --font-serif:   'Spectral', 'Georgia', serif;
+  /* UI: DM Sans — clean, neutral UI labels and controls               */
+  --font-ui:      'DM Sans', system-ui, -apple-system, sans-serif;
+  /* Mono: IBM Plex Mono — node paths, refs, code, commit hashes       */
+  --font-mono:    'IBM Plex Mono', 'Courier New', monospace;
 }

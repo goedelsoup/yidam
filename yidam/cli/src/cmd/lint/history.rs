@@ -28,9 +28,11 @@
 //! nodes it ran for 153 seconds (#2208). It now reads a node only in a frame that could have
 //! changed the answer, which a [`Frame`] names in `changed`.
 
-use std::collections::{BTreeMap, HashMap, HashSet};
-use std::io::{BufRead, BufReader, Write};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
+use std::io::{BufRead, BufReader, Read, Write};
 use std::path::Path;
+
+use anyhow::{bail, Result};
 
 use crate::corpus::resolve_target;
 
@@ -134,15 +136,18 @@ struct CommitChanges {
 /// `orphan-in`'s escalation and `due`'s questions clock both read the count.
 /// [`super::scope::adding_commits`] carries identity by another route, because a resolution
 /// record has one apart from its path: its evolution.
-fn change_stream(root: &Path) -> Vec<CommitChanges> {
+///
+/// A listing git could not give is an error, and only `lint` reads it as one (#3106). Every
+/// other caller takes it for an empty history.
+fn change_stream(root: &Path) -> Result<Vec<CommitChanges>> {
     changes_under(root, ".yidam/corpus", &[])
 }
 
 /// [`change_stream`], over any one directory, with `walk` added to the `git log` flags.
-fn changes_under(root: &Path, dir: &str, walk: &[&str]) -> Vec<CommitChanges> {
+fn changes_under(root: &Path, dir: &str, walk: &[&str]) -> Result<Vec<CommitChanges>> {
     // `--relative` because git names a path from the top of the repository, and a corpus may
     // sit below it (#2826). Every reader of these paths wants them from `root`.
-    let Ok(listing) = crate::git::Git::new(root)
+    let listing = crate::git::Git::new(root)
         .args([
             "log",
             "--reverse",
@@ -155,11 +160,9 @@ fn changes_under(root: &Path, dir: &str, walk: &[&str]) -> Vec<CommitChanges> {
         .args(walk)
         .paths([dir])
         .nul_fields()
-    else {
-        return Vec::new();
-    };
+        .map_err(|why| super::unread::said("log", &why))?;
 
-    crate::git::raw_changes(listing)
+    Ok(crate::git::raw_changes(listing)
         .into_iter()
         .map(|(head, changes)| {
             let (sha, ts) = head.split_once(' ').unwrap_or((&head, ""));
@@ -176,36 +179,151 @@ fn changes_under(root: &Path, dir: &str, walk: &[&str]) -> Vec<CommitChanges> {
                     .collect(),
             }
         })
-        .collect()
+        .collect())
 }
 
-/// Read many blobs in one `git cat-file --batch`.
+/// Read many blobs in one `git cat-file --batch`: what git returned, and nothing about what it
+/// did not.
 ///
 /// One subprocess for the whole history. Feeding these one at a time is the difference
 /// between a replay that costs milliseconds and one that costs a subprocess per revision.
 ///
 /// Shared with [`crate::cmd::query::at`], which reconstructs a whole tree rather than a
 /// stream of changes but reads its blobs the same way and for the same reason.
+///
+/// **A name absent from the answer was not returned, for whatever reason.** A check that would
+/// take that for an empty file, or for no file, asks [`blobs`] or [`files_at`] instead (#3106).
 pub(crate) fn read_blobs(root: &Path, shas: &[String]) -> HashMap<String, String> {
-    let mut found = HashMap::new();
-    if shas.is_empty() {
-        return found;
-    }
-    let Ok(mut child) = crate::git::Git::new(root)
-        .args(["cat-file", "--batch"])
-        .spawn_piped()
-    else {
-        return found;
-    };
+    batch(root, shas).found
+}
 
+/// The blobs these object ids name, or why git could not return one of them (#3106).
+///
+/// The ids are git's own, out of a listing, so an object it does not have is a failure and not
+/// an answer.
+pub(crate) fn blobs(root: &Path, ids: &[String]) -> Result<HashMap<String, String>> {
+    let read = batch(root, ids);
+    if let Some(why) = read.failed {
+        return Err(why);
+    }
+    match read.missing.first() {
+        Some(id) => bail!("`git cat-file` failed: the object {id} is missing or unreadable"),
+        None => Ok(read.found),
+    }
+}
+
+/// The files these `<rev>:<path>` names hold, each path from the top of the repository, or why
+/// git could not read one (#3106).
+///
+/// A file the revision does not hold is absent from the answer, and so is every file of a
+/// revision this clone does not have. `cat-file` says `missing` of those, and it says the same
+/// word, and exits zero, of a file whose blob or tree it cannot read. So where a revision that
+/// is here came back without a file, `rev-list` walks the trees to that path and says whether
+/// there is one. That is one process more, and only where something was missing.
+pub(crate) fn files_at(root: &Path, names: &[String]) -> Result<HashMap<String, String>> {
+    let commit = |rev: &str| format!("{rev}^{{commit}}");
+    let split = |name: &str| {
+        let (rev, path) = name.split_once(':')?;
+        Some((rev.to_string(), path.to_string()))
+    };
+    let revs: BTreeSet<String> = names
+        .iter()
+        .filter_map(|n| Some(commit(&split(n)?.0)))
+        .collect();
+    let asked: Vec<String> = names.iter().cloned().chain(revs).collect();
+    let mut read = batch(root, &asked);
+    if let Some(why) = read.failed {
+        return Err(why);
+    }
+    let (mut trees, mut paths) = (BTreeSet::new(), BTreeSet::new());
+    for (rev, path) in read.missing.iter().filter_map(|n| split(n)) {
+        if let Some(oid) = read.oids.get(&commit(&rev)) {
+            // The tree and not the commit: from a commit, `rev-list` lists what the path held in
+            // each ancestor too, and a file since removed would read as one it cannot return.
+            trees.insert(format!("{oid}^{{tree}}"));
+            paths.insert(path);
+        }
+    }
+    if !trees.is_empty() {
+        let returned: HashSet<&String> = read.oids.values().collect();
+        let held = crate::git::Git::new(root)
+            .args(["rev-list", "--objects"])
+            .revs(&trees)
+            .paths_from_top(&paths)
+            .run()
+            .map_err(|why| super::unread::said("rev-list", &why))?;
+        for (oid, path) in held.lines().filter_map(|l| l.split_once(' ')) {
+            if paths.contains(path) && !returned.contains(&oid.to_string()) {
+                bail!("`git cat-file` failed: the object {oid} is missing or unreadable");
+            }
+        }
+    }
+    read.found.retain(|name, _| !name.ends_with("^{commit}"));
+    Ok(read.found)
+}
+
+/// What one `git cat-file --batch` said.
+#[derive(Default)]
+struct Batch {
+    /// The text of each name git returned an object for, where it is text.
+    found: HashMap<String, String>,
+    /// The object id of each name git returned an object for.
+    oids: HashMap<String, String>,
+    /// The names git answered and returned no object for.
+    missing: Vec<String>,
+    /// Why git stopped before it had answered every name, where it did.
+    failed: Option<anyhow::Error>,
+}
+
+fn batch(root: &Path, names: &[String]) -> Batch {
+    let mut read = Batch::default();
+    // Requests are line-delimited. A name containing a newline would be two.
+    let names = names.iter().filter(|s| !s.contains('\n'));
+    let requested = names.clone().cloned().collect();
+    read.failed = stream_batch(root, requested, |objects| {
+        for (name, object) in names.zip(objects) {
+            let Some((oid, text)) = object else {
+                read.missing.push(name.clone());
+                continue;
+            };
+            read.oids.insert(name.clone(), oid);
+            if let Some(text) = text {
+                read.found.insert(name.clone(), text);
+            }
+        }
+    })
+    .err();
+    read
+}
+
+/// One reply per request, in order. A missing object differs from a non-UTF8 object.
+/// Keep this distinction for strict history reads as well as best-effort callers.
+type Reply = Option<(String, Option<String>)>;
+
+fn stream_batch(
+    root: &Path,
+    requested: Vec<String>,
+    consume: impl FnOnce(&mut dyn Iterator<Item = Reply>),
+) -> Result<()> {
+    if requested.is_empty() {
+        consume(&mut std::iter::empty());
+        return Ok(());
+    }
+    let mut child = crate::git::Git::new(root)
+        .args(["cat-file", "--batch"])
+        .spawn_heard()
+        .map_err(|why| super::unread::said("cat-file", &why))?;
+    let count = requested.len();
     #[expect(
         clippy::expect_used,
-        reason = "`spawn_piped` above set `Stdio::piped()` on stdin, so `take()` is `Some` on a fresh child"
+        reason = "`spawn_heard` above set `Stdio::piped()` on stdin, so `take()` is `Some` on a fresh child"
     )]
     let mut stdin = child.stdin.take().expect("piped");
-    // Each request is a line, so a name holding a newline would be two. It reads as absent.
-    let requested: Vec<String> = shas.iter().filter(|s| !s.contains('\n')).cloned().collect();
-    let asked = requested.clone();
+    #[expect(
+        clippy::expect_used,
+        reason = "`spawn_heard` above set `Stdio::piped()` on stderr, so `take()` is `Some` on a fresh child"
+    )]
+    let mut stderr = child.stderr.take().expect("piped");
     let writer = std::thread::spawn(move || {
         for s in &requested {
             if writeln!(stdin, "{s}").is_err() {
@@ -213,33 +331,46 @@ pub(crate) fn read_blobs(root: &Path, shas: &[String]) -> HashMap<String, String
             }
         }
     });
+    let listener = std::thread::spawn(move || {
+        let mut heard = Vec::new();
+        let _ = stderr.read_to_end(&mut heard);
+        String::from_utf8_lossy(&heard).into_owned()
+    });
 
     #[expect(
         clippy::expect_used,
-        reason = "`spawn_piped` above set `Stdio::piped()` on stdout, so `take()` is `Some` on a fresh child"
+        reason = "`spawn_heard` above set `Stdio::piped()` on stdout, so `take()` is `Some` on a fresh child"
     )]
     let mut reader = BufReader::new(child.stdout.take().expect("piped"));
-    for sha in &asked {
-        // `<sha> <type> <size>\n<size bytes>\n`, or one line where there is no such object.
+    let mut answered = 0;
+    let mut replies = std::iter::from_fn(|| {
+        if answered == count {
+            return None;
+        }
         let mut header = String::new();
         if reader.read_line(&mut header).unwrap_or(0) == 0 {
-            break;
+            return None;
         }
-        let Some((_, _, size)) = crate::git::object_header(&header) else {
-            continue;
+        let object = if let Some((oid, _, size)) = crate::git::object_header(&header) {
+            let mut buf = vec![0u8; size + 1];
+            reader.read_exact(&mut buf).ok()?;
+            buf.pop();
+            Some((oid.to_string(), String::from_utf8(buf).ok()))
+        } else {
+            None
         };
-        let mut buf = vec![0u8; size + 1];
-        if std::io::Read::read_exact(&mut reader, &mut buf).is_err() {
-            break;
-        }
-        buf.pop();
-        if let Ok(text) = String::from_utf8(buf) {
-            found.insert(sha.clone(), text);
-        }
-    }
+        answered += 1;
+        Some(object)
+    });
+    consume(&mut replies);
+    drop(reader);
     let _ = writer.join();
-    let _ = child.wait();
-    found
+    let heard = listener.join().unwrap_or_default();
+    let ended = child.wait();
+    if answered < count || !ended.is_ok_and(|s| s.success()) {
+        return Err(super::unread::said("cat-file", &anyhow::anyhow!(heard)));
+    }
+    Ok(())
 }
 
 /// Whether a repo-relative path is a class definition — `.yidam/corpus/<class>.ont.yml`.
@@ -312,6 +443,29 @@ fn expectations_of(view: &[crate::corpus::EdgeView<'_>]) -> HashMap<String, Expe
         .collect()
 }
 
+/// A class as the replay holds it at one commit.
+///
+/// **The corpus's own, where the commit wrote the bytes the corpus was read from** (#2743).
+/// [`crate::corpus::Class::parse`] is a function of a path and a text and of nothing else, so
+/// a blob that is byte for byte the file `lint` has already read, at the same path, parses to
+/// the class `lint` already holds. The replay used to parse it again: every class file once
+/// more for the commit that last wrote it, which in a corpus nobody has edited since is every
+/// class file. An earlier revision of a file is still parsed from its blob.
+pub(crate) enum HeldClass<'a> {
+    Live(&'a crate::corpus::Class),
+    Past(Box<crate::corpus::Class>),
+}
+
+impl std::ops::Deref for HeldClass<'_> {
+    type Target = crate::corpus::Class;
+    fn deref(&self) -> &crate::corpus::Class {
+        match self {
+            Self::Live(class) => class,
+            Self::Past(class) => class,
+        }
+    }
+}
+
 /// The corpus as it stood at one commit.
 pub(crate) struct Frame<'a> {
     pub sha: &'a str,
@@ -324,7 +478,7 @@ pub(crate) struct Frame<'a> {
     /// by it (RFC-0080 §3), which a set of targets cannot answer.
     pub links: &'a HashMap<String, Vec<(String, String)>>,
     /// Every class file present, parsed as it stood at this commit, by class name.
-    pub classes: &'a BTreeMap<String, crate::corpus::Class>,
+    pub classes: &'a BTreeMap<String, HeldClass<'a>>,
     /// Every instance node present, and its content at this commit.
     ///
     /// Borrowed from the one `cat-file --batch` the walk already ran, so carrying it costs a
@@ -389,13 +543,40 @@ impl Frame<'_> {
 /// The single walk. Both consumers here — the dates `orphan-in` reports and the series
 /// `yidam replay` prints — are folds over it, so they cannot come to disagree about what the
 /// graph looked like on a given day.
-pub(crate) fn replay(root: &Path, mut frame: impl FnMut(Frame<'_>)) {
-    let commits = change_stream(root);
-    if commits.is_empty() {
-        return;
+///
+/// A history git could not read is an error and no frame is made of it (#3138). Where there is
+/// none to read there are no frames.
+pub(crate) fn replay(root: &Path, frame: impl FnMut(Frame<'_>)) -> Result<()> {
+    if let Some(walk) = super::unread::asked(root, Walk::read(root).map(Some))? {
+        fold(&walk, &[], frame);
+    }
+    Ok(())
+}
+
+/// What git said of the corpus's history: every commit that touched it, and each revision of a
+/// node or a class those commits wrote.
+struct Walk {
+    commits: Vec<CommitChanges>,
+    blobs: HashMap<String, String>,
+}
+
+impl Walk {
+    /// The whole of it, or why git could not read it (#3106).
+    fn read(root: &Path) -> Result<Self> {
+        let commits = change_stream(root)?;
+        let blobs = blobs(root, &Self::revisions(&commits))?;
+        Ok(Self { commits, blobs })
     }
 
-    let wanted: Vec<String> = {
+    /// As much of it as git read. A listing that failed is no commit, and a blob it could not
+    /// return is an empty file.
+    fn partial(root: &Path) -> Self {
+        let commits = change_stream(root).unwrap_or_default();
+        let blobs = read_blobs(root, &Self::revisions(&commits));
+        Self { commits, blobs }
+    }
+
+    fn revisions(commits: &[CommitChanges]) -> Vec<String> {
         let mut seen = HashSet::new();
         commits
             .iter()
@@ -404,8 +585,22 @@ pub(crate) fn replay(root: &Path, mut frame: impl FnMut(Frame<'_>)) {
             .map(|c| c.blob.clone())
             .filter(|b| seen.insert(b.clone()))
             .collect()
-    };
-    let blobs = read_blobs(root, &wanted);
+    }
+}
+
+/// [`replay`] of a walk already read, given the classes the caller has already read from the
+/// working tree, so that a commit that wrote one of them as it stands is not a reason to parse
+/// it again. See [`HeldClass`].
+///
+/// A class the caller read as malformed is never taken: its reason may have been rewritten
+/// for the reader since ([`crate::corpus::Class::explained`]), and the replay reads no reason.
+fn fold(walk: &Walk, live: &[crate::corpus::Class], mut frame: impl FnMut(Frame<'_>)) {
+    let Walk { commits, blobs } = walk;
+    let live: HashMap<&str, &crate::corpus::Class> = live
+        .iter()
+        .filter(|c| c.malformed.is_none())
+        .map(|c| (c.rel.as_str(), c))
+        .collect();
 
     // Live corpus state, rebuilt forward: each node's outbound targets.
     let mut out: HashMap<String, HashSet<String>> = HashMap::new();
@@ -446,7 +641,7 @@ pub(crate) fn replay(root: &Path, mut frame: impl FnMut(Frame<'_>)) {
     // through `claims::declared_claim_fields` — so a past revision of the ontology was
     // described by two readers that the live corpus had replaced with one. `Class::parse` is
     // the live parse, given a blob instead of a file.
-    let mut classes: BTreeMap<String, crate::corpus::Class> = BTreeMap::new();
+    let mut classes: BTreeMap<String, HeldClass<'_>> = BTreeMap::new();
     // What the frames read off `classes`, derived again only in a frame that changed it.
     let mut ontology: Option<(
         HashSet<String>,
@@ -454,7 +649,7 @@ pub(crate) fn replay(root: &Path, mut frame: impl FnMut(Frame<'_>)) {
         crate::claims::ClaimFields,
     )> = None;
 
-    for c in &commits {
+    for c in commits {
         let mut touched = false;
         let mut ontology_changed = false;
         let mut changed: HashSet<&str> = HashSet::new();
@@ -495,10 +690,14 @@ pub(crate) fn replay(root: &Path, mut frame: impl FnMut(Frame<'_>)) {
                         classes.remove(&name);
                     }
                     _ => {
-                        classes.insert(
-                            name,
-                            crate::corpus::Class::parse(ch.path.clone(), content()),
-                        );
+                        let held = match live.get(ch.path.as_str()) {
+                            Some(class) if class.text == content() => HeldClass::Live(class),
+                            _ => HeldClass::Past(Box::new(crate::corpus::Class::parse(
+                                ch.path.clone(),
+                                content(),
+                            ))),
+                        };
+                        classes.insert(name, held);
                     }
                 }
             }
@@ -520,7 +719,7 @@ pub(crate) fn replay(root: &Path, mut frame: impl FnMut(Frame<'_>)) {
             ontology = Some((
                 crate::corpus::source_classes(&view),
                 expectations_of(&view),
-                crate::claims::ClaimFields::from_classes(classes.values()),
+                crate::claims::ClaimFields::from_classes(classes.values().map(|c| &**c)),
             ));
         }
         let Some((source_classes, expectations, claim_fields)) = &ontology else {
@@ -554,8 +753,15 @@ pub(crate) fn replay(root: &Path, mut frame: impl FnMut(Frame<'_>)) {
 ///
 /// One subprocess, and the same `git log` the replay already runs — this is the shas of
 /// that walk without the blobs.
-pub fn corpus_commits(root: &Path) -> Vec<String> {
-    change_stream(root).into_iter().map(|c| c.sha).collect()
+#[cfg(test)]
+pub(crate) fn corpus_commits(root: &Path) -> Vec<String> {
+    read_corpus_commits(root).unwrap_or_default()
+}
+
+/// [`corpus_commits`], or why git could not list them (#3106). What decides anything asks this
+/// one: an empty list here is a repository with no history.
+pub(crate) fn read_corpus_commits(root: &Path) -> Result<Vec<String>> {
+    Ok(change_stream(root)?.into_iter().map(|c| c.sha).collect())
 }
 
 /// How many corpus-touching commits have landed since `sha`, counting the one at HEAD.
@@ -578,31 +784,33 @@ pub(crate) struct Landing {
 }
 
 /// The first commit to touch a class file and the last. `None` where none ever has.
-pub(crate) fn class_landings(root: &Path) -> Option<(Landing, Landing)> {
-    let mut touched = change_stream(root)
+pub(crate) fn class_landings(root: &Path) -> Result<Option<(Landing, Landing)>> {
+    let mut touched = change_stream(root)?
         .into_iter()
         .filter(|c| c.changes.iter().any(|x| is_class(&x.path)))
         .map(|c| Landing {
             sha: c.sha,
             ts: c.ts,
         });
-    let first = touched.next()?;
+    let Some(first) = touched.next() else {
+        return Ok(None);
+    };
     let last = touched.next_back().unwrap_or_else(|| first.clone());
-    Some((first, last))
+    Ok(Some((first, last)))
 }
 
 /// How many corpus-touching commits `HEAD` holds that `sha` does not.
 ///
 /// A range and not a position in [`corpus_commits`]: `sha` need not have touched the corpus,
 /// and a commit on a branch merged after it is one it did not see, wherever its date falls.
-pub(crate) fn corpus_commits_after(root: &Path, sha: &str) -> Option<usize> {
-    crate::git::Git::new(root)
+pub(crate) fn corpus_commits_after(root: &Path, sha: &str) -> Result<usize> {
+    let counted = crate::git::Git::new(root)
         .args(["rev-list", "--count"])
         .rev(format!("{sha}..HEAD"))
         .paths([".yidam/corpus"])
-        .try_run()?
-        .parse()
-        .ok()
+        .run()
+        .map_err(|why| super::unread::said("rev-list", &why))?;
+    Ok(counted.parse()?)
 }
 
 /// What the replay in [`review_landings`] holds for one path under `.yidam/decisions`.
@@ -625,21 +833,21 @@ struct Held {
 pub(crate) fn review_landings(
     root: &Path,
     records: &[&crate::corpus::DecisionRecord],
-) -> Vec<Option<Landing>> {
+) -> Result<Vec<Option<Landing>>> {
     if records.is_empty() {
-        return Vec::new();
+        return Ok(Vec::new());
     }
     // `-m`, because `git log` prints no changes for a merge and a review can be written in
     // one. It repeats what the branches brought, which the replay already holds, and
     // `--topo-order` is what puts their commits before the merge.
-    let commits = changes_under(root, ".yidam/decisions", &["-m", "--topo-order"]);
-    let blobs: std::collections::BTreeSet<String> = commits
+    let commits = changes_under(root, ".yidam/decisions", &["-m", "--topo-order"])?;
+    let ids: std::collections::BTreeSet<String> = commits
         .iter()
         .flat_map(|c| &c.changes)
         .filter(|x| x.status != b'D')
         .map(|x| x.blob.clone())
         .collect();
-    let texts = read_blobs(root, &blobs.into_iter().collect::<Vec<_>>());
+    let texts = blobs(root, &ids.into_iter().collect::<Vec<_>>())?;
 
     let mut held: HashMap<String, Held> = HashMap::new();
     for (at, c) in commits.iter().enumerate() {
@@ -681,7 +889,7 @@ pub(crate) fn review_landings(
 
     // The working tree is one more step of the replay, so a move not yet committed keeps its
     // date and a copy not yet committed has none.
-    records
+    Ok(records
         .iter()
         .map(|r| {
             let marked = match held.get(&r.rel) {
@@ -693,7 +901,7 @@ pub(crate) fn review_landings(
             };
             marked.map(|(_, landing)| landing)
         })
-        .collect()
+        .collect())
 }
 
 /// The date a record answering to `id` brings from the path it was moved from: the path most
@@ -743,9 +951,13 @@ pub struct Age {
 /// A node that has never been cited dates from the commit that added it. A node cited and
 /// later orphaned dates from the commit that removed the last edge into it, which is the
 /// distinction node age cannot draw.
+#[cfg(test)]
 pub fn uncited_age(root: &Path) -> HashMap<String, Age> {
-    age_while(root, |f, node, _| !f.cited.contains_key(node), |_| true)
+    uncited_age_over(root).unwrap()
 }
+
+mod uncited;
+pub(crate) use uncited::uncited_age_over;
 
 /// Whether a node's content at one commit owes an open question.
 ///
@@ -847,7 +1059,8 @@ struct Standing {
 pub fn open_question_age(root: &Path) -> HashMap<String, Age> {
     let mut standing: HashMap<String, Standing> = HashMap::new();
     age_while(
-        root,
+        &Walk::partial(root),
+        &[],
         |f, node, content| {
             if !f.changed.contains(node) {
                 if let Some(s) = standing.get(node) {
@@ -882,7 +1095,7 @@ pub fn open_question_age(root: &Path) -> HashMap<String, Age> {
 /// A record keeps its age when its class file moves, which is one commit deleting the file and
 /// writing another that holds the same id.
 pub fn class_question_age(root: &Path) -> HashMap<(String, String), Age> {
-    let commits = change_stream(root);
+    let commits = change_stream(root).unwrap_or_default();
     let wanted: std::collections::BTreeSet<String> = commits
         .iter()
         .flat_map(|c| &c.changes)
@@ -952,7 +1165,7 @@ fn moved_from(path: &str, inst: &crate::parse::CorpusInstance) -> Option<String>
 /// For every node present at HEAD, how long `holds` has been true of it, carried across a
 /// declared move.
 ///
-/// The one fold both ages are, so they cannot come to disagree about what a move carries.
+/// The questions clock. The compact orphan replay follows the same move rules.
 ///
 /// **A move carries only what was holding.** A node that leaves the tree while the condition
 /// holds is kept aside. A node that arrives with `moved-from:` naming it takes that entry,
@@ -973,7 +1186,8 @@ fn moved_from(path: &str, inst: &crate::parse::CorpusInstance) -> Option<String>
 /// so a node whose answer has not changed needs nothing done. A fold whose answer can change
 /// for a node no commit touched, as a citation can, passes `|_| true` (#2255).
 fn age_while(
-    root: &Path,
+    walk: &Walk,
+    live: &[crate::corpus::Class],
     mut holds: impl FnMut(&Frame<'_>, &str, &str) -> bool,
     mut ask_all: impl FnMut(&Frame<'_>) -> bool,
 ) -> HashMap<String, Age> {
@@ -985,7 +1199,7 @@ fn age_while(
     let mut departed: HashMap<String, (String, i64, usize)> = HashMap::new();
     let mut present: HashSet<String> = HashSet::new();
     let mut frames = 0usize;
-    replay(root, |f| {
+    fold(walk, live, |f| {
         // Departures first, so an arrival in the same commit finds the entry it continues.
         for gone in f.removed {
             if present.remove(*gone) {
@@ -1109,6 +1323,45 @@ mod tests {
             .next()
             .unwrap()
             .to_string()
+    }
+
+    #[test]
+    fn orphan_clock_counts_sources_once_and_handles_targets_that_arrive_later() {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path();
+        init(root);
+        let target = ".yidam/corpus/c/a.yml";
+        node(
+            root,
+            "c/b.yml",
+            "links:\n  - target: a.yml\n  - target: ./a.yml\n",
+        );
+        commit(
+            root,
+            "2026-01-01",
+            "establish: b cites a twice before a arrives",
+        );
+        node(root, "c/a.yml", "class: c\n");
+        commit(root, "2026-01-02", "establish: a arrives already cited");
+        assert!(!uncited_age(root).contains_key(target));
+
+        std::fs::remove_file(root.join(".yidam/corpus/c/b.yml")).unwrap();
+        node(root, "c/d.yml", "links:\n  - target: a.yml\n");
+        commit(root, "2026-01-03", "revise: d replaces both citations");
+        assert!(!uncited_age(root).contains_key(target));
+
+        node(root, "c/d.yml", "links: [");
+        commit(
+            root,
+            "2026-01-04",
+            "revise: an unreadable revision contributes no edges",
+        );
+        node(root, "c.ont.yml", "class: c\n");
+        commit(root, "2026-01-05", "decide: count a class-only frame");
+        let ages = uncited_age(root);
+        assert_eq!(ages, reference_uncited_age(root));
+        assert_eq!(ages[target].commits, 2);
+        assert_eq!(day(ages[target].ts), "2026-01-04");
     }
 
     /// The whole reason this replays the graph instead of reading each node's age.
@@ -1492,6 +1745,78 @@ mod tests {
         assert_eq!(e.get("concept"), Some(&Expectation::Cited), "{e:?}");
     }
 
+    /// **A class file that a commit wrote as it now stands is not parsed again** (#2743): the
+    /// frame holds the class the corpus already read. An earlier revision of the file is
+    /// parsed from its blob, and so is a file the corpus read as malformed. The frames say the
+    /// same thing either way.
+    #[test]
+    fn the_replay_holds_a_class_the_corpus_already_read_and_parses_an_earlier_one() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let root = tmp.path();
+        init(root);
+        let earlier = "class: gauge\nedges:\n  - relationship: measured-by\n    target: concept\n    direction: in\n";
+        let now = "class: gauge\nedges:\n  - relationship: measures\n    target: concept\n    direction: out\n";
+        let (concept, broken) = ("class: concept\n", "label: \"unclosed\n");
+        node(root, "gauge.ont.yml", earlier);
+        node(root, "concept.ont.yml", concept);
+        node(root, "broken.ont.yml", broken);
+        node(root, "concept/a.yml", "class: concept\nlinks: []\n");
+        node(root, "gauge/g.yml", "class: gauge\nlinks: []\n");
+        commit(root, "2026-01-01", "establish: a gauge and a concept");
+        node(root, "gauge.ont.yml", now);
+        commit(
+            root,
+            "2026-01-02",
+            "refine: the gauge points at the concept",
+        );
+
+        let live: Vec<crate::corpus::Class> =
+            [("gauge", now), ("concept", concept), ("broken", broken)]
+                .into_iter()
+                .map(|(name, text)| {
+                    crate::corpus::Class::parse(format!(".yidam/corpus/{name}.ont.yml"), text)
+                })
+                .collect();
+        assert!(live[2].malformed.is_some());
+
+        type Seen = (Vec<(String, bool)>, Vec<String>, String);
+        let seen = |live: &[crate::corpus::Class]| {
+            let mut frames: Vec<Seen> = Vec::new();
+            fold(&Walk::read(root).unwrap(), live, |f| {
+                let held = f
+                    .classes
+                    .iter()
+                    .map(|(name, class)| (name.clone(), matches!(class, HeldClass::Live(_))))
+                    .collect();
+                let mut sources: Vec<String> = f.source_classes.iter().cloned().collect();
+                sources.sort();
+                let mut expected: Vec<_> = f.expectations.iter().collect();
+                expected.sort_by_key(|(name, _)| (*name).clone());
+                frames.push((held, sources, format!("{expected:?}")));
+            });
+            frames
+        };
+        let (with, without) = (seen(&live), seen(&[]));
+        let held = |frame: &Seen| -> Vec<(String, bool)> { frame.0.clone() };
+        let named = |a: bool, b: bool, c: bool| {
+            vec![
+                ("broken".to_string(), a),
+                ("concept".to_string(), b),
+                ("gauge".to_string(), c),
+            ]
+        };
+        assert_eq!(held(&with[0]), named(false, true, false));
+        assert_eq!(held(&with[1]), named(false, true, true));
+        assert_eq!(held(&without[1]), named(false, false, false));
+        assert_eq!(with.len(), 2);
+        for (a, b) in with.iter().zip(&without) {
+            assert_eq!((&a.1, &a.2), (&b.1, &b.2));
+        }
+        assert!(with[0].1.is_empty(), "the gauge said `in` at first");
+        assert_eq!(with[1].1, ["gauge"]);
+        assert_eq!(uncited_age(root), reference_uncited_age(root));
+    }
+
     /// The same case through the walk that computes it, on class blobs read out of git —
     /// `replay`'s own path, and the one `by_class` is built from.
     #[test]
@@ -1517,7 +1842,7 @@ mod tests {
         );
 
         let mut seen: Option<HashMap<String, Expectation>> = None;
-        replay(root, |f| seen = Some(f.expectations.clone()));
+        replay(root, |f| seen = Some(f.expectations.clone())).unwrap();
         let e = seen.expect("the replay visited the commit");
         assert_eq!(e.get("concept"), None, "{e:?}");
         assert_eq!(e.get("gauge"), Some(&Expectation::Cited), "{e:?}");
@@ -2127,7 +2452,8 @@ mod tests {
             }
             present = f.text.keys().cloned().collect();
             frames += 1;
-        });
+        })
+        .unwrap();
         since
             .into_iter()
             .map(|(node, (sha, ts, first))| {

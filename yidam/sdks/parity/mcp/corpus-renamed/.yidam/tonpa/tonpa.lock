@@ -1,0 +1,5 @@
+[[package]]
+name = "partner"
+url = "https://example.invalid/partner/bundle.yiz"
+sha256 = "0000000000000000000000000000000000000000000000000000000000000000"
+commit = "abc1234"
