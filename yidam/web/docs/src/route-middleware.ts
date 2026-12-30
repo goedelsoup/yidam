@@ -1,5 +1,7 @@
 import { defineRouteMiddleware, type StarlightRouteData } from '@astrojs/starlight/route-data';
 
+export const sections = ['Guides', 'Reference', 'RFCs', 'Research'];
+
 type Sidebar = StarlightRouteData['sidebar'];
 
 declare global {
@@ -32,7 +34,7 @@ export const onRequest = defineRouteMiddleware(({ locals }) => {
     ? subgroup === 'Walkthroughs' ? 'Walkthrough' : subgroup
     : section ?? 'Documentation';
 
-  if (section !== 'Guides' && section !== 'Reference') return;
+  if (!sections.includes(section)) return;
   const group = navigation.find(item => item.type === 'group' && item.label === section);
   if (group?.type !== 'group') return;
   route.sidebar = group.entries.map(entry =>

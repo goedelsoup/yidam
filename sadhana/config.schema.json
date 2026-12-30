@@ -706,6 +706,14 @@
             "null"
           ]
         },
+        "rests_on": {
+          "default": [],
+          "description": "The relationships by which a node rests on what it links to, for the `superseded` clock\n(#2874).\n\n**The corpus names them, because nothing else says.** A class declares a relationship's\nname and its two ends, and not whether the one supports the other. Each name is one the\nclasses already license, read in the direction a link is written: the node that writes\n`depends-on` rests on its target.\n\nNamed, the clock also lists each node resting on one that cites a changed source, until a\ncommit touches it at or after the one that touched the citing node. Absent, the clock looks\none link out from the source, as it always has.\n\n```toml\n[due]\nsuperseded_after = 14\nrests_on = [\"depends-on\"]\n```",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
         "superseded_after": {
           "description": "Days a node may go on citing a source from before its latest version before it is due\na re-read (#1200).\n\n**Days, counted from the commit that recorded the version**, for the TTL's reason: a\nsource changed in the world, and a node resting on the old bytes does not rest on them\nany less for nobody having committed. `0` makes every such node due the day the version\narrives, which is what a corpus that means to re-read on every change will want.\n\n```toml\n[due]\nsuperseded_after = 14\n```",
           "format": "uint32",
@@ -950,6 +958,14 @@
             }
           ],
           "description": "Whether a server started against this corpus may declare the `act` capability.\n\n**`false` is the default and a server that satisfies every other condition still\ndeclares false without this key.** That is §2.1's rule and it is the whole difference\nbetween the write tier and every read tier: a read tier's absence says the server\n*cannot*, and is therefore discovered; this says the deployment *will not*, and a\npolicy that a server can discover about itself is not a policy.\n\nDeclaring it true is not sufficient either. RFC-0029 §2.2's clause 1 requires that a\ngit committer identity resolve in the corpus being served — the one value an act\ntool's commit takes from the checkout — and clause 3 requires every listening\nsocket to be loopback. Both are checked at startup, and both fail the server rather\nthan quietly downgrading it: a server that was told to write and serves reads instead\nis a deployment that believes something false about itself.\n\n**`\"when-identity\"` is the conditional form, and what a new scaffold writes** (#1444,\nRFC-0029's 2026-11-05 amendment). It declares `act` where clause 1 and clause 3 hold,\nand where either does not it **withholds** the tier — serving the read tools, saying\nwhich clause failed at connect time and in every act tool's refusal — rather than\nrefusing the server. `true` keeps the refusal: it is the form for an operator who wants\na server that cannot write to be no server at all.\n\n```toml\n[serve]\nact = true            # or \"when-identity\"; false and absent are the same\n```"
+        },
+        "announce": {
+          "default": null,
+          "description": "Whether an HTTP server started against this corpus announces itself to the other\nprograms its user runs (RFC-0104), or the bind decides when absent.\n\n**Absent is not `false`.** With no key a server on loopback announces and one on any\nother bind does not, because the first is started by hand and the second is a\ndeployment. `false` is for a corpus whose servers should never be listed, and `true`\nfor one whose deployment has a reader on the same machine. `--announce` and\n`--no-announce` override it for one run, and `YIDAM_SERVE_ANNOUNCE` for one person.\n\nThe announcement is one file outside the checkout, readable by the user who started\nthe server, and it never holds a token.\n\n```toml\n[serve]\nannounce = false\n```",
+          "type": [
+            "boolean",
+            "null"
+          ]
         },
         "oauth": {
           "allOf": [

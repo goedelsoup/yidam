@@ -1,7 +1,8 @@
-use anyhow::Result;
+use anyhow::{Context, Result};
 use std::collections::{HashMap, HashSet};
 use std::path::Path;
 
+use crate::cmd::lint::unread::{phase_refs, said};
 use crate::cmd::phase::record::{self, Record};
 
 /// One row of the `yidam phases` table: an inquiry ref backed by a `ma/*`, `rigpa/*` or
@@ -107,17 +108,18 @@ struct Tip {
 ///
 /// `%(authorname)` and `%(authordate:short)` are what `log -1 --format=%an` and `%as` printed
 /// per ref before #2261: the author, not the committer, and no mailmap in either.
-fn tips(root: &Path) -> HashMap<String, Tip> {
-    crate::git::Git::new(root)
+fn tips(root: &Path) -> Result<HashMap<String, Tip>> {
+    let listed = crate::git::Git::new(root)
         .args([
             "for-each-ref",
             "--format=%(refname:short)%00%(objectname)%00%(authorname)%00%(authordate:short)",
             "refs/heads",
             "refs/remotes",
         ])
+        .run()
+        .map_err(|why| said("for-each-ref", &why))?;
+    Ok(listed
         .lines()
-        .unwrap_or_default()
-        .iter()
         .filter_map(|line| {
             let mut f = line.split('\0');
             let name = f.next()?.to_string();
@@ -128,7 +130,7 @@ fn tips(root: &Path) -> HashMap<String, Tip> {
             };
             Some((name, tip))
         })
-        .collect()
+        .collect())
 }
 
 /// The commits on any phase ref that the baseline lacks, read in one `git log`.
@@ -144,18 +146,18 @@ struct Unique {
 }
 
 impl Unique {
-    fn read(root: &Path, tips: &[&str], base: Option<&str>) -> Self {
+    fn read(root: &Path, tips: &[&str], base: Option<&str>) -> Result<Self> {
         let mut commits = HashMap::new();
         if tips.is_empty() {
-            return Self { commits };
+            return Ok(Self { commits });
         }
         let not_base = base.map(|b| format!("^{b}"));
         let lines = crate::git::Git::new(root)
             .args(["log", "--format=%H%x00%P%x00%as"])
             .revs(tips.iter().copied().chain(not_base.as_deref()))
-            .lines()
-            .unwrap_or_default();
-        for (i, line) in lines.iter().enumerate() {
+            .run()
+            .map_err(|why| said("log", &why))?;
+        for (i, line) in lines.lines().enumerate() {
             let mut f = line.split('\0');
             let (Some(sha), Some(parents), Some(date)) = (f.next(), f.next(), f.next()) else {
                 continue;
@@ -163,7 +165,7 @@ impl Unique {
             let parents = parents.split_whitespace().map(str::to_string).collect();
             commits.insert(sha.to_string(), (i, parents, date.to_string()));
         }
-        Self { commits }
+        Ok(Self { commits })
     }
 
     /// How many commits `tip` holds that the baseline does not, and the date of the first.
@@ -197,6 +199,10 @@ impl Unique {
 ///
 /// A record that does not parse costs its row the record, not the table its run: the lossy
 /// arm of [`record::read`], for `cmd/run/receipt.rs`'s reason applied to a different file.
+///
+/// Nor does one git could not return (#3138). Most refs have no record, so telling that one from
+/// none is one more process on every `cycle`, which a hook runs at the end of each turn. The row
+/// then says `source: ref`, which is what it is.
 pub(crate) fn records(root: &Path, phases: &[crate::git::PhaseRef]) -> HashMap<String, Record> {
     let specs: Vec<String> = phases
         .iter()
@@ -221,7 +227,7 @@ pub(crate) fn baselines(
     root: &Path,
     phases: &[crate::git::PhaseRef],
     records: &HashMap<String, Record>,
-) -> crate::git::Baselines {
+) -> Result<crate::git::Baselines> {
     // Only a phase: `rigpa/q2` can carry the record of `phase/q2`, and settles onto `main`.
     let recorded = phases
         .iter()
@@ -235,10 +241,13 @@ pub(crate) fn baselines(
 }
 
 /// How many refs are in each state, by the baselines [`collect_phases`] compares them with.
-pub(crate) fn phase_tally(root: &Path) -> crate::git::PhaseTally {
-    let refs = crate::git::phase_refs(root);
-    let base = baselines(root, &refs, &records(root, &refs));
-    crate::git::phase_tally(root, &refs, &base)
+pub(crate) fn phase_tally(root: &Path) -> Result<crate::git::PhaseTally> {
+    let refs = phase_refs(root)?;
+    if refs.is_empty() {
+        return Ok(Default::default());
+    }
+    let base = baselines(root, &refs, &records(root, &refs))?;
+    Ok(crate::git::phase_tally(root, &refs, &base))
 }
 
 /// "substrate-survey" → "Substrate survey"
@@ -264,14 +273,14 @@ pub(crate) fn collect_phases(root: &Path) -> Result<Vec<PhaseRow>> {
     // Local *and* remote-tracking, via `crate::git::phase_refs`. This listed
     // `refs/heads/{ma,rigpa}` only, which is invisible in a fresh clone — see that
     // function for what it cost.
-    let phases = crate::git::phase_refs(root);
+    let phases = phase_refs(root)?;
     if phases.is_empty() {
         return Ok(Vec::new());
     }
 
     let mut records = records(root, &phases);
-    let baselines = baselines(root, &phases, &records);
-    let tips = tips(root);
+    let baselines = baselines(root, &phases, &records)?;
+    let tips = tips(root)?;
     // Commits and start date are relative to the ref's baseline: only work unique to the phase
     // counts. With no baseline every commit a ref reaches is its own, as `rev-list --count
     // <ref>` counted it. One walk for each baseline.
@@ -284,8 +293,8 @@ pub(crate) fn collect_phases(root: &Path) -> Result<Vec<PhaseRow>> {
     }
     let unique: HashMap<Option<&str>, Unique> = shas
         .iter()
-        .map(|(base, shas)| (*base, Unique::read(root, shas, *base)))
-        .collect();
+        .map(|(base, shas)| Ok((*base, Unique::read(root, shas, *base)?)))
+        .collect::<Result<_>>()?;
 
     let positions = phases
         .iter()
@@ -453,7 +462,7 @@ struct PhasesReport<'a> {
 
 pub fn phases(root: Option<&std::path::Path>, format: crate::report::Format) -> Result<()> {
     let root = crate::paths::resolve_root(root)?;
-    let rows = collect_phases(&root)?;
+    let rows = collect_phases(&root).context("git could not be asked for the inquiry branches")?;
     crate::report::finish(&root, format, PhasesReport { phases: &rows }, |p| {
         println!("{}", render_phases(p.phases))
     })
@@ -513,7 +522,7 @@ mod tests {
         // A remote-only *position*, so it lands in `positions` — the assertion here was
         // `active == 1`, which is the conflation this split exists to undo.
         assert_eq!(rows[0].state, "position");
-        assert_eq!(phase_tally(&root).positions, 1);
+        assert_eq!(phase_tally(&root).unwrap().positions, 1);
     }
 
     /// The same phase locally and on the remote is one row, read from the local ref.
@@ -547,7 +556,7 @@ mod tests {
         let rows = collect_phases(&root).unwrap();
         assert_eq!(rows.len(), 1);
         assert_eq!(rows[0].ref_name, "rigpa/schema-reach");
-        assert_eq!(phase_tally(&root).active, 1);
+        assert_eq!(phase_tally(&root).unwrap().active, 1);
     }
 
     #[test]
@@ -678,7 +687,7 @@ mod tests {
             ],
         );
 
-        let tally = phase_tally(&root);
+        let tally = phase_tally(&root).unwrap();
         assert_eq!(tally.settled, 1, "{tally:?}");
         assert_eq!(tally.active, 0, "{tally:?}");
     }
@@ -696,7 +705,7 @@ mod tests {
         );
         git(&root, &["checkout", "-q", "main"]);
 
-        let tally = phase_tally(&root);
+        let tally = phase_tally(&root).unwrap();
         assert_eq!(tally.active, 1, "{tally:?}");
         assert_eq!(tally.settled, 0, "{tally:?}");
     }
@@ -716,7 +725,7 @@ mod tests {
         );
         git(&root, &["checkout", "-q", "main"]);
 
-        let tally = phase_tally(&root);
+        let tally = phase_tally(&root).unwrap();
         assert_eq!(tally.positions, 1, "{tally:?}");
         assert_eq!(tally.active, 0, "{tally:?}");
         assert_eq!(tally.settled, 0, "{tally:?}");
@@ -734,7 +743,7 @@ mod tests {
                 "ma/auditor",
             ],
         );
-        let tally = phase_tally(&root);
+        let tally = phase_tally(&root).unwrap();
         assert_eq!(tally.positions, 1, "{tally:?}");
         assert_eq!(tally.settled, 0, "{tally:?}");
     }

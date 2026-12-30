@@ -2,8 +2,9 @@
 //!
 //! `derived_repo_smoke` builds its model of a derived repository **additively**:
 //! `common::materialize` starts from an empty directory and copies in what [`MAPPING`] rows
-//! and [`KEPT_AT_ROOT`] name. Production runs the other way round — `yidam clone` copies the
-//! template wholesale and the bootstrap skill then *subtracts*. The two directions agree only
+//! and [`KEPT_AT_ROOT`] name. Production runs the other way round — `yidam clone` copies
+//! every top-level path [`yidam::INHERITED`] lists, whole, and the bootstrap skill then
+//! *subtracts*. The two directions agree only
 //! about paths somebody thought to name, and a path nobody named is invisible to a
 //! constructive model no matter how long it sits there.
 //!
@@ -29,7 +30,7 @@ use common::{repo_root, tracked_under, Install, KEPT_AT_ROOT, MAPPING};
 /// How a tracked path reaches — or does not reach — a derived repository.
 #[derive(Debug, PartialEq, Eq, PartialOrd, Ord, Clone, Copy)]
 enum Fate {
-    /// Never copied: `yidam clone` excludes it at the top level.
+    /// Never copied: its top-level entry is not one `yidam clone` inherits.
     NotInherited,
     /// A [`MAPPING`] row's source — installed somewhere in the derived repo, or consumed at
     /// genesis (`sadhana/README.md`, `samudaya/`).
@@ -46,7 +47,7 @@ enum Fate {
 
 /// The rules, gathered once. Everything here is read from the thing that decides it.
 struct Protocol {
-    not_inherited: &'static [&'static str],
+    inherited: &'static [&'static str],
     installed: Vec<&'static str>,
     overwritten: BTreeSet<String>,
     kept: BTreeSet<String>,
@@ -56,7 +57,7 @@ struct Protocol {
 impl Protocol {
     fn read(root: &Path) -> Self {
         Self {
-            not_inherited: yidam::NOT_INHERITED,
+            inherited: yidam::INHERITED,
             installed: MAPPING.iter().map(|e: &Install| e.src).collect(),
             overwritten: MAPPING
                 .iter()
@@ -69,7 +70,10 @@ impl Protocol {
     }
 
     fn fate(&self, path: &str) -> Option<Fate> {
-        if self.not_inherited.iter().any(|e| under(path, e)) {
+        // The question the copy asks, so a path neither list names is classified as the
+        // copy treats it. [`every_top_level_path_is_inherited_or_withheld`] is what makes
+        // somebody decide about such a path.
+        if !self.inherited.contains(&top_level(path)) {
             return Some(Fate::NotInherited);
         }
         if self.installed.iter().any(|s| under(path, s)) {
@@ -92,6 +96,11 @@ impl Protocol {
 /// `scripts-that-stay/`.
 fn under(path: &str, prefix: &str) -> bool {
     path == prefix || path.starts_with(&format!("{prefix}/"))
+}
+
+/// The first segment of a tracked path: the name the two lists are matched against.
+fn top_level(path: &str) -> &str {
+    path.split('/').next().unwrap_or(path)
 }
 
 /// Paths the bootstrap skill deletes, read out of the skill's own code fences.
@@ -149,8 +158,9 @@ fn tracked(root: &Path) -> Vec<String> {
 /// unasked.
 ///
 /// A path that fails here is not necessarily a defect — it is a path whose fate nobody has
-/// decided. Decide it: exclude it from the copy ([`yidam::NOT_INHERITED`]), install it
-/// through a `MAPPING` row, keep it by name, or have the bootstrap skill delete it.
+/// decided. It lies under a top-level entry [`yidam::INHERITED`] lists, so it is copied.
+/// Decide it: install it through a `MAPPING` row, keep it by name, or have the bootstrap
+/// skill delete it. If it should not be copied at all, it does not belong under that entry.
 #[test]
 fn every_tracked_path_is_accounted_for() {
     let root = repo_root();
@@ -159,7 +169,7 @@ fn every_tracked_path_is_accounted_for() {
     let mut unaccounted: BTreeMap<String, Vec<String>> = BTreeMap::new();
     for path in tracked(&root) {
         if protocol.fate(&path).is_none() {
-            let top = path.split('/').next().unwrap_or(&path).to_string();
+            let top = top_level(&path).to_string();
             unaccounted.entry(top).or_default().push(path);
         }
     }
@@ -167,9 +177,9 @@ fn every_tracked_path_is_accounted_for() {
     assert!(
         unaccounted.is_empty(),
         "{} path(s) under {} top-level entries are copied into every derived repository and \
-         named by nothing — not excluded from the copy, not installed by a mapping row, not \
-         kept, not deleted by the skill:\n{}\nEach needs a decision: add it to \
-         `NOT_INHERITED` in cmd/clone.rs, give it a MAPPING row, list it in KEPT_AT_ROOT, or \
+         named by nothing — not installed by a mapping row, not kept, not deleted by the \
+         skill:\n{}\nEach lies under an entry `INHERITED` in cmd/payload.rs lists, so it is \
+         copied. Each needs a decision: give it a MAPPING row, list it in KEPT_AT_ROOT, or \
          have the bootstrap skill's vendor step delete it.",
         unaccounted.values().map(Vec::len).sum::<usize>(),
         unaccounted.len(),
@@ -214,30 +224,86 @@ fn each_fate_claims_at_least_one_path() {
     }
 }
 
-/// An exclusion naming nothing excludes nothing.
+/// **The gate over the two lists (#2710).** Every tracked top-level path is named by
+/// exactly one of [`yidam::INHERITED`] and [`yidam::NOT_INHERITED`].
 ///
-/// `NOT_INHERITED` is matched against directory entries by name. Rename `scripts/` and the
-/// entry stays, still legal, still sorted, and silently stops doing anything — which is the
-/// same failure as never having added it.
+/// `yidam clone` copies what `INHERITED` lists and nothing else, so a new top-level path
+/// reaches no derived repository by being added here. That is the safe direction, and it has
+/// a silent failure of its own: a file a derived repository needs, added at the root and
+/// listed nowhere, is left out of every clone with nothing going red. So leaving a path out
+/// has to be written down as well.
 #[test]
-fn every_exclusion_names_something_that_is_here() {
+fn every_top_level_path_is_inherited_or_withheld() {
     let root = repo_root();
-    for entry in yidam::NOT_INHERITED {
-        assert!(
-            root.join(entry).exists(),
-            "NOT_INHERITED names `{entry}`, which is not in the template root: it excludes \
-             nothing, and whatever replaced it is being copied"
+    let top_levels: BTreeSet<String> = tracked(&root)
+        .iter()
+        .map(|p| top_level(p).to_string())
+        .collect();
+
+    let unlisted: Vec<&String> = top_levels
+        .iter()
+        .filter(|t| {
+            !yidam::INHERITED.contains(&t.as_str()) && !yidam::NOT_INHERITED.contains(&t.as_str())
+        })
+        .collect();
+    assert!(
+        unlisted.is_empty(),
+        "{unlisted:?} at the template root is named by neither list in \
+         yidam/cli/src/cmd/payload.rs, so `yidam clone` leaves it behind and nobody decided \
+         that. Add each name to one of them:\n  \
+         - `INHERITED`, if a derived repository receives it. `template_root.rs` then asks \
+         what bootstrap does with it: a MAPPING row, KEPT_AT_ROOT, or a deletion in the \
+         bootstrap skill.\n  \
+         - `NOT_INHERITED`, if it is yidam's own and a derived repository does not get it."
+    );
+
+    let both: Vec<&&str> = yidam::INHERITED
+        .iter()
+        .filter(|t| yidam::NOT_INHERITED.contains(t))
+        .collect();
+    assert!(
+        both.is_empty(),
+        "{both:?} is in both `INHERITED` and `NOT_INHERITED` in cmd/payload.rs. The copy \
+         reads `INHERITED`, so it is delivered while the other list says it is withheld. \
+         Take it out of one."
+    );
+}
+
+/// A list entry naming nothing does nothing.
+///
+/// Both lists are matched against top-level entries by name. Rename `scripts/` and its entry
+/// stays, still legal, still sorted, and silently stops meaning anything. In `INHERITED` that
+/// is a path that stopped arriving; in `NOT_INHERITED` it is a decision recorded about
+/// nothing, while whatever replaced the path waits for the gate above.
+#[test]
+fn every_list_entry_names_something_that_is_tracked_here() {
+    let root = repo_root();
+    let top_levels: BTreeSet<String> = tracked(&root)
+        .iter()
+        .map(|p| top_level(p).to_string())
+        .collect();
+    for (name, list) in [
+        ("INHERITED", yidam::INHERITED),
+        ("NOT_INHERITED", yidam::NOT_INHERITED),
+    ] {
+        for entry in list {
+            assert!(
+                top_levels.contains(*entry),
+                "{name} in cmd/payload.rs names `{entry}`, which git tracks nothing under at \
+                 the template root: the entry does nothing, and whatever replaced the path \
+                 is not covered by it"
+            );
+        }
+        let mut sorted = list.to_vec();
+        sorted.sort_unstable();
+        sorted.dedup();
+        assert_eq!(
+            sorted,
+            list.to_vec(),
+            "keep {name} sorted and unique — it is read by people deciding whether a path is \
+             already there"
         );
     }
-    let mut sorted = yidam::NOT_INHERITED.to_vec();
-    sorted.sort_unstable();
-    sorted.dedup();
-    assert_eq!(
-        sorted,
-        yidam::NOT_INHERITED.to_vec(),
-        "keep NOT_INHERITED sorted and unique — it is read by people deciding whether a path \
-         is already there"
-    );
 }
 
 /// End to end through the real command, because everything above tests the list and this
@@ -251,7 +317,7 @@ fn clone_delivers_none_of_it() {
 
     let out = yidam()
         .current_dir(&root)
-        .args(["clone", target.to_str().unwrap()])
+        .args(["clone", target.to_str().unwrap(), "--ref", "HEAD"])
         .output()
         .unwrap();
     assert!(
@@ -294,21 +360,21 @@ fn clone_delivers_none_of_it() {
 
 // ── #912: the copy is the tracked set, and nothing else ──────────────────────────────────
 
-/// Every tracked path at `root` that is a regular file, with its git mode.
+/// Every path the commit at `root` holds that is a regular file, with its git mode.
 ///
-/// Derived from `git ls-files -s` rather than from the filesystem, so the symlinks are
+/// Derived from `git ls-tree` rather than from the filesystem, so the symlinks are
 /// identified by what git recorded rather than by the same `symlink_metadata` call production
 /// makes. Two derivations of one set can disagree; one computation compared against itself
 /// cannot.
 fn tracked_regular_files(root: &Path) -> BTreeSet<String> {
     // `common::git`, which is the integration suite's one fixture helper (#929) — a `-z`
     // list survives its trim, because NUL is not whitespace.
-    let listing = common::git::out(root, &["ls-files", "-s", "-z"]);
+    let listing = common::git::out(root, &["ls-tree", "-r", "-z", "HEAD"]);
     listing
         .split('\0')
         .filter(|s| !s.is_empty())
         .filter_map(|row| {
-            // `<mode> <sha> <stage>\t<path>`
+            // `<mode> <type> <sha>\t<path>`
             let (meta, path) = row.split_once('\t')?;
             let mode = meta.split_whitespace().next()?;
             // 120000 is a symlink and 160000 a submodule gitlink; the copy skips both, as
@@ -345,7 +411,7 @@ fn delivered(target: &Path) -> BTreeSet<String> {
     out
 }
 
-/// **`yidam clone` delivers the tracked set minus [`yidam::NOT_INHERITED`], exactly.**
+/// **`yidam clone` delivers the tracked paths under [`yidam::INHERITED`], exactly.**
 ///
 /// The strongest form of the question `clone_delivers_none_of_it` asks one list at a time.
 /// That test could only ever be as complete as the list it iterates, which is how #912
@@ -365,7 +431,7 @@ fn clone_delivers_exactly_the_tracked_set() {
 
     let out = yidam()
         .current_dir(&root)
-        .args(["clone", target.to_str().unwrap()])
+        .args(["clone", target.to_str().unwrap(), "--ref", "HEAD"])
         .output()
         .unwrap();
     assert!(
@@ -376,14 +442,11 @@ fn clone_delivers_exactly_the_tracked_set() {
 
     let expected: BTreeSet<String> = tracked_regular_files(&root)
         .into_iter()
-        .filter(|p| {
-            let top = p.split('/').next().unwrap_or(p);
-            !yidam::NOT_INHERITED.contains(&top)
-        })
+        .filter(|p| yidam::INHERITED.contains(&top_level(p)))
         .collect();
     assert!(
         expected.len() > 1000,
-        "only {} path(s) expected — the ls-files derivation is broken, and an empty \
+        "only {} path(s) expected — the ls-tree derivation is broken, and an empty \
          expectation is satisfied by an empty clone",
         expected.len()
     );
@@ -406,8 +469,8 @@ fn clone_delivers_exactly_the_tracked_set() {
     );
     assert!(
         missing.is_empty(),
-        "`yidam clone` did not deliver {} tracked path(s) — template content stopped \
-         arriving:\n{}",
+        "`yidam clone` did not deliver {} tracked path(s) under an `INHERITED` entry — \
+         template content stopped arriving:\n{}",
         missing.len(),
         missing
             .iter()
@@ -469,6 +532,9 @@ fn a_clone_of_a_checkout_with_gitignored_files_does_not_carry_them() {
              but the clone carried it"
         );
     }
+    // `.claude` is in `INHERITED`, so the name alone would have carried it: what keeps it
+    // out is that git tracks nothing under it here.
+    assert!(yidam::INHERITED.contains(&".claude"));
     assert_eq!(
         delivered(&target),
         yidam::TEMPLATE_MARKERS
@@ -477,5 +543,64 @@ fn a_clone_of_a_checkout_with_gitignored_files_does_not_carry_them() {
             .chain([".gitignore".to_string()])
             .collect::<BTreeSet<String>>(),
         "the tracked set is what should have arrived, and only that"
+    );
+}
+
+/// #2710, through the real binary: a tracked file at the template root that neither list
+/// names reaches no derived repository, and `clone` says it left it behind.
+///
+/// The copy before this one delivered such a file, because nothing withheld it. The fixture
+/// also carries a withheld path, which is left behind without a word: that was decided.
+#[test]
+fn a_clone_leaves_behind_a_root_path_nothing_lists_and_says_so() {
+    let tmp = tempfile::tempdir().unwrap();
+    let source = tmp.path().join("template");
+    let target = tmp.path().join("derived");
+
+    let write = |rel: &str, body: &str| {
+        let path = source.join(rel);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, body).unwrap();
+    };
+    for marker in yidam::TEMPLATE_MARKERS {
+        write(&format!("{marker}/README.md"), "the template");
+    }
+    write("LICENSE", "MIT");
+    write("notes-at-the-root.md", "added last week, listed nowhere");
+    write("docs/guide.md", "yidam's own");
+    common::git::git(&source, &["init", "-q", "-b", "main"]);
+    common::git::git(&source, &["config", "user.email", "t@t.co"]);
+    common::git::git(&source, &["config", "user.name", "Test"]);
+    common::git::git(&source, &["add", "-A"]);
+    common::git::git(&source, &["commit", "-q", "-m", "seed"]);
+
+    let out = yidam()
+        .current_dir(&source)
+        .args(["clone", target.to_str().unwrap()])
+        .output()
+        .unwrap();
+    assert!(
+        out.status.success(),
+        "clone failed: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+
+    assert_eq!(
+        delivered(&target),
+        yidam::TEMPLATE_MARKERS
+            .iter()
+            .map(|m| format!("{m}/README.md"))
+            .chain(["LICENSE".to_string()])
+            .collect::<BTreeSet<String>>(),
+        "only what `INHERITED` lists should have arrived"
+    );
+    let stdout = String::from_utf8_lossy(&out.stdout);
+    assert!(
+        stdout.contains("Not copied: `notes-at-the-root.md`"),
+        "`clone` dropped a path nothing lists without naming it:\n{stdout}"
+    );
+    assert!(
+        !stdout.contains("`docs`"),
+        "`docs` is withheld by name, and is not news:\n{stdout}"
     );
 }

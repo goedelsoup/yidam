@@ -28,6 +28,16 @@ pub const UNRECOGNIZED_VERB: CheckSpec = CheckSpec {
          next, not as a list to clear.",
 };
 
+/// [`UNRECOGNIZED_VERB`] where git could not read the commits of `range` (#3138).
+pub(super) fn unread(range: Option<&str>, why: &anyhow::Error) -> Check {
+    let detail = format!(
+        "git could not be asked for these commits, so no verb was checked against the \
+         vocabulary: {why}"
+    );
+    let said = Violation::new(range.unwrap_or("HEAD"), detail);
+    Check::new(&UNRECOGNIZED_VERB, vec![said])
+}
+
 /// The corpus vocabulary, checked against the commits the corpus register governs.
 ///
 /// # The register scopes recognition and never classification

@@ -133,10 +133,10 @@ node is. `travel-tier.sh` says how far each node's assertions travel and cannot 
 them the answer and its account are both in the corpus.
 
 Two arms over one rule rather than one arm replacing the other, and that is not a preference. The
-typed arm is behind a cargo feature outside the default set, so the binary `install.sh` downloads
-reads this declaration, plans it, and declines the step by name — and refuses the whole plan while
-it is in it, since a plan holding a step this binary cannot invoke is one that would half advance
-the corpus. A bare `yidam run` therefore needs a build carrying `--features calculators-gluon`;
+typed arm is behind a cargo feature. The released binary carries it from `cli/v0.38.0`. A build
+without it reads this declaration, plans it, and declines the step by name — and refuses the whole
+plan while it is in it, since a plan holding a step this binary cannot invoke is one that would half
+advance the corpus. A bare `yidam run` therefore needs a build carrying `calculators-gluon`;
 `yidam run travel-tier` and `yidam run disclosure-envelope` work in any build. The shell arm is
 what keeps the rule reachable everywhere, which is why it stays exactly as it is.
 

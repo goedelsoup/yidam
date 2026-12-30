@@ -1,24 +1,20 @@
 # Post-genesis measurement
 
-yidam instruments the moment a repository is born and almost nothing after it. The harness
-scores the genesis commit against the [rubric](../yidam/tests/rubric.md)'s structural and
-quality checks,
-and `yidam lint` reports the corpus's present state. Neither records how a corpus changes
-across its life, so no question of the form *is this repository getting better or worse?* can
-currently be answered.
+How does a corpus change after its first commit?
+The harness scores the genesis commit against the [bootstrap rubric](quality-rubric.md).
+The `yidam lint` command checks the current corpus. To see a trend, you need measurements from several points in its history.
 
-This document records what three live derived repositories say when that question is asked by
-hand, and what it would take to stop asking it by hand.
+This study began with a manual review of three derived repositories on 2026-08-22.
+Two are private, so the study identifies all three by letter.
+The first sections describe the tools and findings at the time of the review.
 
-**On naming.** Two of the three repositories read here are not public. Following the
-convention this repository already uses for downstream findings, they are lettered rather than
-named; identity is not what carries the argument, and graph shape is.
+Today, `yidam replay` reconstructs changes in one corpus.
+Use [`yidam cohort`](#the-reading-is-a-command-now) to compare how several repositories follow the same guidance.
 
 ## The repositories read
 
-Measured 2026-08-22, read-only. Historical states were reconstructed with
-`git archive <sha> | tar -x` into a scratch directory, so nothing touched the working trees,
-and each repository's own `.yidam/bin/yidam` produced its figures.
+The review reconstructed each historical state in a scratch directory with `git archive <sha> | tar -x`.
+This left the working trees untouched. Each repository’s own `.yidam/bin/yidam` supplied the figures where available.
 
 | | A | B | C |
 |---|---|---|---|
@@ -30,11 +26,8 @@ and each repository's own `.yidam/bin/yidam` produced its figures.
 | `graph-check` | clean | clean | never run |
 | `lint` findings | 113 (1 error, baselined) | 35 (all INFO) | never run |
 
-C has no `.yidam/bin/yidam` installed and has therefore never run a gate against itself. That
-absence is the reason it is missing from every row that requires one, and it is a finding: the
-per-repository install introduced by `improvement(template): install yidam per repository, not
-per machine` is not self-enforcing, and a derived repository can run for 363 commits without
-anyone noticing there is nothing to run.
+C reached 363 commits without a local `.yidam/bin/yidam`. The review could examine its commit log but could not run its gates.
+The change `improvement(template): install yidam per repository, not per machine` introduced a local installation without enforcing it.
 
 ## Reachability is a per-class property, not a corpus rate
 
@@ -49,14 +42,12 @@ These are the figures as first measured, with every uncited node counted:
 |---|---|---|---|---|
 | **A** | 0% | 0% | 0% | 0% |
 
-B's rate rises monotonically across its whole life. A holds zero across 696 commits. The
-obvious reading — that one repository is decaying and the other is not — does not survive
-decomposition.
+B’s rate rose at every sample. A’s stayed at zero.
+Those figures alone tell us little about how carefully the authors linked their nodes.
 
-**These numbers overstate B, and the section below is why.** Counting only the nodes
-something was meant to point at, `yidam replay` puts the same repository at 7% → 18%: half
-the level, the same monotonic shape, and the finding intact. The corrected series is the one
-to quote.
+**Use the corrected figures for B.** The original count included nodes designed to have only outgoing edges.
+After accounting for those classes, `yidam replay` showed a rise from 7% to 18%.
+The upward trend remained, but the rates were roughly half the original estimates.
 
 In B, **every** `person` node is orphaned, and **every** `boundary-case` node. They are not
 neglected; they are richly out-linked. A person node carries edges reading `played on`,
@@ -64,17 +55,17 @@ neglected; they are richly out-linked. A person node carries edges reading `play
 ontology edges flow outward from people: a person carries a technique into a band into a
 scene. `person` is a **source class**, and having no in-edges is what it is *for*.
 
-A has no source classes. Its ontology is a citation network, in which the class analogous to
-B's `person` is a target of many edges rather than a source of them. Most of the level
-difference between these two repositories is ontology shape, and none of it is discipline.
+A has no source classes. In A’s citation network, the class corresponding to B’s `person` receives many incoming edges.
+The two ontologies explain much of the difference in rates.
 
 ### The ontology already said so
 
-The class definitions declare this, and the check did not read them. An edge is documented
-from both ends: `person.ont.yml` declares `played in` with `direction: out`, and
-`band.ont.yml` declares the same relationship with `direction: in`. So a source class is one
-that declares edges and none of them inbound — no new field, no new syntax, and a declaration
-that cannot fall out of step with the ontology because it *is* the ontology.
+The original check overlooked a distinction the classes already declared.
+For example, `person.ont.yml` declares `played in` with `direction: out`.
+The corresponding entry in `band.ont.yml` declares `direction: in`.
+
+A **source class** declares at least one edge and no incoming edges.
+The check can read this directly from the ontology.
 
 Derived that way, the prediction is exact in both repositories:
 
@@ -83,13 +74,11 @@ Derived that way, the prediction is exact in both repositories:
 | **A** | none | none |
 | **B** | `boundary-case`, `person` | `boundary-case`, `person` |
 
-Exempting them takes B from 35 findings to 18 — and the 18 are the asymmetry worth reading,
-where a class's *other* instances are cited and these are not.
+Exempting source classes reduced B’s findings from 35 to 18.
+Each remaining finding identified an uncited node in a class where other instances had citations.
 
-One trap sits inside this. A class that declares **no** `edges:` list has said nothing about
-its shape, and reading that silence as a declaration would exempt every instance in a corpus
-whose ontology is not filled in — switching the check off exactly where the graph is least
-trustworthy. A source class must declare edges *and* declare none of them inbound.
+A missing `edges:` list leaves the direction of links unknown.
+Treating those classes as sources could exempt every instance in a corpus with an incomplete ontology.
 
 ### What survives decomposition
 
@@ -102,12 +91,13 @@ The rise is real. Decomposed by class, it has a single cause:
 | `boundary-case` | 3 | 4 | 5 |
 | other | 1 | 4 | 5 |
 
-Twelve uncited `recording` nodes arrived in one stretch of roughly seventy-five commits.
-Reading that range of the log, it is a breadth sweep behaving exactly as
-[GRAPH.md](../yidam/prelude/GRAPH.md) says a sweep should: `scope:` commits widening the net
-and reporting what it caught, `establish:` commits landing what the obtained sources yielded.
-The corpus grew evidence faster than its analytical layer consumed it. The `recording` nodes
-that *are* cited are the canonical ones the definitions and boundary cases reference.
+Twelve uncited `recording` nodes arrived over roughly 75 commits.
+The log shows the pattern the [graph model](../yidam/prelude/GRAPH.md) describes for a breadth sweep.
+The `scope:` commits expanded the search and reported what it found.
+The `establish:` commits recorded evidence from the sources.
+
+The corpus accumulated evidence faster than its authors could use it.
+Definitions and boundary cases cited the canonical recordings.
 
 **The measurable quantity is residence time, not level.** A node uncited for five commits is a
 sweep in progress and entirely healthy. A node uncited for two hundred is over-collection. A
@@ -119,101 +109,78 @@ expectation the class declares, and aged, is.
 
 ## Only error severity gates
 
-`lint` reports at three severities and one of them stops a build. Everything found in either
-instrumented repository sits below it:
+Of the three `lint` severities, only errors could block a build.
+Neither repository with a local CLI had an error outside its lint baseline.
 
 - **B** — 35 findings, all `INFO [orphan-in]`. No `lint-baseline.yml` exists, so the ratchet
   was never installed.
 - **A** — 113 findings across three checks, of which exactly one is error severity. Its
   baseline file holds exactly that one entry.
 
-Both repositories report `graph-check` clean and `lint … no regression` while a third of one
-corpus is unreachable by traversal. The ratchet is not failing; it is nearly empty, because
-the signal lies outside the severity it governs.
+Both repositories passed `graph-check` and reported `lint … no regression`.
+Yet the initial count found no incoming links for roughly a third of B’s nodes.
+Those findings fell below the severity that could block a build.
 
-GRAPH.md argues for Warn on the commit checks and the argument is correct — *"history cannot
-be rewritten to fix a verb"*, so a gate on immutable state can only ever be noise. The
-generalisation is what went wrong: corpus state is not immutable. An orphaned node can be
-linked or deleted today, which makes it eligible for a gate in a way a committed verb is not.
+The [graph model](../yidam/prelude/GRAPH.md) explains why commit checks issue warnings. Correcting a verb in an old commit would require rewriting history.
+Authors can still repair an orphaned node by linking it or removing it.
+That makes the current graph a better candidate for a blocking check.
 
 ## Phase refs and the status line
 
-`yidam status` reports **26 active phase(s)** for A. Not one of them is a phase.
+At the time of the review, `yidam status` reported **26 active phases** for A.
+Only one phase was active. The [current CLI](cli-reference.md#the-practice) distinguishes ongoing work from settled phases and standing positions.
 
-`active_phase_count` reads `ma/*` and `rigpa/*` refs, local and remote-tracking, deduped. For
-A that is three elector positions and twenty-three evolutions.
-[PHASES.md](../yidam/prelude/PHASES.md) defines a phase in a different namespace entirely —
-*"One phase, one branch — `phase/<name>`"* — and the counter never reads it. The number is
-wrong three ways at once:
+The old `active_phase_count` combined local and remote-tracking refs and removed duplicates.
+It counted every `ma/*` and `rigpa/*` ref while missing the branches that [the phase guide](../yidam/prelude/PHASES.md) prescribed.
 
-- **The phase namespace is not counted.** A holds twenty-seven `phase/*` refs. The status line
-  sees none of them.
-- **Settled evolutions are counted as active.** All twenty-three `rigpa/*` refs are merged
-  ancestors of the baseline; their resolutions are over.
-- **Elector positions are counted as phases.** All three `ma/*` refs are correctly unmerged. A
-  standing position is *meant* to diverge from the baseline — it is not a bounded
-  investigation and has no settlement to await. Counting it as active work is a category
-  error, not a staleness one.
+- **Phase branches.** The counter ignored all 27 `phase/*` refs.
+- **Settled evolutions.** It counted all 23 `rigpa/*` refs, even though the baseline branch already included their resolutions.
+- **Elector positions.** It counted three unmerged `ma/*` refs. These positions can diverge indefinitely without representing active investigations.
 
-Testing the namespace PHASES.md does define: twenty-six of A's twenty-seven `phase/*` refs are
-merged ancestors and exactly one is in flight. The true count is 1 against a reported 26. That
-these two numbers coincide is chance, and it is the kind of coincidence that makes a wrong
-reading look confirmed — the first pass of this document asserted that the reported 26 *was*
-the twenty-six settled phase branches, and it was not.
+Of A’s 27 `phase/*` branches, 26 had merged and one remained active.
+The first draft mistook the 26 reported phases for those 26 merged branches.
+The totals matched by coincidence. The counter had read an entirely different set of refs.
 
-The norm itself is stated and worked: PHASES.md gives `git merge --no-ff -m "phase: …"`
-followed by `git branch -d phase/<name>`, and predicts the failure — *"A merged branch left
-behind is not a record of anything: the commits and the merge are the record, and the ref is
-indistinguishable from a phase still in progress."* It lost twenty-six times out of
-twenty-seven.
+The phase guide recommends `git merge --no-ff -m "phase: …"` followed by `git branch -d phase/<name>`.
+All 26 merged phase branches remained in A.
 
-The case for deleting is that the merge commit already carries the phase and its outcome, and
-that sixty-nine branches make `git branch` useless for its purpose. The case for keeping is
-that a ref is a cheap handle onto a phase's commits, that deletion is effectively irreversible
-once the reflog expires, and that `ma/*` demonstrates the model already has long-lived refs
-that are not stale by virtue of persisting.
+Deleting merged branches makes `git branch` easier to scan, especially in a repository like A with 69 branches.
+The merge commit preserves the phase and its outcome.
+Keeping a branch gives readers a convenient name for the commits.
+Once the reflog expires, recovering the old branch name and tip can be difficult.
 
-**The disagreement is about the status line, not the refs.** A counter that read `phase/*` and
-separated merged from unmerged would report `1 active` for A, and the leftover refs would cost
-nothing. Correcting the report is the cheaper change, removes the only measurable harm, and
-does not require settling a question this evidence cannot settle.
+**Counting active work and retaining branches are separate decisions.**
+Checking which phase branches had merged would have yielded the correct count of one.
+The evidence supported fixing the counter but left the retention question open.
 
 ## The commit vocabulary holds
 
-Recorded because it is the control case for everything below, and because a negative result
-about coverage is the only durable record that coverage was checked.
+The review also checked commit subjects to see whether authors followed other guidance from the same prelude.
+The results provide a comparison for branch cleanup.
 
 - **B** — zero commit findings across 201 commits.
 - **C** — drifted badly early, with several verbs outside the vocabulary and roughly
   fifty-five subjects carrying a `phase(scope)` suffix. Every one predates both the
   scope-suffix rule and C's own re-vendor of the prelude. It self-corrected on contact with
   the newer document.
-- **A** — its findings are almost entirely hand-written three-parent merge subjects beginning
-  `merge`, which is in no vocabulary list. The repository adopted GRAPH.md's advice to write
-  its own merge subjects but not the worked example's verb; `resolve`, `adopt` and `phase` all
-  exist and all fit.
+- **A** — Most findings concerned hand-written subjects for three-parent merges.
+  The authors followed the graph model’s advice to write their own subjects but opened them with `merge`.
+  The vocabulary offers `resolve`, `adopt` and `phase` for these cases.
 
 ## Prose holds a norm inside the act and loses a step after completion
 
-The same prelude produced both a control and a treatment in the same repositories.
+Authors choose a verb while committing. The `lint --commits` check reports an unfamiliar verb as a warning.
+This gives authors feedback on a choice they make during the task.
 
-The commit vocabulary held. The verb is chosen *during* the act of committing, and something
-echoes it back — `lint --commits` reports drift, even at Warn severity.
+Deleting a branch takes a separate step after the merge.
+In A, all 26 merged phase branches remained. The old status report gave authors no feedback about those branches.
 
-Branch deletion failed, twenty-six times out of twenty-seven, against a rule at least as
-explicit and better argued. Deletion is a cleanup step *after* the satisfying part is
-finished, nothing echoes it back, and `status` actively rewards leaving the ref by counting it
-as active work.
+The comparison suggests two ways to support cleanup.
 
-That is the rule the evidence supports, and it predicts which norms need a mechanism stronger
-than careful writing. Of the two stronger mechanisms:
-
-- **A CLI subcommand** makes a sequence atomic, so the cleanup cannot be the part that gets
-  skipped. Its failure mode is discovery — a subcommand nobody knows to run is *worse* than
-  prose, because prose is vendored into the agent's context and a subcommand is not.
-- **A gate** forces compliance, and the severity discussion above gives its boundary: gate
-  reversible state, never immutable state. Refs and corpus content are reversible; history is
-  not.
+- **A CLI subcommand** can combine the main task and cleanup. Authors still need to know the command exists.
+  The inherited prelude can introduce it where the agent reads the instructions for the task.
+- **A gate** can require a correction when authors can still change the affected state.
+  They can edit refs and corpus files without rewriting old commits.
 
 ## Where each problem belongs
 
@@ -229,20 +196,17 @@ than careful writing. Of the two stronger mechanisms:
 
 ## On extending the harness
 
-The harness generates history: it runs a real bootstrap and scores the result. Extending it
-past genesis means running phases, at a multiple of the existing cost — the stored baseline
-run took $2.16 and 825 seconds for a single genesis.
+The harness runs a real bootstrap and scores the result.
+The stored baseline records a cost of $2.16 and 825 seconds for one genesis.
+Testing subsequent phases would require additional runs.
 
-Every figure in this document was produced by the opposite technique. **Replay** reconstructs
-metrics from history that already exists, costs seconds and no model tokens, and caught a
-defect a generated scenario would have had to be lucky to reproduce. The two answer different
-questions — replay cannot test a prelude change nobody has lived with yet — but for everything
-replay does cover it is strictly cheaper, and three derived repositories are a larger corpus
-of real practice than the harness will generate for a long time.
+**Replay** reconstructs measurements from existing history in seconds and uses no model tokens.
+The three repositories supplied 1,259 commits of real practice, including the case that exposed the phase counter defect.
+A generated scenario might never have reproduced that combination of branches.
+The harness remains useful for testing proposed prelude changes that no repository has tried yet.
 
-`yidam replay` is that technique, as a command rather than a throwaway script. It folds over
-the same walk that dates `orphan-in` findings, so a row here and a finding there cannot
-disagree about what the graph looked like on a given day:
+The `yidam replay` command uses the same history traversal that dates `orphan-in` findings.
+Both reconstruct the same graph at each commit. Here is the output for B.
 
 ```
 Date         Commit    Nodes   Orphans   Share
@@ -256,11 +220,9 @@ Uncited at HEAD, by class
   session                  2 of 4
 ```
 
-Its first act was to correct this document. The by-hand series counted every uncited node,
-including the classes nothing was meant to point at; the command counts only the rest, and
-the same repository reads 7% → 18% rather than 22% → 36%. Half the level, the same shape,
-the finding intact — which is the argument for measuring by tool rather than by hand made
-against the document that made it.
+The manual count included every uncited node and rose from 22% to 36%.
+Replay excluded source classes from the orphan count and showed an increase from 7% to 18%.
+Both methods found an increase. The class definitions explain why the original estimates were too high.
 
 ## The reading is a command now
 
@@ -444,9 +406,9 @@ would first appear.
   undeclared. That was wrong in an instructive way: the class definitions declare it, in
   `edges[].direction`, and had all along. The remedy was not a new field but a check that
   reads the ontology already written.
-- **A's zero was attributed to graph shape.** Shape clearly explains most of it, but A also
-  runs phases and a three-elector sangha where B runs neither, and the resolution protocol may
-  force linking in ways this reading did not isolate.
+- **A’s zero rate has several possible explanations.** The graph structure explains much of the difference.
+  A also runs phases and has three electors. B has neither.
+  The review could not isolate how much the resolution protocol encouraged authors to add links.
 - **The harness baseline was read as stored**, not re-run.
 - **Skill convergence was weaker than predicted.** The expectation was that independent
   repositories would invent the same generic skills; they mostly did not, and their skills are

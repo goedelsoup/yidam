@@ -16,8 +16,12 @@
 # below. openssl-sys — reqwest's default TLS — would instead need an aarch64
 # libssl installed on the runner, which is why Cargo.toml pins rustls.
 #
-# `--features full` is deliberately NOT built here. It needs SQLite from source and the
-# gluon calculators, and the common case must not wait on them.
+# `--features full` is deliberately NOT built here. It needs SQLite and tree-sitter's grammars
+# compiled from C, and the common case must not wait on them.
+#
+# The gluon calculators and source-pack transforms ARE built here, since #2834 took both into
+# the default set. They are pure Rust and need nothing provisioned. Measured on every row of
+# this matrix before the decision: 6.5 to 8.0 MB a binary (RFC-0048 §6 has the table).
 #
 # `vector-read` IS built here, because it is in the default set. #442 asked whether to
 # publish it, #1287 left that open, and it was decided by taking it into the default rather
@@ -486,14 +490,10 @@ jobs:
               -f tag_name="$GITHUB_REF_NAME" --jq .body > generated.md
           fi
 
-          # The lines under `## <tag>` up to the next `## ` heading. `-v` rather
-          # than interpolating the tag into the program: a tag holds `/` and `.`,
-          # and `cli/v0.9.0` as an awk regex would match `cli/v0X9Y0`.
-          awk -v tag="## $GITHUB_REF_NAME" '
-            $0 == tag { inside = 1; next }
-            /^## / { inside = 0 }
-            inside { print }
-          ' docs/upgrading.md > upgrade.md
+          # The lines under `## <tag>` in docs/upgrading.md, up to the next release's heading.
+          # A script and not a program written here, because the one that was here stopped at
+          # a `## ` line in a note's code block (#3079) and no test could run it.
+          scripts/upgrade_sections.py "$GITHUB_REF_NAME" > upgrade.md
 
           if [ -s upgrade.md ]; then
             {

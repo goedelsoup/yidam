@@ -1,7 +1,7 @@
 # RFC-0037 — An open question is a node; `[open]` is a claim's standing
 
 - **Status:** Implemented
-- **Surface:** `path yidam/prelude/GRAPH.md`, `path yidam/cli/src/claims.rs`
+- **Surface:** `path yidam/prelude/GRAPH.md`, `path yidam/cli/src/claims/open.rs`
 - **Track:** G7
 - **Relates to:**
   - RFC-0001 (the report contract, which is where the `?` convention was first written down — and, until this RFC, the only place)
@@ -249,7 +249,7 @@ then. Three things are predicted, and each fails visibly:
 ([#2548](https://github.com/goedelsoup/yidam/issues/2548)).*
 
 1. **The first prediction failed, and the function stays.** `is_question_node` has four call sites
-   outside tests, not one. Three are in `claims.rs`: `has_open_claim`, `open_claims`, and the
+   outside tests, not one. Three are in `claims/open.rs`: `has_open_claim`, `open_claims`, and the
    questions clock's `could_owe`. The fourth is a surface asking the narrow question for itself:
    `edge-standing-unheld` reads a `?` end as no ground at all (#2051, `d9014425`). The recorded
    dissent expected no such consumer.

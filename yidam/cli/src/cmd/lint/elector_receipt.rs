@@ -29,8 +29,11 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
-use super::history::read_blobs;
+use anyhow::Result;
+
+use super::history::files_at;
 use super::model::{Check, CheckSpec, Severity, Violation};
+use super::unread;
 use crate::cmd::sangha::{parse_electors, ElectorRow, Resolution};
 
 /// The registry, at whatever revision it is being read from.
@@ -83,6 +86,9 @@ pub(crate) struct ReceiptAudit {
     pub branch: String,
     pub occupant: Occupant,
     pub row: Option<ElectorRow>,
+    /// Why git could not be asked for this seat's receipt, where it could not (#3106). Every
+    /// other field but the branch then says nothing.
+    pub unread: Option<String>,
 }
 
 /// Every way this receipt and this row disagree, in the registry's column order.
@@ -149,6 +155,15 @@ pub(crate) fn elector_receipt_disagrees(audits: &[ReceiptAudit]) -> Check {
     let violations = audits
         .iter()
         .filter_map(|a| {
+            if let Some(why) = &a.unread {
+                return Some(Violation::new(
+                    a.branch.clone(),
+                    format!(
+                        "git could not be asked for this seat's receipts, so none was compared \
+                         with its row — {why}"
+                    ),
+                ));
+            }
             let found = disagreements(&a.occupant, a.row.as_ref(), &a.branch);
             (!found.is_empty()).then(|| {
                 let name = a.branch.trim_start_matches("ma/");
@@ -169,25 +184,57 @@ pub(crate) fn elector_receipt_disagrees(audits: &[ReceiptAudit]) -> Check {
 /// The tips are each seat's current `ma/*` ref and every `ma/<name>@<hash>` a resolution names.
 /// Two names for one commit are one tip: refs are resolved to their abbreviated hash first, so
 /// a seat whose current tip a resolution also names is reported once.
+///
+/// A git call that fails makes an audit that was not read, with git's reason: one for the seat
+/// whose own tip could not be, and one for every seat where the receipts could not.
 pub(crate) fn audit(root: &Path, records: &[Resolution]) -> Vec<ReceiptAudit> {
+    let not_read = |branches: Vec<String>, why: &anyhow::Error| -> Vec<ReceiptAudit> {
+        let Some(why) = unread::reason(root, why) else {
+            return Vec::new();
+        };
+        branches
+            .into_iter()
+            .map(|branch| ReceiptAudit {
+                at: branch.clone(),
+                branch,
+                occupant: Occupant::default(),
+                row: None,
+                unread: Some(why.clone()),
+            })
+            .collect()
+    };
+    let refs = match crate::git::read_phase_refs(root) {
+        Ok(refs) => refs,
+        Err(why) => {
+            let why = unread::said("for-each-ref", &why);
+            return not_read(unread::seats(root, records), &why);
+        }
+    };
+    let mut audits = Vec::new();
     let mut tips: BTreeSet<(String, String)> = BTreeSet::new();
-    for r in crate::git::phase_refs(root)
+    for r in refs
         .into_iter()
         .filter(|r| r.kind == crate::git::RefKind::Position)
     {
-        if let Some(hash) = crate::git::Git::new(root)
-            .args(["rev-parse", "--short", "--verify", "--quiet"])
+        // No `--quiet`: git has just listed this ref, so one that names no commit is a failure.
+        match crate::git::Git::new(root)
+            .args(["rev-parse", "--short", "--verify"])
             .rev(format!("{}^{{commit}}", r.git_ref))
-            .try_run()
+            .run()
         {
-            tips.insert((r.name, hash));
+            Ok(hash) => {
+                tips.insert((r.name, hash));
+            }
+            Err(why) => audits.extend(not_read(vec![r.name], &unread::said("rev-parse", &why))),
         }
     }
     for tip in records.iter().flat_map(|r| r.tips.iter()) {
         if let Some((branch, hash)) = tip.split_once('@') {
             if branch.starts_with("ma/") && !hash.is_empty() {
                 // A resolution may abbreviate differently from this clone; resolve it so the
-                // same commit named twice is not audited twice.
+                // same commit named twice is not audited twice. One that does not resolve is
+                // kept as written: a commit this clone lacks holds no file, and a git that
+                // failed here fails at the read below, where it is reported.
                 let hash = crate::git::Git::new(root)
                     .args(["rev-parse", "--short", "--verify", "--quiet"])
                     .rev(format!("{hash}^{{commit}}"))
@@ -198,9 +245,17 @@ pub(crate) fn audit(root: &Path, records: &[Resolution]) -> Vec<ReceiptAudit> {
         }
     }
 
-    if tips.is_empty() {
-        return Vec::new();
+    if !tips.is_empty() {
+        audits.extend(at_tips(root, &tips).unwrap_or_else(|why| {
+            let branches: BTreeSet<String> = tips.iter().map(|(b, _)| b.clone()).collect();
+            not_read(branches.into_iter().collect(), &why)
+        }));
     }
+    audits
+}
+
+/// The receipt and the row at each tip that holds a receipt.
+fn at_tips(root: &Path, tips: &BTreeSet<(String, String)>) -> Result<Vec<ReceiptAudit>> {
     let prefix = crate::git::prefix(root);
     let specs: Vec<String> = tips
         .iter()
@@ -214,7 +269,7 @@ pub(crate) fn audit(root: &Path, records: &[Resolution]) -> Vec<ReceiptAudit> {
         .collect::<BTreeSet<_>>()
         .into_iter()
         .collect();
-    let blobs = read_blobs(root, &specs);
+    let blobs = files_at(root, &specs)?;
     let registries: BTreeMap<&str, Vec<ElectorRow>> = tips
         .iter()
         .filter_map(|(_, hash)| {
@@ -224,7 +279,8 @@ pub(crate) fn audit(root: &Path, records: &[Resolution]) -> Vec<ReceiptAudit> {
         })
         .collect();
 
-    tips.iter()
+    Ok(tips
+        .iter()
         .filter_map(|(branch, hash)| {
             let name = branch.trim_start_matches("ma/");
             let occupant =
@@ -238,9 +294,10 @@ pub(crate) fn audit(root: &Path, records: &[Resolution]) -> Vec<ReceiptAudit> {
                 branch: branch.clone(),
                 occupant,
                 row,
+                unread: None,
             })
         })
-        .collect()
+        .collect())
 }
 
 #[cfg(test)]

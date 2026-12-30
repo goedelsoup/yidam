@@ -8,17 +8,20 @@
 //! does not declare.
 
 use std::collections::{BTreeMap, BTreeSet};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use yidam_core::yaml::Value;
 
+use super::migrate::render_edits;
 use super::migrate::{
     check_class, instances_of, ont_path, read_declaration, rel, slash, MigrateReport, Violation,
 };
 use super::migrate_blocks::Docs;
-use super::migrate_move::{mentions, resolved, stem, text_of};
+use super::migrate_move::{mentions, resolved, text_of};
+use super::migrate_op::{Counted, Kind, Migration, Site};
 use super::migrate_remove::take_items;
 use super::rename::{relative_target, Unhandled};
+use super::rename_filters::Change;
 use crate::walk::{walk_corpus_instances, walk_ont_files};
 
 /// `migrate split`'s operands.
@@ -173,21 +176,28 @@ fn move_instances(
     }
 }
 
-/// Files in a class's directory that are not its instances, which stay where they are.
+/// What is in a class's directory and is not one of its instances, which stays where it is. A
+/// directory with no instance below it is one row, and not a row for each file in it.
 fn left_behind(root: &Path, corpus: &Path, class: &str, report: &mut MigrateReport) {
-    let Ok(entries) = std::fs::read_dir(corpus.join(class)) else {
-        return;
-    };
-    let mut files: Vec<String> = entries
-        .flatten()
-        .map(|e| e.path())
-        .filter(|p| p.extension().is_none_or(|x| x != "yml"))
-        .map(|p| rel(root, &p))
-        .collect();
-    files.sort();
+    let held: BTreeSet<PathBuf> = instances_of(corpus, class).into_iter().collect();
+    let mut left = vec![];
+    let mut dirs = vec![corpus.join(class)];
+    while let Some(dir) = dirs.pop() {
+        for entry in std::fs::read_dir(dir).into_iter().flatten().flatten() {
+            let path = entry.path();
+            if held.contains(&path) {
+                continue;
+            }
+            match held.iter().any(|h| h.starts_with(&path)) {
+                true => dirs.push(path),
+                false => left.push(rel(root, &path)),
+            }
+        }
+    }
+    left.sort();
     report
         .unhandled
-        .extend(files.into_iter().map(|file| Unhandled {
+        .extend(left.into_iter().map(|file| Unhandled {
             file,
             line: 1,
             text: format!("still in the directory of `{class}`, which is gone"),
@@ -428,10 +438,12 @@ pub(super) fn plan_merge(root: &Path, corpus: &Path, op: &Merge, report: &mut Mi
         .collect();
     let mut moving = BTreeMap::new();
     for (id, file) in &held {
-        let to = format!("{into}/{}.yml", stem(id));
-        if instances.contains_key(&to) {
+        // The whole path below the class directory, which is part of the node's id (#3046).
+        let to = format!("{into}/{}", id.strip_prefix(&own).unwrap_or(id));
+        if let Some(there) = instances.get(&to) {
             report.blocked.push(format!(
-                "{file}: `{into}` already has an instance of that name — rename one of them first"
+                "{file}: `{into}` already has an instance of that name, {there} — rename one of \
+                 them first"
             ));
         }
         moving.insert((*id).clone(), to);
@@ -602,5 +614,145 @@ pub(super) fn plan_retire(root: &Path, corpus: &Path, op: &Retire, report: &mut 
     mentions(root, going.iter().map(|c| format!("{dir}/{c}")), report);
     for class in going {
         left_behind(root, corpus, class, report);
+    }
+}
+
+impl<'a> Migration<'a> for &'a Split {
+    fn kind(&self) -> Kind {
+        Kind::Split
+    }
+    fn summary(&self) -> String {
+        Split::summary(self)
+    }
+    fn changes_a_class(&self) -> bool {
+        true
+    }
+    fn lifts(&self) -> &'static [&'static super::migrate_lifts::Lift] {
+        &[]
+    }
+    fn restructures(&self) -> bool {
+        true
+    }
+    fn plan(&self, at: Site<'_>, report: &mut MigrateReport) {
+        plan_split(at.root, at.corpus, self, report)
+    }
+    fn goal_changes(&self, _: Site<'_>, report: &MigrateReport) -> Vec<Change<'a>> {
+        let op: &'a Split = self;
+        let moved = report.units.map_or(0, |(n, _)| n);
+        vec![Change::Class {
+            class: &op.class,
+            what: format!(
+                "which no longer has the {moved} instance(s) that are now `{}`",
+                op.new
+            ),
+        }]
+    }
+    fn renames_class(&self) -> Option<(&'a str, &'a str)> {
+        None
+    }
+    fn counted(&self, report: &MigrateReport) -> Counted {
+        Counted::units(report)
+    }
+    fn apply(&self, at: Site<'_>, report: &mut MigrateReport) -> anyhow::Result<()> {
+        super::migrate_restructure::apply(at.root, self.kind(), report)
+    }
+    // It moves nodes, so what a bench set it could not follow names is ids.
+    fn render(report: &MigrateReport) -> String {
+        render_edits(report, "ids")
+    }
+}
+
+impl<'a> Migration<'a> for &'a Merge {
+    fn kind(&self) -> Kind {
+        Kind::Merge
+    }
+    fn summary(&self) -> String {
+        Merge::summary(self)
+    }
+    fn changes_a_class(&self) -> bool {
+        true
+    }
+    fn lifts(&self) -> &'static [&'static super::migrate_lifts::Lift] {
+        &[]
+    }
+    fn restructures(&self) -> bool {
+        true
+    }
+    fn plan(&self, at: Site<'_>, report: &mut MigrateReport) {
+        plan_merge(at.root, at.corpus, self, report)
+    }
+    fn goal_changes(&self, _: Site<'_>, report: &MigrateReport) -> Vec<Change<'a>> {
+        let op: &'a Merge = self;
+        let moved = report.units.map_or(0, |(n, _)| n);
+        let mut out = vec![Change::Class {
+            class: &op.class,
+            what: format!("which was merged into `{}`", op.into),
+        }];
+        if moved > 0 {
+            out.push(Change::Class {
+                class: &op.into,
+                what: format!(
+                    "which now has the {moved} instance(s) of `{}` too",
+                    op.class
+                ),
+            });
+        }
+        out
+    }
+    fn renames_class(&self) -> Option<(&'a str, &'a str)> {
+        None
+    }
+    fn counted(&self, report: &MigrateReport) -> Counted {
+        Counted::units(report)
+    }
+    fn apply(&self, at: Site<'_>, report: &mut MigrateReport) -> anyhow::Result<()> {
+        super::migrate_restructure::apply(at.root, self.kind(), report)
+    }
+    // It moves nodes, so what a bench set it could not follow names is ids.
+    fn render(report: &MigrateReport) -> String {
+        render_edits(report, "ids")
+    }
+}
+
+impl<'a> Migration<'a> for &'a Retire {
+    fn kind(&self) -> Kind {
+        Kind::Retire
+    }
+    fn summary(&self) -> String {
+        Retire::summary(self)
+    }
+    fn changes_a_class(&self) -> bool {
+        true
+    }
+    fn lifts(&self) -> &'static [&'static super::migrate_lifts::Lift] {
+        &[]
+    }
+    fn restructures(&self) -> bool {
+        true
+    }
+    fn plan(&self, at: Site<'_>, report: &mut MigrateReport) {
+        plan_retire(at.root, at.corpus, self, report)
+    }
+    // It had no instance, so a `*` step answers as it did. Only a step at the class is lost,
+    // and a hop that ends at it has one.
+    fn goal_changes(&self, _: Site<'_>, _: &MigrateReport) -> Vec<Change<'a>> {
+        let op: &'a Retire = self;
+        let gone = |class: &'a String| Change::Class {
+            class,
+            what: "which was retired".to_string(),
+        };
+        op.classes.iter().map(gone).collect()
+    }
+    fn renames_class(&self) -> Option<(&'a str, &'a str)> {
+        None
+    }
+    fn counted(&self, report: &MigrateReport) -> Counted {
+        Counted::units(report)
+    }
+    fn apply(&self, at: Site<'_>, report: &mut MigrateReport) -> anyhow::Result<()> {
+        super::migrate_restructure::apply(at.root, self.kind(), report)
+    }
+    fn render(report: &MigrateReport) -> String {
+        render_edits(report, "queries")
     }
 }

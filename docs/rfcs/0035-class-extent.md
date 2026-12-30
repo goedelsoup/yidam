@@ -36,11 +36,11 @@ both:
 
 | Check | Asks |
 |---|---|
-| [`undeclared-property`](../../yidam/cli/src/cmd/lint/checks/properties.rs#L42) | a property the class never declared |
-| [`missing-property`](../../yidam/cli/src/cmd/lint/checks/properties.rs#L276) | a declared property the instance omits |
-| [`property-type`](../../yidam/cli/src/cmd/lint/checks/properties.rs#L437) | a value contradicting the declared `type` |
-| [`unlicensed-edge`](../../yidam/cli/src/cmd/lint/checks/edges.rs#L51) | a relationship the class does not declare |
-| [`edge-target-class`](../../yidam/cli/src/cmd/lint/checks/edges.rs#L202) | an edge resolving to a node of the wrong class |
+| [`undeclared-property`](../../yidam/cli/src/cmd/lint/checks/properties.rs#UNDECLARED_PROPERTY) | a property the class never declared |
+| [`missing-property`](../../yidam/cli/src/cmd/lint/checks/properties.rs#MISSING_PROPERTY) | a declared property the instance omits |
+| [`property-type`](../../yidam/cli/src/cmd/lint/checks/properties.rs#PROPERTY_TYPE) | a value contradicting the declared `type` |
+| [`unlicensed-edge`](../../yidam/cli/src/cmd/lint/checks/edges.rs#UNLICENSED_EDGE) | a relationship the class does not declare |
+| [`edge-target-class`](../../yidam/cli/src/cmd/lint/checks/edges.rs#EDGE_TARGET_CLASS) | an edge resolving to a node of the wrong class |
 
 Every one of them takes an instance and asks whether that instance is well-formed. The set of
 instances is never the subject. So a corpus whose classes are enumerable over a known domain —
@@ -56,7 +56,7 @@ declaration anywhere that says there should have been one.**
 ### The only coverage prose in the model is about a search
 
 The word occurs once, in `GRAPH.md`'s description of the `scope` verb
-([`GRAPH.md:738-739`](../../yidam/prelude/GRAPH.md#L738-L739)):
+([`GRAPH.md`, Commit vocabulary](../../yidam/prelude/GRAPH.md#commit-vocabulary)):
 
 > a negative result about coverage is the only durable record that the coverage was checked
 
@@ -70,7 +70,7 @@ has no place to record one that is about a class rather than about an act.
 RFC-0028 §5 reserved `kind: coverage` as a named, unimplemented value rather than leaving a
 blank to be invented twice, and the reservation is a live short-circuit,
 *"reserved and unimplemented"*
-([`kuten.rs:886-893`](../../yidam/cli/src/kuten.rs#L886-L893)): a corpus that declares the
+([`question_pressure_finding`](../../yidam/cli/src/kuten.rs#question_pressure_finding)): a corpus that declares the
 coverage pressure gets `unmeasurable` naming #578, and the band answers nothing. That is the
 right behaviour for an unimplemented rule and it is a standing cost — the question-pressure slot
 ships with half its vocabulary inert.
@@ -205,7 +205,7 @@ that compound:
    `nodes_with_issues: Vec<NodeIssues>`, and a `NodeIssues` names a file. A hole has no file —
    the absence of one is the entire finding. It would have to go in the report's one class-level
    list, `classes_without_instances`
-   ([`classes_without_instances`](../../yidam/cli/src/corpus/graph_check.rs#L98)), which is documented as *reported,
+   ([`classes_without_instances`](../../yidam/cli/src/corpus/graph_check.rs#GraphCheckReport::classes_without_instances)), which is documented as *reported,
    never gated* and therefore could never express `policy: closed`.
 2. **`graph-check` has no severity model.** It is a boolean gate plus that single ungated
    escape hatch. #578's third scope decision — *"a hole is a finding, not an error; severity
@@ -226,7 +226,7 @@ rather than the corpus.
 ### Silence stays silence, read one field at a time
 
 The rule `GRAPH.md` states for `properties:` and `edges:`, and which
-[`max_lines`](../../yidam/cli/src/cmd/lint/checks/properties.rs#L181-L183) is the closest precedent for, holds
+[`max_lines`](../../yidam/cli/src/cmd/lint/checks/properties.rs#node_too_long) is the closest precedent for, holds
 here without amendment:
 
 - A class with no `coverage:` has said nothing about extent, and neither check runs.

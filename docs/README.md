@@ -1,35 +1,34 @@
-# docs
+# yidam documentation
 
-*Documentation for the yidam template itself — how it works, how to use it, and the decisions
-that shaped it.*
+[Read online](https://yidam.goedelsoup.io/docs/) · [Quickstart](quickstart.md) · [Guides](guides.md) · [Reference](reference.md) · [Troubleshooting](troubleshooting.md)
+
+[Explore a working graph in your browser](https://yidam.goedelsoup.io/docs/main/corpora/streamflow/)
+or [build your first corpus by hand](first-corpus-by-hand.md).
+
+## Editing these docs
 
 This directory is part of the yidam template and does **not** get copied into derived
 repositories. It describes yidam, not any domain being bootstrapped. For the documentation
 scaffold that derived repos receive, see [sadhana/docs/](../sadhana/docs/README.md).
 
-Everything below is published at **[goedelsoup.github.io/yidam](https://goedelsoup.github.io/yidam/)**,
-rendered from these files on every push to `main`. This page is the exception: the site's
-sidebar is its version of the contents table, so publishing it would ship a second copy.
+Each push to `main` builds the [development docs](https://yidam.goedelsoup.io/docs/main/).
+The [site root](https://yidam.goedelsoup.io/docs/) serves the latest release.
+The [Pages workflow](../.github/workflows/docs.yml) uses the favicon and both header marks
+from `main` for every version. A [logo change](../yidam/design/readme.md) reaches the stable
+site on the next deployment. The pages and navigation still come from each release tag.
+
+This README stays on GitHub.
 
 ## Contents
 
-Start with [Guides](guides.md) to try a workflow or [Reference](reference.md)
-to find a command, setting or rule.
+Edit the [site sidebar](../yidam/web/docs/astro.config.mjs) to add or move a page.
+The build checks that every published page has a sidebar entry and every entry has a page.
+Follow the [style guide](style-guide.md) to assign a tier and check your changes.
 
-The sidebar in [`yidam/web/docs/astro.config.mjs`](../yidam/web/docs/astro.config.mjs) is the
-contents table, and the [published site](https://goedelsoup.github.io/yidam/) is how to read it.
-It is gated in both directions: a page missing from the sidebar fails the build, and a sidebar
-entry naming no page fails too.
-
-The build also writes that sidebar as an `llms.txt` for agents: one section per group, "Start
-here" first. Each version carries its own beside its pages, so `main`'s is at
-[`/yidam/main/llms.txt`](https://goedelsoup.github.io/yidam/main/llms.txt). The site root serves
-the latest release's build, so `/yidam/llms.txt` arrives with the first release cut after #2277.
-
-This file used to carry a second copy of that list. Nothing gated it, so it drifted — by the
-time it was removed it had lost `artifact-vaults`, `upgrading`, five of six walkthroughs and
-every research page. One contents table, and it is the gated one. The
-[style guide](style-guide.md) records the rule.
+The build also generates an index for agents from the sidebar.
+Choose the index that matches the docs you’re reading, either the
+[latest release](https://yidam.goedelsoup.io/docs/llms.txt) or
+[development version](https://yidam.goedelsoup.io/docs/main/llms.txt).
 
 ## What belongs here
 

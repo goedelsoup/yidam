@@ -24,6 +24,13 @@
             "null"
           ]
         },
+        "remote": {
+          "description": "A git remote that holds `rev`, for a machine with no sibling at `path` (#3088).\nMeaningful on a pinned path only, and refused on any other form.\n\n`tonpa install` reads the sibling when it is there. When it is not, as on a CI runner\nthat checked out this repository alone, the commit is fetched from here and held to\nthe lock like any other. Additive, like `rev`: a CLI before it refuses the file, since\nthis table denies unknown keys.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
         "rev": {
           "description": "The commit a `path` dependency is read at (#1466). Meaningless without `path`.\n\nAdditive: a `tonpa.toml` written before it existed has no `rev`, and every path\ndependency in it stays what it was — read live from the working tree.",
           "type": [

@@ -35,6 +35,7 @@ Each file below is broken for one reason, and is named after the check it trips.
 | `docs/citation-range-stated-twice.md` | citation-range-stated-twice |
 | `.yidam/skills/skill-status-unstated.md` | skill-status-unstated |
 | `.yidam/bench/questions.yml` | question-cite-unresolved, question-unsupported (one question each) |
+| `.yidam/bench/goals.yml` | goal-node-missing |
 
 The supporting files are sound: `concept/cited.yml` is the local cite target,
 `docs/traversal.md` is the five-line target of the line-citation pages,

@@ -6,7 +6,7 @@
 - **Track:** I68
 - **Relates to:**
   - RFC-0079 (the role, the binding, the reduct and the law. This RFC evaluates them twice
-    and adds nothing to any of them)
+    and adds nothing to any of them).
   - RFC-0014 (`yidam rename`, which writes the `moved-from:` line §3 reads)
   - RFC-0018 (`query --at` and `--between`, which read a corpus at a past commit by its tree,
     and the `a..b` form the range is written in)
@@ -70,7 +70,7 @@ between the two runs is one row that vanished and one that appeared. Nothing in 
 report says they are the same node, and RFC-0079 deliberately gives nothing that could:
 *"The binary keeps the map from token to node and uses it once, to write the report's rows in
 the subject's names."*
-([`RFC-0079:492-493`](0079-rules-read-another-corpus-through-a-role.md#L492-L493)) A token is a
+([`RFC-0079:492-493`](https://github.com/goedelsoup/yidam/blob/e814108b78b35a489c2e2549a2f0262ab9484575/docs/rfcs/0079-rules-read-another-corpus-through-a-role.md#L492-L493)) A token is a
 hash of a seed and the node's id, so a renamed node has a different token at each state.
 
 **A vanished row has three causes and the reports do not say which.** A verdict present at
@@ -85,10 +85,10 @@ the other side needs a second checkout or a stash, with the dependencies install
 
 RFC-0079 says so in its own list of what it leaves alone:
 *"The reduct is built from one subject, and no evaluation holds two subjects."*
-([`RFC-0079:896-897`](0079-rules-read-another-corpus-through-a-role.md#L896-L897)) Its roadmap
+([`RFC-0079:896-897`](https://github.com/goedelsoup/yidam/blob/e814108b78b35a489c2e2549a2f0262ab9484575/docs/rfcs/0079-rules-read-another-corpus-through-a-role.md#L896-L897)) Its roadmap
 names what this shape adds:
 *"Node identity between corpora, and evaluation at two revisions."*
-([`RFC-0079:1010`](0079-rules-read-another-corpus-through-a-role.md#L1010))
+([`RFC-0079:1010`](https://github.com/goedelsoup/yidam/blob/e814108b78b35a489c2e2549a2f0262ab9484575/docs/rfcs/0079-rules-read-another-corpus-through-a-role.md#L1010))
 
 #2127 lists five questions as not decided. Each is settled here.
 
@@ -145,22 +145,22 @@ seat moved, the report says so and attributes no transition to any one of them (
 question 4).
 
 **A local seat is read by tree.** The host's own corpus at a commit is built as `query --at`
-builds it, by [`at_with`](../../yidam/cli/src/cmd/query/at.rs#L360), from blobs. The binding,
+builds it, by [`at_with`](https://github.com/goedelsoup/yidam/blob/e814108b78b35a489c2e2549a2f0262ab9484575/yidam/cli/src/cmd/query/at.rs#L360), from blobs. The binding,
 the lock and the host's roles are read from the same tree. The listing is taken under the
 host's own prefix in the repository. RFC-0070 states the rule for a tree that is not the
 working tree:
 *"the root is the same subdirectory of the scratch tree"*
-([`RFC-0070:105`](0070-a-gate-reads-the-staged-tree.md#L105)). The past-tree reader does not
+([`RFC-0070:107`](https://github.com/goedelsoup/yidam/blob/e814108b78b35a489c2e2549a2f0262ab9484575/docs/rfcs/0070-a-gate-reads-the-staged-tree.md#L107)). The past-tree reader does not
 follow that rule today, so a host below the git top level reads an empty corpus at a past
 commit (#2338). Phase 2 depends on that being fixed.
 
 **A dependency seat is read at the pin each state's lock names.** The code that builds a past
 graph says why a dependency is harder:
 *"A dependency's state at a past commit is not reconstructible from here"*
-([`at.rs:411`](../../yidam/cli/src/cmd/query/at.rs#L411)), because the host has
+([`at.rs:411`](https://github.com/goedelsoup/yidam/blob/e814108b78b35a489c2e2549a2f0262ab9484575/yidam/cli/src/cmd/query/at.rs#L411)), because the host has
 *"whatever bundle is unpacked now, and a bundle carries no history"*
-([`at.rs:412-413`](../../yidam/cli/src/cmd/query/at.rs#L412-L413)). So a dependency seat is
-served by the installed copy when [`verify_installed`](../../yidam/cli/src/deps.rs#L844) says
+([`at.rs:412-413`](https://github.com/goedelsoup/yidam/blob/e814108b78b35a489c2e2549a2f0262ab9484575/yidam/cli/src/cmd/query/at.rs#L412-L413)). So a dependency seat is
+served by the installed copy when [`verify_installed`](https://github.com/goedelsoup/yidam/blob/e814108b78b35a489c2e2549a2f0262ab9484575/yidam/cli/src/deps.rs#L863) says
 it is the copy that state's lock pins. Phases 2 to 5 stopped there, and refused a seat whose
 pin differs between `base` and `head`.
 
@@ -182,12 +182,12 @@ between two pins, is the same reading with the seats swapped.
 **A live path seat is refused.** A live path dependency is the sibling's working tree, and
 it has no state at `base`. `intersect run --land` refuses it in these words:
 *"a working tree is not a pin"*
-([`land.rs:101`](../../yidam/cli/src/cmd/intersect/land.rs#L101)). `intersect diff` refuses it
-through the same test, [`is_live_path`](../../yidam/cli/src/deps.rs#L78), and names the seat.
+([`land.rs:104`](https://github.com/goedelsoup/yidam/blob/e814108b78b35a489c2e2549a2f0262ab9484575/yidam/cli/src/cmd/intersect/land.rs#L104)). `intersect diff` refuses it
+through the same test, [`is_live_path`](https://github.com/goedelsoup/yidam/blob/e814108b78b35a489c2e2549a2f0262ab9484575/yidam/cli/src/deps.rs#L87), and names the seat.
 
 The in-repository reference pair is a live path, and its walkthrough says why it stays one:
 *"A live path inside this repository cannot be pinned to a commit of its own."*
-([`controls-over-an-inventory.md:270-271`](../walkthroughs/controls-over-an-inventory.md#L270-L271))
+([`controls-over-an-inventory.md:287-288`](https://github.com/goedelsoup/yidam/blob/e814108b78b35a489c2e2549a2f0262ab9484575/docs/walkthroughs/controls-over-an-inventory.md#L287-L288))
 So this RFC's reference case is a scratch pair with the rule corpus pinned (Phase 5). Open
 question 8 asks whether a sibling inside the host's own repository could be read at the
 host's commit instead.
@@ -199,11 +199,11 @@ Two nodes, one at each state, are **the same node** in two cases.
 **The same path.** A node at `class/name` in both states is one node. This is the corpus's
 own rule, stated where history is folded:
 *"That is path identity, and it is the corpus's own. A node's id is its path"*
-([`history.rs:117`](../../yidam/cli/src/cmd/lint/history.rs#L117)).
+([`history.rs:119`](https://github.com/goedelsoup/yidam/blob/e814108b78b35a489c2e2549a2f0262ab9484575/yidam/cli/src/cmd/lint/history.rs#L119)).
 
 **A declared move.** A file can carry a `moved-from:` line, because
 *"a node can declare the node it continues"*
-([`history.rs:126-127`](../../yidam/cli/src/cmd/lint/history.rs#L126-L127)). `yidam rename`
+([`history.rs:128-129`](https://github.com/goedelsoup/yidam/blob/e814108b78b35a489c2e2549a2f0262ab9484575/yidam/cli/src/cmd/lint/history.rs#L128-L129)). `yidam rename`
 writes the line, and so does a class rename under `yidam migrate`. A node at path `q` in
 `head` continues the node at path `p` in `base` when all of these hold:
 
@@ -213,24 +213,24 @@ writes the line, and so does a class rename under `yidam migrate`. A node at pat
 4. `q` is not a node at `base`;
 5. no other node at `head` claims `p`.
 
-These are the rules the age fold, [`age_while`](../../yidam/cli/src/cmd/lint/history.rs#L975),
+These are the rules the age fold, [`age_while`](https://github.com/goedelsoup/yidam/blob/e814108b78b35a489c2e2549a2f0262ab9484575/yidam/cli/src/cmd/lint/history.rs#L1188),
 already applies to the same line. Rule 3 is its copy rule:
 *"If the declared node is still in the tree when the new path arrives, the new path is a
 second node"*
-([`history.rs:963-964`](../../yidam/cli/src/cmd/lint/history.rs#L963-L964)). Rule 4 is its
+([`history.rs:1176-1177`](https://github.com/goedelsoup/yidam/blob/e814108b78b35a489c2e2549a2f0262ab9484575/yidam/cli/src/cmd/lint/history.rs#L1176-L1177)). Rule 4 is its
 arrival rule:
 *"The declaration is read in the frame where a path first appears."*
-([`history.rs:967`](../../yidam/cli/src/cmd/lint/history.rs#L967)) A line left in a file from
+([`history.rs:1180`](https://github.com/goedelsoup/yidam/blob/e814108b78b35a489c2e2549a2f0262ab9484575/yidam/cli/src/cmd/lint/history.rs#L1180)) A line left in a file from
 an older move names a path that was already gone at `base`, so it fails rule 2 and pairs
 nothing. The fold gives the same reason:
 *"so a later node that reuses the old path is not mistaken for it"*
-([`history.rs:969`](../../yidam/cli/src/cmd/lint/history.rs#L969)).
+([`history.rs:1182`](https://github.com/goedelsoup/yidam/blob/e814108b78b35a489c2e2549a2f0262ab9484575/yidam/cli/src/cmd/lint/history.rs#L1182)).
 
 **Two endpoints, not a walk.** The age fold reads every commit between two frames. This
 reading has two states and nothing between them. A node renamed twice inside the range
 carries only its latest move:
 *"The line replaces any earlier one, because each move names only the path it left."*
-([`rename.rs:35-36`](../../yidam/cli/src/cmd/rename.rs#L35-L36)) Its `moved-from:` names the
+([`rename.rs:35-36`](https://github.com/goedelsoup/yidam/blob/e814108b78b35a489c2e2549a2f0262ab9484575/yidam/cli/src/cmd/rename.rs#L35-L36)) Its `moved-from:` names the
 middle path, which is at neither state, so it fails rule 2. The first version does not walk
 the range to recover it (open question 2).
 
@@ -243,11 +243,11 @@ sees a pair that might have been one node and is told why it was not read as one
 
 - Git's rename detection. The history fold rejected it, since a similarity index is a
   measure *"that gives up once the text changes by half"*
-  ([`history.rs:121`](../../yidam/cli/src/cmd/lint/history.rs#L121)). An identity that holds
+  ([`history.rs:123`](https://github.com/goedelsoup/yidam/blob/e814108b78b35a489c2e2549a2f0262ab9484575/yidam/cli/src/cmd/lint/history.rs#L123)). An identity that holds
   for a light edit and breaks for a heavy one is not an identity.
 - An alias. RFC-0076 is explicit:
   *"An alias is never an identity: an edge still resolves by path"*
-  ([`RFC-0076:44`](0076-a-node-or-class-declares-other-names.md#L44)).
+  ([`RFC-0076:44`](https://github.com/goedelsoup/yidam/blob/e814108b78b35a489c2e2549a2f0262ab9484575/docs/rfcs/0076-a-node-or-class-declares-other-names.md#L44)).
 - A token. Tokens are compared inside one evaluation only.
 
 In the example, `network/workloads-core` carries
@@ -262,16 +262,20 @@ subject, `judges` and `measures` read it, and the law is tested on every norm. N
 handed two states, and no reduct holds nodes from both. The sentence RFC-0079 wrote about
 `query --across` holds here across time as it holds there across corpora:
 *"no execution ever holds two corpora's nodes at once"*
-([`mod.rs:112`](../../yidam/cli/src/cmd/query/mod.rs#L112)).
+([`mod.rs:112`](https://github.com/goedelsoup/yidam/blob/e814108b78b35a489c2e2549a2f0262ab9484575/yidam/cli/src/cmd/query/mod.rs#L112)).
 
 The binary then joins the two result sets on identity (§3). The join is on the subject's
 names, through the map each evaluation already keeps. Tokens are never compared across
 states.
 
 **Failures.** A norm that fails at either state, by breaking the law or by error, has its
-transitions withheld. The failure is reported as RFC-0079 reports it, with the state it
-happened at. A norm that exists at one state only is not a failure. Its rows have no value on
-the other side, with the reason `not-evaluated` (§6).
+transitions withheld, and its own gap with them
+([amended](#amendment--the-gap-of-a-failed-norm-is-withheld-2026-12-28)). So may a
+`missing-property` gap it found at the other state be
+([amended](#amendment--a-missing-property-a-failed-norm-found-is-withheld-2026-12-29)).
+The failure is reported as RFC-0079 reports it, with the state it happened at. A norm that exists
+at one state only is not a failure. Its rows have no value on the other side, with the reason
+`not-evaluated` (§6).
 
 **One binary.** Both evaluations run in the invoking binary, with its engines and its
 denied builtins. A difference between the two sides is therefore a difference in the inputs.
@@ -353,7 +357,11 @@ names one. An `empty-norm` or `unaligned-norm` gap is about one norm, so its nor
 same too: each such norm is its own gap, and its row's `norms` holds that norm alone. A norm is
 known by its name, as in `norms`, so one renamed between the states closes a gap and opens
 another. For the other kinds `norms` is what the gap costs, and a gap whose `norms` differ is
-carried. The report lists the gaps `opened` and `closed`, and counts the ones `carried`.
+carried. The report lists the gaps `opened` and `closed`, and counts the ones `carried`. The
+`empty-norm` or `unaligned-norm` gap of a norm that failed at either state is in none of the three
+([amended](#amendment--the-gap-of-a-failed-norm-is-withheld-2026-12-28)). Nor is a
+`missing-property` gap that only a failure keeps from being compared
+([amended](#amendment--a-missing-property-a-failed-norm-found-is-withheld-2026-12-29)).
 
 A class and a relationship of one name are two terms (#2829). Where `base` leaves the class unbound
 and `head` the relationship, one gap closes and one opens. Both rows have the same `term`, and the
@@ -694,3 +702,65 @@ Phases 3 and 4 both depend on Phase 2 and not on each other.
    in-repository reference pair serve as this RFC's reference case. It would also make
    `intersect diff` read a seat that `intersect run` reports as `unpinned`, and the two
    commands would then disagree about what the same dependency is. Not in the first version.
+
+## Amendment — the gap of a failed norm is withheld (2026-12-28)
+
+§4 withholds the transitions of a norm that failed at either state, and did not say what becomes
+of its gap. The command joined the gap as if the norm had been evaluated (#2830). A norm that
+selects nothing at `base` and is refused at `head` was listed as a gap that closed. In the other
+direction it was listed as one that opened. Neither is known: at one state nobody asked.
+
+**The decision.** An `empty-norm` or `unaligned-norm` gap is about one norm. Where that norm failed
+at either state, the gap is not in `opened` or `closed`, and it is not counted in `carried`. The
+test is the one that leaves the norm out of `norms`, so a norm withheld there has its gap withheld
+here.
+
+- **Any failure withholds it.** A norm whose `judges` or `measures` rule failed was still selected
+  for, so whether it is empty is known. The norm's `applies` rows are known in the same way, and §4
+  withholds them. One rule covers both lists.
+- **The withheld gaps are not counted.** `failures` already names each norm and the state it failed
+  at, and the command exits non-zero. A count would add a field to say that twice.
+- **The norm is known by its name** (§6). A norm renamed between the states is two norms, and only
+  the one that failed has its gap withheld.
+- **The other three kinds are unchanged.** `unbound-term` and `unbound-subject-class` are read from
+  the binding and the classes, and no norm has to be evaluated for them. `missing-property` is
+  found on the nodes the norms select, so a failed norm can hide one. It names a node, and other
+  norms may select that node, so this rule does not settle it.
+  [The next amendment](#amendment--a-missing-property-a-failed-norm-found-is-withheld-2026-12-29)
+  does (#3022).
+
+The shape of the report does not change.
+
+## Amendment — a missing property a failed norm found is withheld (2026-12-29)
+
+The amendment above left `missing-property` open. That gap is found on the nodes a norm selects. A
+norm that found one at `base` and is refused at `head` selects nothing at `head`, and the gap was
+listed as closed with nothing in the subject changed (#3022). In the other direction it was listed
+as opened.
+
+**The decision.** A `missing-property` gap found at one state only is withheld where a norm in its
+`norms` failed at the other state. It is not in `opened` or `closed`, and it is not counted in
+`carried`. The failure names it, under `withheld`. A gap found at both states is `carried`,
+whichever norm found it at each.
+
+- **A norm that did not fail may answer for the node.** Where one selects the gap's node at the
+  other state, that state was asked whether the node has the property. The gap is absent because the
+  property is there or is not bound, so the gap is listed as opened or closed. It need not be a norm
+  in the gap's `norms`. One that is in `norms` and no longer selects the node answers nothing.
+- **`norms` is read as the row prints it.** `intersect run` groups the nodes that lack one property,
+  and `norms` is every norm that found any of them. A norm in it may not have selected this node.
+  The gap is still withheld, since that norm might have selected the node at the state it failed at.
+- **A node that is not at the other state** has no norm to answer for it, and its gap is withheld
+  too. The layer's `nodes` say that it entered or left.
+- **Any failure counts**, as above: a norm whose `judges` or `measures` rule failed has failed, and
+  does not answer for a node.
+- **The failure must be at the other state.** A norm refused at both states found no gap at either,
+  so it is in no gap's `norms` and withholds none. A norm whose rule failed only at the state the
+  gap was found at withholds nothing: the other state was asked.
+- **A gap two failed norms found** is under both failures. A norm with two failures at one state
+  lists it under the first.
+- **The other two kinds**, `unbound-term` and `unbound-subject-class`, are unchanged.
+
+`failures[]` gains `withheld`, a list of `missing-property` gaps written as `gaps.opened` writes
+them. It is absent where there are none. The exit status does not change: a failure already fails
+the command.

@@ -38,17 +38,22 @@ impl Node {
     /// happens, and there is no other way to build one.
     pub(crate) fn parse(path: PathBuf, rel: impl Into<String>, text: impl Into<String>) -> Self {
         let text = text.into();
-        let (inst, malformed) = super::parse_or_default(&text);
+        let (inst, malformed) = super::parse_or_default::<CorpusInstance>(&text);
         let stripped = match crate::regen::strip_markers(&text) {
             std::borrow::Cow::Owned(stripped) => Some(stripped),
             std::borrow::Cow::Borrowed(_) => None,
         };
         // Malformed is the raw file's verdict, which `malformed-yaml` reports. Stripping only
         // removes tags inside a scalar, so a file that parsed still parses.
-        let inst = match (&stripped, &malformed) {
+        let mut inst = match (&stripped, &malformed) {
             (Some(prose), None) => super::parse_or_default(prose).0,
             _ => inst,
         };
+        // The parser grows this vector as it discovers links. A loaded
+        // snapshot never appends to it, and every spare slot costs a full link.
+        if let Some(links) = &mut inst.links {
+            links.shrink_to_fit();
+        }
         Self {
             path,
             rel: rel.into(),

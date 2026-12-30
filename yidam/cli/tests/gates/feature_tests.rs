@@ -1,6 +1,6 @@
 //! The tests a non-default feature set adds are run on the pull request (#1639).
 //!
-//! `check-features` clippies the two non-default builds, and before #1639 nothing on a pull
+//! `check-features-combined` clippies the two non-default builds, and before #1639 nothing on a pull
 //! request ran a test under either. `cli-full` runs the tests of one of them, after the merge.
 //! So a test that only exists, or is only un-ignored, in one of those builds went red on
 //! `main`, which is where #922's three outages were found too.
@@ -41,9 +41,9 @@ use crate::common;
 
 /// The non-default builds a pull request tests, by the name their task and filter carry.
 ///
-/// The flags are what `check-features` passes, with `$CLI_FEATURES_WITHOUT_VECTOR_READ` as
+/// The flags are what `check-features-combined` passes, with `$CLI_FEATURES_WITHOUT_VECTOR_READ` as
 /// mise.toml spells it. [`every_compiled_leg_is_tested_or_excused`] holds this against
-/// `check-features`, so a clippy leg added there without a test leg fails.
+/// `check-features-combined`, so a clippy leg added there without a test leg fails.
 const LEGS: &[(&str, &str)] = &[
     (
         "without-vector-read",
@@ -837,7 +837,7 @@ fn every_compiled_leg_is_tested_or_excused() {
         }
     };
 
-    let compiled: Vec<String> = task_lines("check-features")
+    let compiled: Vec<String> = task_lines("check-features-combined")
         .iter()
         .filter(|l| l.contains("cargo clippy"))
         .map(|l| {
@@ -861,7 +861,7 @@ fn every_compiled_leg_is_tested_or_excused() {
         .collect();
     assert!(
         compiled.len() >= 2,
-        "`check-features` parsed to {compiled:?}; this test is reading the wrong thing"
+        "`check-features-combined` parsed to {compiled:?}; this test is reading the wrong thing"
     );
 
     for flags in &compiled {
@@ -869,14 +869,14 @@ fn every_compiled_leg_is_tested_or_excused() {
         let excused = UNTESTED_LEGS.iter().any(|(f, _)| f == flags);
         assert!(
             tested || excused,
-            "`check-features` compiles `{flags}` and no pull-request task tests it. Add it to \
+            "`check-features-combined` compiles `{flags}` and no pull-request task tests it. Add it to \
              LEGS here with a task `test-features-<leg>`, or to UNTESTED_LEGS with the reason."
         );
     }
     for (flags, _) in UNTESTED_LEGS {
         assert!(
             compiled.iter().any(|f| f == flags),
-            "UNTESTED_LEGS excuses `{flags}`, which `check-features` no longer compiles"
+            "UNTESTED_LEGS excuses `{flags}`, which `check-features-combined` no longer compiles"
         );
     }
     let manifest = read(&crate_root().join("Cargo.toml"));
@@ -889,7 +889,7 @@ fn every_compiled_leg_is_tested_or_excused() {
     for (leg, flags) in LEGS {
         assert!(
             compiled.iter().any(|f| f == flags),
-            "leg `{leg}` tests `{flags}`, which `check-features` does not compile"
+            "leg `{leg}` tests `{flags}`, which `check-features-combined` does not compile"
         );
         let task = format!("test-features-{leg}");
         let lines = task_lines(&task);

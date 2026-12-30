@@ -228,6 +228,54 @@ fn it_exits_zero_and_writes_nothing() {
     assert_eq!(git::out(tmp.path(), &["status", "--porcelain"]), "");
 }
 
+/// A declaration's `review` names the agents its commit credits, in both reports that carry one
+/// and in the text that prints one (RFC-0078 §8).
+#[test]
+fn a_review_names_the_agents_its_commit_credits() {
+    const CLAUDE: &str = "Claude Opus 5.6 <noreply@anthropic.com>";
+    const CODEX: &str = "Codex <noreply@openai.com>";
+    let tmp = common::stage(
+        &basic().join("repo"),
+        &format!(
+            "genesis: fit fixture\n\nCo-Authored-By: {CLAUDE}\n\
+             Co-Authored-By: Ada <ada@example.com>\nCo-Authored-By: {CODEX}"
+        ),
+    );
+    let agents = serde_json::json!([CLAUDE, CODEX]);
+
+    let report = fit(tmp.path(), &[]);
+    let review = &class(&report, "concept")["unauthored"][0]["review"];
+    assert_eq!(review["state"], "unattested", "{review:#}");
+    assert_eq!(review["agents"], agents, "{review:#}");
+    common::assert_prints(
+        "fit",
+        [&report],
+        &[
+            "classes[].unauthored[].review.agents",
+            "classes[].uncarried[].review.agents",
+        ],
+    );
+
+    let graph = common::run(tmp.path(), &["graph", "--format", "json"])
+        .ok()
+        .json();
+    assert_eq!(class(&graph, "concept")["review"]["agents"], agents);
+    common::assert_prints(
+        "graph",
+        [&graph],
+        &[
+            "classes[].review.agents",
+            "classes[].properties[].review.agents",
+            "classes[].edges[].review.agents",
+        ],
+    );
+
+    let sha = git::out(tmp.path(), &["rev-parse", "HEAD"]);
+    let text = common::run(tmp.path(), &["fit"]).ok().stdout.clone();
+    let row = format!("unattested {}, with {CLAUDE}, {CODEX}\n", &sha[..8]);
+    assert!(text.contains(&row), "no {row:?} in:\n{text}");
+}
+
 /// A coinage stays licensed under `characteristic`, and the report does not call one wrong
 /// (RFC-0080 §"What this does not touch").
 #[test]

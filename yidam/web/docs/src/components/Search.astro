@@ -1,6 +1,6 @@
 ---
 import { Icon } from '@astrojs/starlight/components';
-const kinds = ['All docs', 'How yidam works', 'Walkthrough', 'Reference'];
+const kinds = ['All docs', 'How yidam works', 'Walkthrough', 'Reference', 'RFCs', 'Research'];
 ---
 <docs-search>
   <button data-open-modal disabled aria-label="Search" aria-haspopup="dialog" aria-keyshortcuts="Control+K Meta+K">
@@ -113,7 +113,7 @@ const kinds = ['All docs', 'How yidam works', 'Walkthrough', 'Reference'];
   }
   docs-search fieldset {
     display: grid;
-    grid-template-columns: repeat(4, 1fr);
+    grid-template-columns: repeat(3, 1fr);
     margin: .8rem 0;
     padding: 0;
     border: 0;

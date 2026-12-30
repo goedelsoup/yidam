@@ -3,7 +3,8 @@
 //! Every test here runs the real binary against a real `file://` vault in a `TempDir`, which
 //! is the point: `file://` is a shipped backend rather than a test double, so these exercise
 //! the code a corpus on a mounted archive actually runs. Nothing is mocked and nothing is
-//! skipped when a server is absent, because no server is involved.
+//! skipped when a server is absent, because no server is involved. The one exception is a
+//! loopback listener that answers a redirect, which no `file://` vault gives.
 //!
 //! **Each test gets its own cache.** `YIDAM_CACHE_DIR` is set per invocation, so no test
 //! touches the developer's real cache and no two tests can see each other's artifacts —
@@ -558,6 +559,59 @@ fn get_says_where_it_looked_when_neither_the_cache_nor_the_vault_has_it() {
     let said = r.failed().said();
     assert!(said.contains("cache"), "{said}");
     assert!(said.contains("default"), "names the vault it asked: {said}");
+}
+
+/// `vault get` shows one line of what each vault answered, so where a redirect points and the
+/// region S3 names are both on it. S3 sends the redirect with a `Location` or without.
+#[cfg(feature = "vault-s3")]
+#[test]
+fn get_from_a_bucket_in_another_region_names_the_region() {
+    use std::io::{Read, Write};
+    for (location, said) in [
+        ("", "HTTP 301 Moved Permanently; the store says"),
+        (
+            "location: http://127.0.0.1:9/x?a=b\r\n",
+            "a redirect to http://127.0.0.1:9, which is not followed; the store says",
+        ),
+    ] {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let endpoint = format!("http://{}", listener.local_addr().unwrap());
+        std::thread::spawn(move || {
+            for sock in listener.incoming() {
+                let mut sock = sock.unwrap();
+                // A `HEAD` has no body, so the blank line ends the request.
+                let mut got = Vec::new();
+                let mut buf = [0u8; 4096];
+                while !got.windows(4).any(|w| w == b"\r\n\r\n") {
+                    match sock.read(&mut buf) {
+                        Ok(n) if n > 0 => got.extend_from_slice(&buf[..n]),
+                        _ => break,
+                    }
+                }
+                let answer = format!(
+                    "HTTP/1.1 301 Moved Permanently\r\n{location}\
+                     x-amz-bucket-region: eu-west-1\r\ncontent-length: 0\r\n\
+                     connection: close\r\n\r\n"
+                );
+                let _ = sock.write_all(answer.as_bytes());
+            }
+        });
+        let tmp = repo(Some(&format!(
+            "[vault.default]\nurl = \"s3://bucket\"\nendpoint = \"{endpoint}\"\n\
+             audience = \"Anyone who can read this corpus.\"\n"
+        )));
+        let got = common::Run::of(
+            yidam()
+                .current_dir(tmp.path())
+                .env("YIDAM_CACHE_DIR", tmp.path().join("cache"))
+                .env("YIDAM_VAULT_DEFAULT_ACCESS_KEY_ID", "AKIDEXAMPLE")
+                .env("YIDAM_VAULT_DEFAULT_SECRET_ACCESS_KEY", "secret")
+                .args(["vault", "get", &"4".repeat(64)]),
+        );
+        let text = got.failed().said();
+        assert!(text.contains(said), "{text}");
+        assert!(text.contains("in region `eu-west-1`"), "{text}");
+    }
 }
 
 #[test]
@@ -2438,9 +2492,9 @@ fn an_index_over_a_private_corpus_directory_is_refused_and_nothing_is_uploaded()
     );
 }
 
-/// **A bundle carries every file of every role, and the vector index (#2666).** Declared after
-/// the bundle was built, each used to go to the store with exit 0, and the release gate asks
-/// the same list. `.yidam/catalog` reaches a bundle as index rows.
+/// **A bundle carries every role's files but the dot-named, and the vector index (#2666).**
+/// Declared after the bundle was built, each used to go to the store with exit 0, and the release
+/// gate asks the same list. `.yidam/catalog` reaches a bundle as index rows.
 #[test]
 fn a_bundle_is_not_pushed_or_released_over_any_private_directory_it_packs() {
     for dir in ["corpus", "catalog", "skills", "decisions", "roles", "index"] {

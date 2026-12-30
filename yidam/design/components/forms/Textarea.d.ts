@@ -1,8 +1,8 @@
 import { CSSProperties, ChangeEventHandler } from 'react';
 
 /**
- * Multi-line text input for long-form corpus content, commit message authoring,
- * and node description entry. Uses --font-serif for a more contemplative editing feel.
+ * Multi-line text input for long-form writing. Uses --font-serif, because the field expects
+ * prose.
  */
 export interface TextareaProps {
   label?: string;

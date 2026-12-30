@@ -893,7 +893,7 @@ type Exemption = (&'static str, Declared, &'static str);
 /// **An inverted roster, and that is the point.** A list of what *is* covered stops covering
 /// new commands without ever going red — the failure this repository has now found in a guard
 /// twice. This lists what is not covered, so a command added tomorrow is required by default
-/// and fails [`every_reporting_command_has_its_fields_checked`] until somebody decides which
+/// and fails `command_roster.rs`, through [`decisions_owed`], until somebody decides which
 /// bucket it belongs in.
 ///
 /// **The second column says where the command's fields are declared** (#2747). It was missing, and
@@ -904,6 +904,13 @@ type Exemption = (&'static str, Declared, &'static str);
 /// it names the export format — and it is here so that fact is written down rather than
 /// rediscovered.
 const NO_REPORT: &[Exemption] = &[
+    (
+        "serve",
+        Declared::Schema,
+        "`serve --list` reports the servers running on this machine, which no fixture holds: \
+         a pid, a port and a start time differ on every run. `serve_announce.rs` starts real \
+         servers and holds every emitted path and state to this schema",
+    ),
     (
         "source search",
         Declared::Schema,
@@ -931,6 +938,13 @@ const NO_REPORT: &[Exemption] = &[
         "writes a `migrate:` commit onto a proposal branch of the repository it reads, and \
          this fixture holds no folder of notes. `notes_import.rs` runs it over an invented \
          vault and holds every emitted path to this schema",
+    ),
+    (
+        "vendor status",
+        Declared::Schema,
+        "asks the origin of a pin, and this fixture has neither. \
+         `vendor_status.rs` runs it against origins built for it, in every state, and holds \
+         every emitted path to this schema",
     ),
     (
         "export",
@@ -1059,6 +1073,13 @@ const NO_REPORT: &[Exemption] = &[
          server, and `tests/suite/retrieve_cli.rs` holds this command's own rendering of them",
     ),
     (
+        "tonpa split",
+        Declared::Schema,
+        "reports what a cut along class lines would cross, and this fixture's edges run one \
+         way with no source cited from two classes. `tonpa_split.rs` builds a corpus with \
+         edges crossing both ways and holds every emitted path to this schema",
+    ),
+    (
         "cluster pin",
         Declared::Schema,
         "reads a remote and writes a bundle to a vault: the pin of a cluster run, which has \
@@ -1121,66 +1142,15 @@ const NO_REPORT: &[Exemption] = &[
     ),
 ];
 
-/// `--help` for a command or group.
-///
-/// Never the top level: since #921 its `--help` is the thirteen commands a session usually
-/// needs, and the population below is *every* command that emits the report contract. That
-/// roster is [`common::commands_from_help`], read from `--help-all`.
-fn help(args: &[&str]) -> String {
-    let out = yidam()
-        .args(args)
-        .arg("--help")
-        .output()
-        .expect("running --help");
-    String::from_utf8_lossy(&out.stdout).to_string()
-}
-
-/// Subcommand names under `group`, or none where it is not a group.
-///
-/// A group's help is clap's, with a `Commands:` block. The top level is not read here: `yidam
-/// --help-all` is [`yidam::help`]'s own template — grouped, with the `{subcommands}` slot
-/// replaced — and has no `Commands:` heading at all, so its reader is
-/// [`common::commands_from_help`]. One parser loose enough to match both would be how this
-/// scan ends up returning the empty set that satisfies every question asked of it.
+/// Subcommand names under `group`, or none where it is not a group: clap's own list, through
+/// [`common::subcommands_of`].
 fn children(group: &[&str]) -> Vec<String> {
-    let text = help(group);
-    let mut out = Vec::new();
-    let mut inside = false;
-    for line in text.lines() {
-        if line.starts_with("Commands:") {
-            inside = true;
-            continue;
-        }
-        if !inside {
-            continue;
-        }
-        // The block ends at the first line that is not an entry.
-        if !line.starts_with("  ") && !line.trim().is_empty() {
-            break;
-        }
-        let Some(rest) = line.strip_prefix("  ") else {
-            continue;
-        };
-        if rest.starts_with(' ') || rest.starts_with('-') {
-            continue; // a continuation line, or an option
-        }
-        let name = rest.split_whitespace().next().unwrap_or_default();
-        if name.is_empty()
-            || name == "help"
-            || !name.chars().all(|c| c.is_ascii_lowercase() || c == '-')
-        {
-            continue;
-        }
-        out.push(name.to_string());
-    }
-    out
+    common::subcommands_of(group)
 }
 
-/// Every command whose own `--help` offers `--format`, **including under a subcommand group**.
+/// Every command that declares `--format`, **including under a subcommand group**.
 ///
-/// Asked of the built binary rather than of the source, for `cli_reference.rs`'s reason: it
-/// is the same question a consumer asks, answered the same way, and it survives a refactor of
-/// how the clap enum is spelled.
+/// Asked of clap, through [`common::command_tree`]: the tree this build parses with.
 ///
 /// # Why it descends, which it did not
 ///
@@ -1202,7 +1172,7 @@ fn children(group: &[&str]) -> Vec<String> {
 ///
 /// Members are the argv path, space-joined: `lint`, `migrate`, `policy check`.
 fn reporting_commands() -> BTreeSet<String> {
-    let tops = common::commands_from_help();
+    let tops = common::commands();
 
     let mut reporting = BTreeSet::new();
     let mut groups = 0usize;
@@ -1310,11 +1280,13 @@ fn uncovered_against(
 #[test]
 fn the_roster_goes_red_when_a_command_loses_its_coverage() {
     let population = reporting_commands();
-    assert!(
-        uncovered_against(&population, COMMANDS, LIVE, NO_REPORT).is_empty(),
-        "the unmutated rosters must cover everything, or this test proves nothing about the \
-         mutations below"
-    );
+    // What the unmutated rosters leave uncovered is `command_roster.rs`'s to name. A new
+    // command is there until somebody decides its bucket, and each mutation below has to add
+    // exactly its victim to that.
+    let owed = uncovered_against(&population, COMMANDS, LIVE, NO_REPORT);
+    let beyond = |found: Vec<String>| -> Vec<String> {
+        found.into_iter().filter(|c| !owed.contains(c)).collect()
+    };
 
     for victim in ["kuten check", "lint"] {
         assert!(
@@ -1331,7 +1303,7 @@ fn the_roster_goes_red_when_a_command_loses_its_coverage() {
             holed.len() < COMMANDS.len(),
             "no COMMANDS entry names `{victim}`, so nothing was removed"
         );
-        let found = uncovered_against(&population, &holed, LIVE, NO_REPORT);
+        let found = beyond(uncovered_against(&population, &holed, LIVE, NO_REPORT));
         assert_eq!(
             found,
             vec![victim.to_string()],
@@ -1350,7 +1322,7 @@ fn the_roster_goes_red_when_a_command_loses_its_coverage() {
         "no NO_REPORT entry names `run`"
     );
     assert_eq!(
-        uncovered_against(&population, COMMANDS, LIVE, &holed),
+        beyond(uncovered_against(&population, COMMANDS, LIVE, &holed)),
         vec!["run".to_string()],
         "deleting `run`'s exemption left the roster green"
     );
@@ -1362,19 +1334,29 @@ fn the_roster_goes_red_when_a_command_loses_its_coverage() {
 /// `report.schema.json` did not declare, for as long as they did, because the schema check
 /// read only the goldens and neither command has one — a consumer reading the contract was
 /// being told nothing about `failed`, `warned`, or the whole of `propose`. Nothing was red.
-#[test]
-fn every_reporting_command_has_its_fields_checked() {
+///
+/// What it returns is one line of `command_roster.rs`'s single failure, which is where a
+/// command that declares `--format` and has no entry here is named.
+pub(crate) fn decisions_owed() -> Vec<String> {
     let population = reporting_commands();
-    let uncovered = uncovered_against(&population, COMMANDS, LIVE, NO_REPORT);
-    assert!(
-        uncovered.is_empty(),
-        "these commands emit `--format json` and nothing checks their fields against \
-         report.schema.json: {uncovered:?}\n\nAdd each to COMMANDS (with a golden), to LIVE \
-         (run live, for a report that varies by day), or to NO_REPORT with the reason it \
-         cannot be exercised."
-    );
+    uncovered_against(&population, COMMANDS, LIVE, NO_REPORT)
+        .into_iter()
+        .map(|command| {
+            format!(
+                "`{command}` declares `--format`, and nothing checks its fields against \
+                 report.schema.json. In tests/suite/report_goldens.rs, add it to COMMANDS \
+                 (with a golden), to LIVE (run live, for a report that varies by day), or to \
+                 NO_REPORT with where its fields are declared"
+            )
+        })
+        .collect()
+}
 
-    // And the exemptions are not stale: a command that no longer exists, or that lost its
+/// No exemption outlives its command.
+#[test]
+fn no_exemption_is_stale() {
+    let population = reporting_commands();
+    // The exemptions are not stale: a command that no longer exists, or that lost its
     // `--format`, must not keep a licence to be unchecked.
     //
     // Every name in `NO_REPORT` is in the light default build, which is what makes this
@@ -1425,18 +1407,8 @@ fn undeclared(
         }
         Declared::NotAReport => {
             let words: Vec<&str> = command.split(' ').collect();
-            let help = yidam().args(&words).arg("--help").output().unwrap();
-            let help = String::from_utf8_lossy(&help.stdout);
-            let formats = help.split_once("--format").map_or("", |(_, after)| after);
-            let formats = formats.split("\n      --").next().unwrap_or_default();
-            let values = formats.split_once("Possible values:");
-            let json = values.is_none_or(|(_, v)| {
-                v.lines().any(|l| {
-                    l.trim()
-                        .strip_prefix("- json")
-                        .is_some_and(|rest| rest.is_empty() || rest.starts_with(':'))
-                })
-            });
+            let values = common::possible_values(&words, "format");
+            let json = values.is_empty() || values.iter().any(|v| v == "json");
             json.then(|| format!("`{command}`: its `--format` prints JSON, so it has fields"))
         }
     }
@@ -2160,6 +2132,7 @@ const HELD_ELSEWHERE: &[(&str, &[&str], &str)] = &[
     ("intersect collate", &[], "intersect_collate.rs"),
     ("intersect diff", &[], "intersect_diff.rs"),
     ("intersect run", &[], "intersect.rs"),
+    ("serve", &[], "serve_announce.rs"),
     (
         "neighbors",
         &["rejected"],
@@ -2169,6 +2142,8 @@ const HELD_ELSEWHERE: &[(&str, &[&str], &str)] = &[
     ("source add", &[], "source_add.rs"),
     ("source import", &[], "source_import.rs"),
     ("source search", &[], "source_add.rs"),
+    ("tonpa split", &[], "tonpa_split.rs"),
+    ("vendor status", &[], "vendor_status.rs"),
     ("bench", &[], "bench.rs"),
     ("cluster admit", &[], "cluster_run/report.rs"),
     ("cluster ask", &[], "cluster_run/report.rs"),

@@ -68,7 +68,8 @@ impl Client {
             user_agent: Some(concat!("yidam-s3vectors/", env!("CARGO_PKG_VERSION"))),
             connect_timeout: CONNECT_TIMEOUT,
             limit: crate::outbound::Limit::Total(TIMEOUT),
-            redirect: None,
+            // As the vault's: a signature covers the host and the path.
+            redirect: Some(reqwest::redirect::Policy::none()),
         })
         .context("building the HTTP client")?;
         Ok(Self {
@@ -134,6 +135,13 @@ impl Api for Client {
                 Failure::local(format!("{} {}: {e}", request.op.path(), signed.url))
             })?;
 
+            if let Some(said) = crate::outbound::unfollowed(&resp) {
+                return Err(Failure::invalid(format!(
+                    "{} {}: {said}",
+                    request.op.path(),
+                    signed.url
+                )));
+            }
             let status = resp.status().as_u16();
             let body = resp
                 .bytes()
@@ -253,6 +261,44 @@ mod tests {
             .recv_timeout(Duration::from_secs(10))
             .expect("the request has a limit");
         assert!(got.unwrap_err(), "a timeout is worth one more try");
+    }
+
+    /// A redirect is the answer, and not one worth asking again.
+    #[test]
+    fn a_call_follows_no_redirect() {
+        use crate::outbound::listening::{listen, ok, redirect};
+        for status in [302, 307] {
+            let other = listen(|_| ok("{}"));
+            let to = other.origin.clone();
+            let asked = listen(move |_| redirect(status, &format!("{to}/GetIndex?a=b")));
+            let mut c = client_at(Some(asked.origin.clone()));
+            c.creds = crate::vault::sigv4::Credentials {
+                access_key_id: "AKIDEXAMPLE".to_string(),
+                secret_access_key: "secret".to_string(),
+                session_token: Some("SESSION".to_string()),
+            }
+            .into();
+            let got = c.call(&request::get_index(&c.index));
+            assert_eq!(other.seen(), Vec::<String>::new(), "{status}");
+            let e = got.unwrap_err();
+            assert!(!e.retryable(), "{e}");
+            assert!(
+                e.message
+                    .contains(&format!("a redirect to {}, which", other.origin)),
+                "{e}"
+            );
+            assert!(e.message.contains(&asked.origin), "{e}");
+            assert!(!e.message.contains("SESSION"), "{e}");
+        }
+    }
+
+    #[test]
+    fn a_call_that_is_answered_returns_the_body() {
+        let asked =
+            crate::outbound::listening::listen(|_| crate::outbound::listening::ok("{\"a\":1}"));
+        let c = client_at(Some(asked.origin.clone()));
+        let got = c.call(&request::get_index(&c.index)).unwrap();
+        assert_eq!(got, serde_json::json!({ "a": 1 }));
     }
 
     /// The digest covers the bytes that are sent, and the canonical request names it.

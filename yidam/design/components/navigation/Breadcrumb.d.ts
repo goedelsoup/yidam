@@ -1,6 +1,6 @@
 import { ReactNode } from 'react';
 
-/** Hierarchical path navigation. Use `mono` for corpus node paths. */
+/** Hierarchical path navigation. Use `mono` for file paths. */
 export interface BreadcrumbItem {
   label: string;
   href?: string;
@@ -8,7 +8,7 @@ export interface BreadcrumbItem {
 
 export interface BreadcrumbProps {
   items: BreadcrumbItem[];
-  /** Use monospace font — for .yidam/corpus/ style paths */
+  /** Use monospace font — for file paths */
   mono?: boolean;
 }
 

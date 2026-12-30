@@ -1,10 +1,8 @@
 # What an ontology is here
 
-*The schema layer of a corpus: what kinds of thing exist in this domain, and how they may
-connect. Written once at bootstrap, and the thing every gate reads afterwards.*
-
-A yidam corpus has two layers. **Classes** say what kinds of thing exist. **Instances** are the
-things. Both are files, and the corpus is the pair.
+An **ontology** defines the kinds of things in a corpus and how they can connect.
+A **class** describes one kind of thing, such as a stream gage. An **instance** describes
+one particular gage. You can revise both files in git as your understanding changes.
 
 ```
 .yidam/corpus/
@@ -63,11 +61,10 @@ class is arguing something that needs counting, the argument belongs in a node.
 a finding. A property typed `claim` marks a field whose value *is* an evidence tag rather than
 prose mentioning one.
 
-The declaration is what makes the value readable. A standing written into a field no class
-typed `claim` is counted by nothing — not `status`, not `open-questions`, not the questions
-clock. `claim-property-undeclared` reports that at `Info` rather than gating, because the
-repair is sometimes to rename the property instead. A `status` holding `open`, `narrowing`
-and `answered` is a lifecycle, not an evidence standing.
+Declare a property as `claim` if its value records [evidence standing](../vocabulary.md#checks-and-revisions).
+Without that declaration, `status`, `open-questions` and the questions clock ignore the value.
+The `claim-property-undeclared` finding is informational because a similar value can describe a different concept.
+For example, a field with values `open`, `narrowing` and `answered` tracks a question’s lifecycle.
 
 **`edges`** are the relationships instances may bear, from whichever end authors them. An edge to
 a class file or into the catalog is a citation, not a relationship, and is not read here.
@@ -101,24 +98,18 @@ nothing. A check that ran unconditionally would call 88% of every ontology a deb
 
 ## Where the ontology comes from
 
-A yidam repository does not ship with an ontology and does not infer one. It is
-**bootstrapped**. An agent reads the inherited prelude, runs an ontology-discovery dialogue
-with you, and writes the genesis commit only after you confirm the model.
-
-Scaffolding before that dialogue is the failure the whole process is shaped against. See
-[bootstrap flow](../bootstrap-flow.md) for the sequence.
+You can [write the first class by hand](../first-corpus-by-hand.md).
+During [bootstrap](../bootstrap-flow.md), an agent asks about your domain and proposes classes
+and relationships. Confirm the model before the agent writes the genesis commit.
 
 One question that dialogue asks is which **foundational ontology** the classes align to, if any.
 That is a separate decision with its own page: [choosing an alignment](choosing-an-alignment.md).
 
 ## Why it is a schema and not a suggestion
 
-The point of declaring any of this is that a corpus becomes computable over. A query can walk
-`reach -measured-by-> gage` because `measures` is declared, typed, and checked. A retrieval can
-filter by class because classes exist. A gate can refuse a node that names no class.
-
-None of that is available to a folder of Markdown. All of it follows from a schema layer
-somebody wrote down, and a gate holds them to.
+The example declares `measures` as an outgoing relationship from `gage` to `reach`.
+A query can follow `gage -measures-> reach` to find the reach a gage reports on.
+To find the gages for a reach, follow the same edge backwards.
 
 ## Reading on
 

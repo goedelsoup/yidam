@@ -13,8 +13,8 @@
     "streamflow"
   ],
   "commands": {
-    "covered": 241,
-    "of": 803,
+    "covered": 245,
+    "of": 814,
     "rows": [
       {
         "name": "agents-index",
@@ -70,7 +70,7 @@
       },
       {
         "name": "covers",
-        "cells": "----------x"
+        "cells": "----x--x--x"
       },
       {
         "name": "crates-index",
@@ -234,7 +234,7 @@
       },
       {
         "name": "rename",
-        "cells": "xx--x-----x"
+        "cells": "xx--x---x-x"
       },
       {
         "name": "replay",
@@ -270,7 +270,7 @@
       },
       {
         "name": "serve",
-        "cells": "---x------x"
+        "cells": "---xx-----x"
       },
       {
         "name": "show",
@@ -303,6 +303,10 @@
       {
         "name": "vault-status",
         "cells": "----------x"
+      },
+      {
+        "name": "vendor",
+        "cells": "-----------"
       },
       {
         "name": "vocabulary",

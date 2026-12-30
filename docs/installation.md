@@ -1,14 +1,19 @@
 # Installing yidam
 
-The `yidam` binary is the whole toolchain. There is no daemon, no service, and nothing to
-configure before the first run — a derived repository records which yidam governs it in its
-own `.yidam.toml`, and the binary reads that.
+Choose an installation method for your system. Both CLI builds support the [quickstart](quickstart.md).
+The default build includes semantic search. The keyword build searches by words and cannot build a vector index.
 
-Six channels serve the same artifact. Each one is exercised weekly and after every CLI release by
-[`install-channels.yml`](https://github.com/goedelsoup/yidam/blob/main/.github/workflows/install-channels.yml),
-which runs the lines below verbatim in a container holding only the tools the line claims to
-need and asserts that `yidam --version` answers with the latest release. A channel that stops
-working turns that job red, so a line documented here is a line somebody checked this week.
+| System or task | Installation method |
+|---|---|
+| macOS | [Homebrew](#homebrew) or [install script](#the-install-script) |
+| Linux with glibc 2.39 or newer | [Install script](#the-install-script), [Homebrew](#homebrew), [mise](#mise) or [cargo-binstall](#cargo-binstall) |
+| Linux with glibc 2.35–2.38 | [Install script](#the-install-script) for the keyword build |
+| Linux with glibc below 2.35 | [Build from source without `vector-read`](#build-from-source-without-vector-read) |
+| Windows x86-64 | [Windows ZIP and Git for Windows](#windows) for the keyword build |
+| Claude Desktop only | [Desktop bundle](#claude-desktop-as-a-bundle) on macOS or Windows |
+
+After installing the CLI, [verify your build](#verify-the-install).
+The Desktop bundle installs a server for Claude Desktop only.
 
 ## The install script
 
@@ -16,15 +21,11 @@ working turns that job red, so a line documented here is a line somebody checked
 curl -fsSL https://raw.githubusercontent.com/goedelsoup/yidam/main/install.sh | sh
 ```
 
-Resolves the newest `cli/v*` release for your platform, downloads the tarball **and its
-`.sha256`**, verifies it, and installs to `~/.local/bin`. If neither `shasum` nor `sha256sum`
-is present it refuses the install rather than trusting an unverified download — that is a
-deliberate failure, not a fallback. It warns if the install directory is not on your `PATH`.
+The script downloads the latest CLI release for your platform and verifies its checksum.
+It requires `shasum` or `sha256sum`. It installs to `~/.local/bin` and warns if that directory is missing from `PATH`.
 
-On Linux it also reads your glibc version. With glibc 2.39 or newer you get the default build.
-With glibc 2.35 to 2.38 you get the keyword build, which leaves `vector-read` out, and the
-script says so. Below 2.35 it refuses and names the floor. A host whose C library is not glibc
-is not checked, and gets the default build.
+On Linux, the script checks glibc. It selects the default build from 2.39 and the keyword build for 2.35–2.38.
+Below 2.35, it stops. On systems using another C library, it downloads the default build without checking compatibility.
 
 | Variable | Effect |
 |---|---|
@@ -47,9 +48,7 @@ resets. Set `GITHUB_TOKEN` to any token you hold, and the limit rises. Or set
 brew install goedelsoup/tap/yidam
 ```
 
-macOS and Linux. The formula is rendered from the release's own checksums by the release
-workflow, so the tap cannot lag a published version, and `brew upgrade` carries yidam along
-with everything else.
+Use `brew upgrade yidam` to update the CLI on macOS or Linux.
 
 **On Linux, the formula needs glibc 2.39.** It installs the default build, whatever your glibc.
 On glibc 2.35 to 2.38, use [the install script](#the-install-script) instead.
@@ -60,30 +59,23 @@ On glibc 2.35 to 2.38, use [the install script](#the-install-script) instead.
 mise use -g "github:goedelsoup/yidam[version_prefix=cli/v]@latest"
 ```
 
-The [`github:` backend](https://mise.jdx.dev/dev-tools/backends/github.html) downloads the
-same release tarball the script does, verifies the published `.sha256`, and resolves the
-binary inside the extracted directory. `-g` installs it globally; drop it to pin yidam in one
-project's `mise.toml`. Either way the line writes:
+The [mise GitHub backend](https://mise.jdx.dev/dev-tools/backends/github.html) downloads the default build and verifies its checksum.
+Use `-g` for a global installation. Omit it to add yidam to the project’s `mise.toml`.
 
 ```toml
 [tools]
 "github:goedelsoup/yidam" = { version = "latest", version_prefix = "cli/v" }
 ```
 
-**`version_prefix` is load-bearing**, and leaving it out does not get you a slightly wrong
-version — it fails outright. This repository publishes four layers onto one release list
-(see [versioning](versioning.md)), so a resolver that does not filter by tag prefix asks the
-repository-wide question:
+Keep `version_prefix=cli/v`. The [release list](versioning.md) includes several products.
+Without the prefix, mise can select an editor release instead of the CLI.
 
 | Without `version_prefix` | What happens |
 |---|---|
-| `github:goedelsoup/yidam@latest` | resolves `editor/v*` — `No matching asset found for platform`, because that release ships only a `.vsix` |
+| `github:goedelsoup/yidam@latest` | An `editor/v*` release contains only a `.vsix` file, so mise reports `No matching asset found for platform` |
 | `github:goedelsoup/yidam@0.6.0` | 404 on `releases/tags/goedelsoup/yidam@0.6.0` |
 
-Not `ubi:`. mise 2026.7.0 warns that backend is deprecated and removed in 2027.1.0.
-
-`tag_regex` is **not** a `github:` backend option — mise accepts it in silence and then fails
-exactly as the table above does. `version_prefix` is the one that works.
+Use the `github:` backend with `version_prefix`. It ignores `tag_regex`.
 
 **On Linux, this line needs glibc 2.39.** The backend chooses an asset by name, and prefers the
 shorter one. So it always takes the default build over the `-keyword` one. On glibc 2.35 to 2.38,
@@ -96,32 +88,27 @@ picks the keyword build for you.
 cargo binstall yidam
 ```
 
-Fetches the same prebuilt artifact the script does — it does not compile. Useful when cargo is
-already on hand and you would rather not add another package manager.
+Use this option if you already have cargo-binstall. It downloads the default build.
 
 **On Linux, binstall needs glibc 2.39.** It names the asset by target alone, so it fetches the
 default build. On glibc 2.35 to 2.38, use [the install script](#the-install-script) instead.
 
 ## Claude Desktop, as a bundle
 
-Not a channel that installs a binary you run — it installs one Claude Desktop runs, without a
-terminal anywhere in the process. Download the `.mcpb` for your machine from the
-[latest release](https://github.com/goedelsoup/yidam/releases) and drag it onto the Extensions
-pane. On Windows, take the one named `x86_64-pc-windows-msvc-keyword`. On a Mac you can also run:
+Download the `.mcpb` for your machine from the [CLI releases](https://github.com/goedelsoup/yidam/releases).
+Drag it onto the Extensions pane in Claude Desktop.
+On Windows, choose `x86_64-pc-windows-msvc-keyword`. On a Mac, you can also run the matching command below.
 
 ```sh
-open yidam-0.36.0-aarch64-apple-darwin.mcpb    # Apple silicon
-open yidam-0.36.0-x86_64-apple-darwin.mcpb     # Intel
+open yidam-0.38.0-aarch64-apple-darwin.mcpb    # Apple silicon
+open yidam-0.38.0-x86_64-apple-darwin.mcpb     # Intel
 ```
 
-The bundle is a zip holding a manifest and the light `yidam` build, and the installer asks
-which repository to serve — so nothing lands on your `PATH` and no client configuration is
-written by hand. There is no Linux bundle, because Claude Desktop does not run there. The
-Windows bundle is new in `cli/v0.36.0` and carries the [keyword build](#windows).
+Select the repository to serve when the installer asks.
+The bundle runs the MCP server inside Claude Desktop on macOS or Windows.
+For commands in a terminal, install the CLI separately. On [Windows](#windows), use the ZIP.
 
-It gives you the MCP server and nothing else. If you want to *run* `yidam` — `lint`, `status`,
-`propose` — you want one of the channels above as well. [Connecting an
-agent](mcp-server.md#claude-desktop-as-a-bundle) has the rest.
+[Configure Claude Desktop](mcp-server.md#claude-desktop-as-a-bundle).
 
 ## Windows
 
@@ -167,48 +154,36 @@ release, so keep the binary current with it.
 ## From source
 
 ```sh
-cargo install --git https://github.com/goedelsoup/yidam --tag cli/v0.36.0 --locked yidam
+cargo install --git https://github.com/goedelsoup/yidam --tag cli/v0.38.0 --locked yidam
 ```
 
-The default build needs **only a Rust toolchain**. It needs no system C library. It needs no
-ONNX Runtime install on any target but Intel macOS ([below](#check-which-build-you-have)).
+Use `--locked` to build with the dependency versions recorded in the release.
+You can also install from [crates.io](https://crates.io/crates/yidam) with `cargo install yidam`.
+That command resolves dependencies again.
 
-`--locked` builds from the lock file the tag committed, which is what makes this the same binary
-the release was built from. Without it cargo re-resolves every dependency and you get something
-that merely resembles it.
+On Linux with glibc below 2.39, [build without `vector-read`](#build-from-source-without-vector-read).
+On Intel Macs, [install ONNX Runtime](#check-which-build-you-have) for semantic search.
 
-`yidam` is also on [crates.io](https://crates.io/crates/yidam), so `cargo install yidam` works
-— but it re-resolves dependencies the same way, and pinning the tag is the reproducible form.
-
-**MSRV is Rust 1.89**, which is the toolchain this repository pins. It read 1.85 here and in
-`Cargo.toml` while every gate built 1.88 and nothing compiled the floor — an unverified promise
-rather than a lower one — so #463 raised it to the pin, where every build verifies it. The pin
-and the floor then moved to 1.89 together, in #991.
+**MSRV is Rust 1.89**, the minimum Rust version for building this release.
 
 ## Verify the install
 
 ```console
 $ yidam --version
-yidam <version> (<commit>) [reports vector-read index export-graph tonpa serve-http vault-s3 s3-vectors catalog-fetch pdf-text github-app]
+yidam <version> (<commit>) [reports vector-read index export-graph calculators-gluon source-transforms tonpa serve-http vault-s3 s3-vectors catalog-fetch pdf-text github-app]
 ```
 
-Three facts, and the third is the one that matters: the version, the commit it was built from,
-and **the features compiled into it**. The version and commit are redacted; yours are whatever
-you installed. The feature list is not an example. It is the default set, which is what every
-released artifact carries except the keyword build. That one lists everything but
-`vector-read`. A command that is absent from a build is absent because
-of that list, so it is printed on every `--version` rather than left to be discovered when a
-subcommand reports `unrecognized subcommand`.
+The first line shows the version, build commit and enabled features.
+The example shows the default build. Look for `vector-read` to check whether your build supports semantic search.
+The keyword build omits that feature.
 
-Inside a derived repository, [`yidam doctor`](troubleshooting.md) is the fuller check — it
-answers whether the running binary is the one the repository pins, whether `.yidam/bin` is
-ahead on `PATH`, and how stale the vendored prelude is.
+In a derived repository, run [`yidam doctor`](troubleshooting.md).
+Check the running binary, the order of directories on `PATH` and the age of the inherited files.
 
 ## Check which build you have
 
-The binary is partitioned by cargo feature so the common case stays cheap to install. Released
-artifacts — the script, the tap, binstall — carry the **default** set. The one exception is the
-keyword build for Linux and [Windows](#windows), below.
+Compare the features in your version output with this table.
+The keyword build for Linux and [Windows](#windows) omits `vector-read` and its alias `index`.
 
 | Feature | Adds | Build cost |
 |---|---|---|
@@ -224,76 +199,50 @@ keyword build for Linux and [Windows](#windows), below.
 | `catalog-fetch` *(default)* | `catalog fetch` against a `url` or `url_template` location. The `kind: file` path — and everything that decides *what* would be fetched — is ungated | **+0 packages**; reqwest and tokio are already here for `tonpa` and `vault-s3` |
 | `pdf-text` *(default)* | `catalog extract` taking a text reading of a PDF artifact. Lint compares a quotation with a recorded reading in every build | **+35 packages, +1.4 MB**, all pure Rust |
 | `github-app` *(default)* | `cluster land --git-auth github-app` — the lander mints a short-lived GitHub App installation token instead of pushing with a deploy key. Every check on the remote, the API URL and the flags is ungated | **+0 packages**; `ring` and `base64` are already here through reqwest's rustls |
-| `calculators-gluon` | The typed calculator arm (RFC-0042) — a calculator whose entry point is typechecked `Corpus -> Computed`, so the executor can decline it before it runs. Declared as `run = { gluon = "…" }`; a build without it parses the declaration and declines the step by name | **+71 packages, +6.8 MB.** The largest cost in this table, and the reason this one is not in the default set |
-| `source-transforms` | A source pack's `describe` and `extract` transforms (RFC-0048), run in the calculator arm's closed prelude over a JSON, XML or CSV response the host parses. Implies `calculators-gluon`. A build without it checks the rest of a pack, drafts an entry from the pack's templates and names the fields it could not fill | **+3 packages, +0.12 MB** over `calculators-gluon` |
+| `calculators-gluon` *(default)* | The typed calculator arm (RFC-0042) — a calculator whose entry point is typechecked `Corpus -> Computed`, so the executor can decline it before it runs. Declared as `run = { gluon = "…" }`; a build without it parses the declaration and declines the step by name | **+69 packages, +6.8 MB** on an Arm Mac, and up to +8.0 MB on Linux. [RFC-0048 §6](rfcs/0048-source-packs.md#6-pure-gluon-transforms) has the figure for each release target |
+| `source-transforms` *(default)* | A source pack's `describe` and `extract` transforms (RFC-0048), run in the calculator arm's closed prelude over a JSON, XML or CSV response the host parses. Implies `calculators-gluon`. A build without it checks the rest of a pack, drafts an entry from the pack's templates and names the fields it could not fill | **+1 package** (`quick-xml`) over `calculators-gluon` |
 | `symbol-pins` | Symbol-grained staleness of a pinned read (RFC-0051 §4.1): a catalog pin naming a `symbol` in a Rust, Python or TypeScript file comes due when that item changes, not when anything in its file does. A build without it reads every pin at file grain and says so on the clock line, which can only report more reads due | **+6 packages, +4.6 MB**, all MIT. tree-sitter and three grammars, each compiled from C at build time; the grammar tables are most of the size |
 | `full` | All of the above | |
 
-Two things follow from that table that are easy to get backwards.
+The default build includes `clone`, `overlay` and both server transports.
+The `vector-read` feature lets you build and read a vector index.
 
-**Deriving a repository does not need `full`.** `clone`, `overlay`, `tonpa`, both `serve`
-transports, every report and every gate are in the default set. A `--no-default-features`
-binary still serves MCP; what it does not serve is *semantic* retrieval, and it says so on every
-call rather than silently returning keyword results as though they were embeddings.
+**Intel macOS** requires ONNX Runtime 1.24 or newer for commands that use an embedding model.
+Run `brew install onnxruntime` or set `ORT_DYLIB_PATH` to an existing `libonnxruntime.dylib`.
 
-**Reading an index and building one are the same build.** Building one used to need
-`--features index`, which added LanceDB and needed protoc 31. Nothing ever read the LanceDB
-table, so it was removed, and `index build` now writes the `corpus.arrow` every reader decodes.
-Measured against this repository's lockfile with `cargo tree`: without `vector-read` the default
-set resolves 215 packages, with it 293, and the old `index` set resolved 616.
-
-**`vector-read` is a default even though it more than doubles the binary** (23 MB to 56 MB on
-aarch64 macOS), because an install that cannot build or read an index cannot do the retrieval
-the rest of the toolchain is built to feed. fastembed is taken without its OpenSSL and image
-defaults, and ONNX Runtime arrives as a prebuilt static library on every released target but
-one: `ort` publishes none for **Intel macOS**, so there yidam loads `libonnxruntime.dylib`
-(1.24 or newer) when a command first needs a model. `brew install onnxruntime` provides it, or
-point `ORT_DYLIB_PATH` at one. Every command that does not embed runs without it. Whether you
-have semantic retrieval is on `yidam --version` and in `yidam doctor`.
-
-**The default Linux release binaries need glibc 2.39 or newer.** ONNX Runtime's prebuilt
-requires it. That covers Debian 13 and Ubuntu 24.04. Debian 12, Ubuntu 22.04 and RHEL 9 are
-older. For those, each release also carries a **keyword build** of both Linux targets, named
-`yidam-<version>-<target>-keyword.tar.gz`. It needs glibc 2.35, and the install script picks it
-for you. It is the default set without `vector-read`, so it lacks three things:
+**Linux** requires glibc 2.39 or newer for the default release build.
+For glibc 2.35–2.38, use the install script. It selects `yidam-<version>-<target>-keyword.tar.gz`.
+The keyword build changes three things.
 
 - `index build` and `index push` are not in it.
 - `retrieve` over MCP is keyword-only, from a local index or a vector bucket alike, and says so.
 - A query's vector anchor falls back to keyword matching in the same way.
 
-Everything else in the default set is there. Two channels read your glibc and pick between the
-builds: the install script, and `mise run yidam-build` in a derived repository. Homebrew, mise's
-`github:` backend and binstall cannot ask a host its glibc version. They fetch the default build
-only, so each needs glibc 2.39. On glibc 2.35 to 2.38, use the install script or `yidam-build`.
-Below glibc 2.35, build from source with the first command below.
+Homebrew, the mise `github:` backend and cargo-binstall always fetch the default Linux build.
+In a derived repository, run `mise run yidam-build` to select a compatible build.
+For glibc 2.35–2.38, this task puts the keyword build in `.yidam/bin`.
+Keep that directory ahead of mise’s shims on `PATH`.
 
-A derived repository's `[tools]` block has the same limit. Its `github:` entry makes `mise install`
-fetch the default build, even on glibc 2.35 to 2.38. That copy cannot load there, but nothing
-reaches it. `yidam-build` puts the keyword build in `.yidam/bin`, which comes before mise's tools
-on PATH. That holds under `mise run`, `mise exec`, a `mise activate` shell and the editor
-extension. A mise shim is the exception: it runs the `[tools]` copy, as `mise which yidam` reports.
-If your shell or IDE puts mise's shims on PATH, put the repository's `.yidam/bin` ahead of them.
+On older Linux systems, check `[build] features` before compiling.
+Explicit requests for `vector-read`, `index` or `full` can cause linking to fail.
 
-When `yidam-build` compiles on a Linux host below glibc 2.39, it builds that same keyword set. It
-says so. A repository whose `[build] features` asks for `vector-read`, or for `index` or `full`,
-gets a warning instead. It is compiled as asked, and the link may fail.
+### Build from source without `vector-read`
 
-**`tonpa` is a default even though it costs an HTTP stack**, because it is the only feature
-whose absence broke an instruction rather than removing a capability. Without it
-`yidam tonpa add …` answered `unrecognized subcommand`, and inside a script with output
-redirected that is indistinguishable from success.
-
-To build a different set from source:
+Use this command for keyword search on Linux with glibc below 2.35.
 
 ```sh
 # The default set less the embedding model: no ONNX Runtime, keyword retrieval only.
-cargo install --git https://github.com/goedelsoup/yidam --tag cli/v0.36.0 --locked \
+cargo install --git https://github.com/goedelsoup/yidam --tag cli/v0.38.0 --locked \
   --no-default-features \
-  --features reports,tonpa,vault-s3,s3-vectors,export-graph,serve-http,catalog-fetch,pdf-text,github-app \
+  --features reports,tonpa,vault-s3,s3-vectors,export-graph,serve-http,catalog-fetch,pdf-text,github-app,calculators-gluon,source-transforms \
   yidam
+```
 
-# Everything, including the SQLite export and the gluon calculators.
-cargo install --git https://github.com/goedelsoup/yidam --tag cli/v0.36.0 --locked \
+### Build with all features
+
+```sh
+# Everything, including the SQLite export and symbol pins.
+cargo install --git https://github.com/goedelsoup/yidam --tag cli/v0.38.0 --locked \
   --features full yidam
 ```
 
@@ -303,18 +252,16 @@ of it.
 
 ## Upgrade
 
-Whichever channel installed it:
+Use the same method you used to install yidam.
 
-```sh
-brew upgrade yidam                # tap
-cargo binstall yidam              # binstall — re-run, it replaces
-curl -fsSL …/install.sh | sh      # script — re-run, it overwrites
-```
+- For Homebrew, run `brew upgrade yidam`.
+- For cargo-binstall, run `cargo binstall yidam`.
+- For the [install script](#the-install-script) or [mise](#mise), repeat the installation command.
+- For [Windows](#windows), replace the executable with the new version from the ZIP.
 
-A derived repository pins a template commit, not a CLI version, so upgrading the binary does
-not by itself change what any repository inherits. `mise run yidam-vendor-update` is the
-separate act that adopts a newer prelude; see [Versioning and releases](versioning.md) for why
-those are different layers with different lifetimes.
+A derived repository records its template commit and associated CLI release in [`.yidam.toml`](configuration.md#yidamtoml).
+Upgrading your installed CLI leaves the inherited template unchanged.
+Use `mise run yidam-vendor-update` to [update the inherited files](versioning.md).
 
 ## Uninstall
 

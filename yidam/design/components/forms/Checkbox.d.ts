@@ -1,7 +1,7 @@
 import { ChangeEventHandler } from 'react';
 
 /**
- * Custom checkbox. Checked state uses gold fill. Indeterminate state not supported —
+ * Custom checkbox. Checked state uses the action colour. Indeterminate state not supported —
  * if you need it, manage visually via the `checked` prop + custom label.
  */
 export interface CheckboxProps {

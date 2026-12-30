@@ -334,8 +334,9 @@ pub fn load(root: &Path, name: &str, local: &Graph) -> Result<(Spec, lang::Query
     let path = gathers_dir(root).join(format!("{name}.toml"));
     let text = std::fs::read_to_string(&path)
         .with_context(|| format!("no gather named `{name}` — expected {}", path.display()))?;
-    let mut spec =
-        Spec::parse(&text).with_context(|| format!("{} does not parse", path.display()))?;
+    let mut spec = Spec::parse(&text)
+        .with_context(|| format!("{} does not parse", path.display()))
+        .map_err(|e| crate::newer::explain(e, &crate::newer::PinAt::Disk(root.to_path_buf())))?;
     spec.digest = receipt::sha256(text.as_bytes());
     for (peer, corr) in &spec.peers {
         if let Some(why) = corr.problem() {
@@ -1279,22 +1280,6 @@ struct QuestionNode<'a> {
     cites: &'a [Cite],
 }
 
-fn slug(text: &str) -> String {
-    let mut out = String::new();
-    for c in text.chars() {
-        match c.is_ascii_alphanumeric() {
-            true => out.push(c.to_ascii_lowercase()),
-            false if !out.ends_with('-') => out.push('-'),
-            false => {}
-        }
-    }
-    let out = out.trim_matches('-').to_string();
-    match out.is_empty() {
-        true => "key".into(),
-        false => out,
-    }
-}
-
 /// The account of who was asked, written into every landed node: absence is part of the
 /// answer, and a reader of the node alone must be able to see it.
 fn roll_call(peers: &[PeerReport]) -> String {
@@ -1354,6 +1339,7 @@ fn peer_receipt(
         cluster: None,
         stamps_input_commit: vec![],
         pass_env: vec![],
+        deadline_seconds: None,
     };
     let mut files = vec![File {
         path: spec_path,
@@ -1444,7 +1430,10 @@ fn draft(name: &str, spec: &Spec, settled: &Settled) -> Result<Vec<Draft>> {
             cites: &d.answers,
         };
         nodes.push((
-            format!("{dir}/gather-{name}-{}.yml", slug(&d.key)),
+            format!(
+                "{dir}/gather-{name}-{}.yml",
+                crate::slug::slug(&d.key, crate::slug::Cap::None, "key")
+            ),
             yidam_core::yaml::to_string(&node)?,
             label,
             packages.into_iter().map(str::to_string).collect(),

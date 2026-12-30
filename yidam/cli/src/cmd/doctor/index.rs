@@ -156,10 +156,11 @@ pub(super) fn check_index(root: &Path) -> Answer {
 /// `ok` on a corpus that computes nothing, and it says so rather than reporting the absence as
 /// a thing to fix: fifteen of the sixteen corpora derived from this template declare no
 /// calculator, and a check that found that remarkable would be noise in all fifteen.
-pub(super) fn check_computed(root: &Path) -> Answer {
+pub(super) fn check_computed(read: &crate::corpus::Corpus) -> Answer {
     const RUN: &str = "yidam run";
+    let root = read.root();
     let signals = crate::computed::Signals::load(root);
-    let steps = match crate::cmd::run::standing(root) {
+    let steps = match crate::cmd::run::standing(read) {
         Ok(steps) => steps,
         // The manifest is the run's own contract and `yidam run` is what reports a broken one.
         // Saying so at `warn` here rather than `fail` keeps one finding in one place: a corpus

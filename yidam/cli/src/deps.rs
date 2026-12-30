@@ -66,6 +66,15 @@ pub struct Dependency {
     /// CLIs"); one from #2246 on refuses the file, since this table denies unknown keys.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub export: Option<String>,
+    /// A git remote that holds `rev`, for a machine with no sibling at `path` (#3088).
+    /// Meaningful on a pinned path only, and refused on any other form.
+    ///
+    /// `tonpa install` reads the sibling when it is there. When it is not, as on a CI runner
+    /// that checked out this repository alone, the commit is fetched from here and held to
+    /// the lock like any other. Additive, like `rev`: a CLI before it refuses the file, since
+    /// this table denies unknown keys.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub remote: Option<String>,
 }
 
 impl Dependency {
@@ -763,7 +772,17 @@ pub fn roles_digests(dir: &Path) -> anyhow::Result<std::collections::BTreeMap<St
 /// Every file under `dir` as `(path relative to dir, bytes)`, `/`-separated, as [`tree_files`]
 /// lists them.
 pub fn tree_entries(dir: &Path) -> anyhow::Result<Vec<(String, Vec<u8>)>> {
-    read_files(tree_files(dir)?)
+    tree_entries_if(dir, |_| true)
+}
+
+/// [`tree_entries`] of the files whose path `keep` accepts. No other is read.
+pub(crate) fn tree_entries_if(
+    dir: &Path,
+    keep: impl Fn(&str) -> bool,
+) -> anyhow::Result<Vec<(String, Vec<u8>)>> {
+    let mut files = tree_files(dir)?;
+    files.retain(|(rel, _)| keep(rel));
+    read_files(files)
 }
 
 /// [`tree_entries`] for a digest that is held to one taken from git's tree. A bare repository's
@@ -3099,6 +3118,7 @@ tag = "v1"
 path = "../up"
 rev = "0123abc"
 export = "exports/a.json"
+remote = "https://e.org/up.git"
 
 [index]
 merge_imported_index = true

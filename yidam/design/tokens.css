@@ -1,7 +1,7 @@
 /* The design system, as one importable thing.
  *
  * A design-tool manifest listed these files in this order when the system was synced, and
- * nothing read the list (#465). Its two consumers did not import the system; they retyped
+ * nothing read the list (goedelsoup/yidam#465). Its two consumers did not import the system; they retyped
  * it — the docs site into Starlight's variable slots, the CLI's web agent into a `:root`
  * block whose own first line admitted it was a subset. Ten of that subset's twenty-four
  * values had drifted, and `--inference-*` and `--open-*` had swapped colour families
@@ -9,7 +9,7 @@
  * the system said the reverse.
  *
  * Order matters, and this list is now the only statement of it (the manifest went with the
- * design-tool bundle in #520). `semantic.css` resolves `var(--ink-…)` and
+ * design-tool bundle in goedelsoup/yidam#520). `semantic.css` resolves `var(--ink-…)` and
  * `var(--verified-…)` from the files above it, so a reorder leaves variables resolving to
  * nothing; `build.rs` reads these imports in this order and asserts the result is a palette.
  *

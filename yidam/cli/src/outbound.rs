@@ -26,7 +26,8 @@
 //! - **Versions:** TLS 1.3 and 1.2, `rustls::ALL_VERSIONS`, as reqwest passed with no minimum
 //!   or maximum set.
 //! - **Roots:** the operating system's store, through `rustls-native-certs`, which honours
-//!   `SSL_CERT_FILE` and `SSL_CERT_DIR` before the platform store. See [`roots`].
+//!   `SSL_CERT_FILE` and `SSL_CERT_DIR` before the platform store. See [`roots`]. Read once a
+//!   run, where reqwest read it for each client (#2716). See [`Native`].
 //! - **ALPN:** `h2` then `http/1.1`. A preconfigured config is used as given, so this module
 //!   sets what reqwest would have set; without it every connection would speak HTTP/1.1.
 //!
@@ -41,10 +42,11 @@
 
 use std::io::{Read, Write};
 use std::net::{TcpStream, ToSocketAddrs};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use anyhow::{bail, Result};
+use reqwest::redirect::Policy;
 use rustls::crypto::CryptoProvider;
 use rustls::RootCertStore;
 
@@ -62,8 +64,10 @@ pub struct Options {
     pub connect_timeout: Duration,
     /// A bound on the request after that.
     pub limit: Limit,
-    /// `None` is reqwest's default, which follows up to ten redirects.
-    pub redirect: Option<reqwest::redirect::Policy>,
+    /// `None` is reqwest's default, which follows up to ten redirects to any address. A client
+    /// that signs or authenticates its requests states one, and so does `serve`'s key set:
+    /// `Policy::none()`, or [`same_origin`]. [`unfollowed`] is what such a site reports.
+    pub redirect: Option<Policy>,
 }
 
 /// How long a request may take.
@@ -81,14 +85,47 @@ pub enum Limit {
 
 /// An HTTP client for a connection that leaves this process.
 ///
-/// Loads the native root store on every call, as reqwest did on every build: the store is read
-/// where the client is made, so a certificate an operator adds is seen by the next client.
+/// The first call reads the native root store and the rest of the run uses what it found, so a
+/// certificate an operator adds is seen by the next run and not by a `serve` already running.
 pub fn client(options: Options) -> Result<reqwest::Client> {
-    build(options, roots(rustls_native_certs::load_native_certs())?)
+    build(options, native_roots()?)
 }
 
-fn build(options: Options, roots: RootCertStore) -> Result<reqwest::Client> {
+/// The native root store, as this run first found it.
+fn native_roots() -> Result<Arc<RootCertStore>> {
+    static NATIVE: Native = Native(Mutex::new(None));
+    NATIVE.get(rustls_native_certs::load_native_certs)
+}
+
+/// The root store once it has been read (#2716). Reading it opens the operating system's
+/// keychain or parses its whole bundle, and a command may build several clients.
+///
+/// A store that was refused, or that yielded nothing, is not kept: under `serve` that would make
+/// one bad read last until a restart. The lock is held while reading, so two first calls read
+/// once.
+struct Native(Mutex<Option<Arc<RootCertStore>>>);
+
+impl Native {
+    fn get(
+        &self,
+        load: impl FnOnce() -> rustls_native_certs::CertificateResult,
+    ) -> Result<Arc<RootCertStore>> {
+        let mut held = self.0.lock().unwrap_or_else(|p| p.into_inner());
+        if let Some(read) = held.as_ref() {
+            return Ok(Arc::clone(read));
+        }
+        let read = Arc::new(roots(load())?);
+        if !read.is_empty() {
+            *held = Some(Arc::clone(&read));
+        }
+        Ok(read)
+    }
+}
+
+fn build(options: Options, roots: impl Into<Arc<RootCertStore>>) -> Result<reqwest::Client> {
     let mut b = reqwest::Client::builder().use_preconfigured_tls(tls(roots)?);
+    // reqwest's default adds the address before a redirect to the request after it.
+    b = b.referer(false);
     b = b.connect_timeout(options.connect_timeout);
     b = match options.limit {
         Limit::Total(total) => b.timeout(total),
@@ -101,6 +138,60 @@ fn build(options: Options, roots: RootCertStore) -> Result<reqwest::Client> {
         b = b.redirect(redirect);
     }
     Ok(b.build()?)
+}
+
+/// Follow a redirect only where its scheme, host and port are those of the address asked. Any
+/// other is not followed, and the 3xx is the answer. [`unfollowed`] says where it pointed.
+///
+/// A default port equals the same port written out, and a host's case is not compared.
+pub fn same_origin() -> Policy {
+    Policy::custom(|attempt| {
+        let asked = attempt.previous().first();
+        let stays = asked.is_some_and(|asked| one_origin(asked, attempt.url()));
+        if attempt.previous().len() > 10 {
+            attempt.error("too many redirects")
+        } else if stays {
+            attempt.follow()
+        } else {
+            attempt.stop()
+        }
+    })
+}
+
+fn one_origin(asked: &reqwest::Url, to: &reqwest::Url) -> bool {
+    asked.origin() == to.origin()
+}
+
+/// Whether `url` holds a user name or a password, which reqwest sends as `Authorization`. The
+/// request then follows redirects as one with any other credential does: [`same_origin`].
+pub fn has_userinfo(url: &str) -> bool {
+    reqwest::Url::parse(url).is_ok_and(|u| !u.username().is_empty() || u.password().is_some())
+}
+
+/// What to say of an answer that is a redirect the client did not follow, or `None` for any
+/// other answer.
+///
+/// Names the scheme, host and port it points at and no more of the address. An answer with no
+/// `Location` points nowhere and is the caller's to describe, as any failing status is.
+pub fn unfollowed(resp: &reqwest::Response) -> Option<String> {
+    let status = resp.status();
+    if !status.is_redirection() {
+        return None;
+    }
+    let to = resp
+        .headers()
+        .get(reqwest::header::LOCATION)?
+        .to_str()
+        .ok()
+        .and_then(|l| resp.url().join(l).ok())
+        .filter(|u| u.origin().is_tuple())
+        .map_or_else(
+            || "an address that cannot be read".to_string(),
+            |u| u.origin().ascii_serialization(),
+        );
+    Some(format!(
+        "HTTP {status}, a redirect to {to}, which is not followed"
+    ))
 }
 
 /// The crypto provider every outbound connection uses.
@@ -127,7 +218,7 @@ fn provider() -> Arc<CryptoProvider> {
     Arc::new(provider)
 }
 
-fn tls(roots: RootCertStore) -> Result<rustls::ClientConfig> {
+fn tls(roots: impl Into<Arc<RootCertStore>>) -> Result<rustls::ClientConfig> {
     let mut config = rustls::ClientConfig::builder_with_provider(provider())
         .with_protocol_versions(rustls::ALL_VERSIONS)?
         .with_root_certificates(roots)
@@ -152,10 +243,10 @@ pub struct Negotiated {
 /// here uses, then report the key exchange it settled on. Nothing is sent after the handshake.
 ///
 /// reqwest does not expose the rustls connection, so a request cannot say. The roots are the
-/// native store, as [`client`] loads them: a server whose certificate does not verify has no
+/// native store, as [`client`] has them: a server whose certificate does not verify has no
 /// answer to give and the error says why.
 pub fn negotiated_group(host: &str, port: u16, timeout: Duration) -> Result<Negotiated> {
-    let config = Arc::new(tls(roots(rustls_native_certs::load_native_certs())?)?);
+    let config = Arc::new(tls(native_roots()?)?);
     probe(config, host, port, timeout)
 }
 
@@ -222,8 +313,83 @@ fn roots(loaded: rustls_native_certs::CertificateResult) -> Result<RootCertStore
     Ok(store)
 }
 
+/// Local listeners for the tests of each client's redirect rule.
+#[cfg(test)]
+pub(crate) mod listening {
+    use std::io::{Read, Write};
+    use std::sync::{Arc, Mutex};
+
+    /// A listener on a port of its own, and every request it was sent, head and body.
+    pub(crate) struct Listening {
+        pub(crate) origin: String,
+        seen: Arc<Mutex<Vec<String>>>,
+    }
+
+    impl Listening {
+        pub(crate) fn seen(&self) -> Vec<String> {
+            self.seen.lock().unwrap().clone()
+        }
+    }
+
+    /// Answer every request with what `answer` makes of it, until the test process ends. A
+    /// request is recorded before it is answered, so a client that has its answer is in `seen`.
+    pub(crate) fn listen(answer: impl Fn(&str) -> String + Send + 'static) -> Listening {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let origin = format!("http://{}", listener.local_addr().unwrap());
+        let seen = Arc::new(Mutex::new(Vec::new()));
+        let record = Arc::clone(&seen);
+        std::thread::spawn(move || {
+            for sock in listener.incoming() {
+                let mut sock = sock.unwrap();
+                let request = read_request(&mut sock);
+                record.lock().unwrap().push(request.clone());
+                let _ = sock.write_all(answer(&request).as_bytes());
+            }
+        });
+        Listening { origin, seen }
+    }
+
+    /// One request, head and body, as far as its `Content-Length` says.
+    pub(crate) fn read_request(from: &mut impl Read) -> String {
+        let mut got = Vec::new();
+        let mut buf = [0u8; 4096];
+        loop {
+            let text = String::from_utf8_lossy(&got).to_string();
+            if let Some((head, body)) = text.split_once("\r\n\r\n") {
+                let declared = head.lines().find_map(|l| {
+                    l.to_ascii_lowercase()
+                        .strip_prefix("content-length:")
+                        .and_then(|v| v.trim().parse::<usize>().ok())
+                });
+                if body.len() >= declared.unwrap_or(0) {
+                    return text;
+                }
+            }
+            match from.read(&mut buf) {
+                Ok(n) if n > 0 => got.extend_from_slice(&buf[..n]),
+                _ => return text,
+            }
+        }
+    }
+
+    pub(crate) fn ok(body: &str) -> String {
+        format!(
+            "HTTP/1.1 200 OK\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{body}",
+            body.len()
+        )
+    }
+
+    pub(crate) fn redirect(status: u16, location: &str) -> String {
+        format!(
+            "HTTP/1.1 {status} Moved\r\nlocation: {location}\r\ncontent-length: 0\r\n\
+             connection: close\r\n\r\n"
+        )
+    }
+}
+
 #[cfg(test)]
 mod tests {
+    use super::listening::{listen, ok, read_request, redirect};
     use super::*;
     use rustls::pki_types::CertificateDer;
 
@@ -271,6 +437,163 @@ mod tests {
         }
     }
 
+    fn get(url: &str, roots: RootCertStore) -> reqwest::Response {
+        let options = Options {
+            redirect: Some(same_origin()),
+            ..within(Limit::Total(Duration::from_secs(10)))
+        };
+        let client = build(options, roots).unwrap();
+        crate::runtime::block_on(async { client.get(url).bearer_auth("SENTINEL").send().await })
+            .unwrap()
+    }
+
+    #[test]
+    fn a_redirect_on_the_origin_asked_is_followed() {
+        for absolute in [false, true] {
+            let server = listen(move |request| {
+                let host = request
+                    .lines()
+                    .find_map(|l| l.strip_prefix("host: "))
+                    .unwrap();
+                match (request.starts_with("GET /moved "), absolute) {
+                    (true, _) => ok("here"),
+                    (false, true) => redirect(307, &format!("http://{host}/moved")),
+                    (false, false) => redirect(307, "/moved"),
+                }
+            });
+            let resp = get(&format!("{}/x", server.origin), RootCertStore::empty());
+            assert_eq!(resp.status(), 200, "absolute: {absolute}");
+            assert_eq!(unfollowed(&resp), None);
+            assert_eq!(server.seen().len(), 2);
+        }
+    }
+
+    #[test]
+    fn a_redirect_to_another_port_is_the_answer_and_names_only_the_origin() {
+        let other = listen(|_| ok(""));
+        let to = other.origin.replace("http://", "http://user:pass@");
+        let server = listen(move |_| redirect(302, &format!("{to}/path?key=value")));
+        let resp = get(&server.origin, RootCertStore::empty());
+        assert_eq!(resp.status(), 302);
+        assert_eq!(
+            unfollowed(&resp).unwrap(),
+            format!(
+                "HTTP 302 Found, a redirect to {}, which is not followed",
+                other.origin
+            )
+        );
+        assert_eq!(other.seen(), Vec::<String>::new());
+    }
+
+    #[test]
+    fn a_redirect_that_names_no_host_is_not_quoted() {
+        let server = listen(|_| redirect(302, "data:text/plain,value"));
+        let resp = get(&server.origin, RootCertStore::empty());
+        let said = unfollowed(&resp).unwrap();
+        assert!(said.contains("an address that cannot be read"), "{said}");
+        assert!(!said.contains("value"), "{said}");
+    }
+
+    #[test]
+    fn an_origin_is_one_only_where_scheme_host_and_port_agree() {
+        for (asked, to, stays) in [
+            ("https://a.example/x", "https://a.example/y?z=1", true),
+            ("https://a.example/x", "https://a.example:443/x", true),
+            ("https://a.example:443/x", "https://a.example/x", true),
+            ("http://a.example/x", "http://a.example:80/x", true),
+            ("https://a.example/x", "https://A.Example/x", true),
+            ("https://a.example:8443/x", "https://a.example:8443/y", true),
+            ("https://a.example/x", "http://a.example/x", false),
+            ("https://a.example/x", "http://a.example:443/x", false),
+            ("https://a.example:8443/x", "http://a.example:8443/x", false),
+            ("http://a.example/x", "https://a.example/x", false),
+            ("https://a.example/x", "https://a.example:8443/x", false),
+            ("https://a.example/x", "https://b.example/x", false),
+            ("https://a.example/x", "https://sub.a.example/x", false),
+        ] {
+            let url = |u: &str| reqwest::Url::parse(u).unwrap();
+            assert_eq!(one_origin(&url(asked), &url(to)), stays, "{asked} -> {to}");
+        }
+    }
+
+    #[test]
+    fn a_user_name_or_a_password_is_userinfo_and_an_at_sign_elsewhere_is_not() {
+        for (url, has) in [
+            ("https://user:pass@a.example/x", true),
+            ("https://user@a.example/x", true),
+            ("https://:pass@a.example/x", true),
+            ("https://a.example/x", false),
+            ("https://a.example/x@y?to=u:p@b.example", false),
+            ("https://a.example/web/https://u:p@b.example/", false),
+            ("not an address", false),
+        ] {
+            assert_eq!(has_userinfo(url), has, "{url}");
+        }
+    }
+
+    /// Under each redirect rule a site may state, and with a query in the address asked.
+    #[test]
+    fn a_followed_redirect_sends_no_referer() {
+        for rule in [None, Some(same_origin()), Some(Policy::default())] {
+            let server = listen(|request| match request.starts_with("GET /moved ") {
+                true => ok("here"),
+                false => redirect(302, "/moved"),
+            });
+            let options = Options {
+                redirect: rule,
+                ..within(Limit::Total(Duration::from_secs(10)))
+            };
+            let client = build(options, RootCertStore::empty()).unwrap();
+            let url = format!("{}/x?key=value", server.origin);
+            let resp = crate::runtime::block_on(async { client.get(&url).send().await }).unwrap();
+            assert_eq!(resp.status(), 200);
+            let seen = server.seen();
+            assert_eq!(seen.len(), 2);
+            assert!(
+                !seen[1].to_ascii_lowercase().contains("referer"),
+                "{seen:?}"
+            );
+        }
+    }
+
+    /// One port that answers both schemes: over TLS with a redirect to itself under `http`, and
+    /// in plain text with a 200. Only the scheme differs, and that is enough.
+    #[test]
+    fn a_redirect_from_https_to_http_on_one_port_is_not_followed() {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let at = listener.local_addr().unwrap();
+        let plain = Arc::new(std::sync::Mutex::new(Vec::new()));
+        let record = Arc::clone(&plain);
+        std::thread::spawn(move || {
+            for sock in listener.incoming() {
+                let mut sock = sock.unwrap();
+                let mut first = [0u8; 1];
+                sock.peek(&mut first).unwrap();
+                // 0x16 opens a TLS handshake record.
+                if first[0] == 0x16 {
+                    let tls = server(classical_groups(), rustls::ALL_VERSIONS);
+                    let mut tls = rustls::StreamOwned::new(tls, sock);
+                    read_request(&mut tls);
+                    let _ = tls.write_all(redirect(307, &format!("http://{at}/")).as_bytes());
+                    tls.conn.send_close_notify();
+                    let _ = tls.flush();
+                } else {
+                    record.lock().unwrap().push(read_request(&mut sock));
+                    let _ = sock.write_all(ok("").as_bytes());
+                }
+            }
+        });
+        let loaded = rustls_native_certs::load_certs_from_paths(Some(&private_ca()), None);
+        let resp = get(&format!("https://{at}/"), roots(loaded).unwrap());
+        assert_eq!(*plain.lock().unwrap(), Vec::<String>::new());
+        assert_eq!(resp.status(), 307);
+        let said = unfollowed(&resp).unwrap();
+        assert!(
+            said.contains(&format!("a redirect to http://{at},")),
+            "{said}"
+        );
+    }
+
     #[test]
     fn a_ca_named_by_path_becomes_a_root() {
         let loaded = rustls_native_certs::load_certs_from_paths(Some(&private_ca()), None);
@@ -305,6 +628,29 @@ mod tests {
         let mut loaded = rustls_native_certs::load_certs_from_paths(Some(&private_ca()), None);
         loaded.certs.push(CertificateDer::from(vec![0u8; 4]));
         assert_eq!(roots(loaded).unwrap().len(), 1);
+    }
+
+    /// Every client of a run shares one reading of the store (#2716), and a reading that failed
+    /// or found nothing is not the one shared.
+    #[test]
+    fn the_root_store_is_read_once_and_a_bad_reading_is_not_kept() {
+        let native = Native(Mutex::new(None));
+        let good = || rustls_native_certs::load_certs_from_paths(Some(&private_ca()), None);
+        let mut unparseable = rustls_native_certs::CertificateResult::default();
+        unparseable.certs.push(CertificateDer::from(vec![0u8; 4]));
+        native.get(|| unparseable).unwrap_err();
+        assert!(native.get(Default::default).unwrap().is_empty());
+        let first = native.get(good).unwrap();
+        assert_eq!(first.len(), 1);
+        let again = native.get(|| panic!("the store was read again")).unwrap();
+        assert!(Arc::ptr_eq(&first, &again));
+    }
+
+    /// The reading [`client`] uses is shared, where this machine has a root store to read.
+    #[test]
+    fn the_native_roots_are_one_reading_for_the_whole_run() {
+        let (first, again) = (native_roots().unwrap(), native_roots().unwrap());
+        assert!(first.is_empty() || Arc::ptr_eq(&first, &again));
     }
 
     #[test]
@@ -527,8 +873,7 @@ mod tests {
     #[ignore = "reaches AWS and GitHub over the network"]
     fn live_endpoints_negotiate_the_hybrid_or_fall_back() {
         fn negotiate(host: &str) -> rustls::NamedGroup {
-            let config =
-                Arc::new(tls(roots(rustls_native_certs::load_native_certs()).unwrap()).unwrap());
+            let config = Arc::new(tls(native_roots().unwrap()).unwrap());
             let name = rustls::pki_types::ServerName::try_from(host.to_string()).unwrap();
             let mut conn = rustls::ClientConnection::new(config, name).unwrap();
             let mut sock = std::net::TcpStream::connect((host, 443)).unwrap();

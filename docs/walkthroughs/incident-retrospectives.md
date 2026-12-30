@@ -4,10 +4,25 @@
 able to say which contributing factors keep coming back, or which fixes nobody ever checked.*
 
 The corpus is [`examples/incidents/`](../../examples/incidents/README.md) — thirteen instances
-across four classes, and the only example here that ships a **history**. Every transcript is
+across four classes, with a **history** you can replay. Every transcript is
 output from a run against it.
 
-[Browse this corpus as a page](https://goedelsoup.github.io/yidam/main/corpora/incidents/), with nothing installed.
+[Browse this corpus as a page](https://yidam.goedelsoup.io/docs/main/corpora/incidents/), with nothing installed.
+
+<details>
+<summary>Runnable example · Set up incidents locally</summary>
+
+[Install the CLI](../installation.md). Start in a new, empty directory outside your projects. Use a shell with Git identity configured.
+
+```sh
+git init -q -b main incidents && cd incidents
+yidam init --example incidents
+(cd .. && git init -q -b main cloud-inventory && cd cloud-inventory && yidam init --example cloud-inventory)
+```
+
+The CLI restores the incident history for `yidam replay`. The last command adds the inventory for the cross-repository questions. Run the walkthrough commands from `incidents`.
+
+</details>
 
 ## The work, before a corpus
 

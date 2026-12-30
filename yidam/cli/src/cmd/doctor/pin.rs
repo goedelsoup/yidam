@@ -1,4 +1,5 @@
 use super::*;
+use crate::provenance::Pin;
 
 /// How old a pin may get before it is worth a word.
 ///
@@ -47,7 +48,7 @@ pub(super) fn check_provenance(root: &Path) -> Answer {
             ))
         };
     };
-    let pin = ManifestPin::parse(&text);
+    let pin = Pin::parse(&text).unwrap_or_default();
     match pin.commit.as_deref() {
         Some(commit) if commit != "unknown" => Answer::ok(format!(
             "pinned {} ({})",
@@ -113,9 +114,7 @@ pub(super) fn check_binary(root: &Path, running: Option<&Path>) -> Answer {
 /// rather than reported twice.
 pub(super) fn check_build_commit(root: &Path, built: &str) -> Answer {
     const BUILD: &str = "mise run yidam-build";
-    let pin = std::fs::read_to_string(root.join(MANIFEST))
-        .map(|t| ManifestPin::parse(&t))
-        .unwrap_or_default();
+    let pin = Pin::at(root).unwrap_or_default();
     let Some(pinned) = pin
         .commit
         .map(|c| c.trim().to_ascii_lowercase())
@@ -297,9 +296,7 @@ pub(super) fn check_prelude(root: &Path, today: i64) -> Answer {
             ))
         };
     }
-    let pin = std::fs::read_to_string(root.join(MANIFEST))
-        .map(|t| ManifestPin::parse(&t))
-        .unwrap_or_default();
+    let pin = Pin::at(root).unwrap_or_default();
     let Some(committed) = pin.committed.filter(|c| c != "unknown") else {
         return Answer::warn(
             format!("{MANIFEST} records no pin date — age is unknowable"),
@@ -320,41 +317,6 @@ pub(super) fn check_prelude(root: &Path, today: i64) -> Answer {
         )
     } else {
         Answer::ok(format!("{age}; {ORIGIN}"))
-    }
-}
-
-// ── .yidam.toml ───────────────────────────────────────────────────────────────
-
-/// The fields of `.yidam.toml` this command reads.
-///
-/// Parsed with `toml` rather than the `sed` the mise tasks use, because this is the one
-/// consumer that can afford a real parser and the tasks are not. A key it does not name is
-/// ignored: a pin written before `cli/v0.37.0` has `template`, and may keep it for a while.
-#[derive(Debug, Default)]
-pub(super) struct ManifestPin {
-    commit: Option<String>,
-    committed: Option<String>,
-    /// The release this pin names (RFC-0065 §1). `None` on a pin written before it.
-    pub(super) release: Option<String>,
-}
-
-impl ManifestPin {
-    pub(super) fn parse(text: &str) -> Self {
-        let Ok(value) = toml::from_str::<toml::Value>(text) else {
-            return Self::default();
-        };
-        let field = |k: &str| {
-            value
-                .get("yidam")
-                .and_then(|y| y.get(k))
-                .and_then(|v| v.as_str())
-                .map(str::to_string)
-        };
-        Self {
-            commit: field("commit"),
-            committed: field("committed"),
-            release: field("release"),
-        }
     }
 }
 

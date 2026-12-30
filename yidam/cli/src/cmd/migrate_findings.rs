@@ -60,10 +60,17 @@
 
 use std::path::Path;
 
+use super::migrate::refused;
+use super::migrate::write_record;
 use super::migrate::MigrateReport;
+use super::migrate_op::{Counted, Kind, Migration, Site};
 use super::propose::draft::{marked, strip, Marked, MARKER};
+use super::rename_filters::Change;
 use crate::findings::{self, Finding};
 use crate::paths::yidam_catalog_dir;
+use std::collections::BTreeMap;
+use std::collections::BTreeSet;
+use std::fmt::Write as _;
 
 /// The sentence a released binary wrapped every finding in.
 ///
@@ -138,7 +145,8 @@ pub(crate) fn reconstruct(m: &Marked) -> Option<Finding> {
 /// changes nothing else, so a catalog entry with no frontmatter costs a misplaced block. This
 /// *removes the prose in the same breath*, so the same case would cost the question itself.
 fn writable(file: &str, text: &str) -> bool {
-    if file.ends_with(".md") && !text.trim_start_matches('\n').starts_with("---\n") {
+    let header = || crate::parse::split_frontmatter(text.trim_start_matches('\n'));
+    if file.ends_with(".md") && !matches!(header(), Ok(Some(_))) {
         return false;
     }
     findings::write(text, &findings::parse(text)).is_some()
@@ -272,9 +280,141 @@ pub(crate) fn summary(report: &MigrateReport) -> String {
     )
 }
 
+/// `migrate findings`: every paragraph an earlier `propose` spliced into prose becomes a record.
+pub(crate) struct Op;
+
+impl<'a> Migration<'a> for Op {
+    fn kind(&self) -> Kind {
+        Kind::Findings
+    }
+    fn summary(&self) -> String {
+        // Replaced once planned, and a stable form that does not begin with the operation's
+        // own name, both for the reasons `migrate references` gives.
+        "legacy propose paragraphs into records".to_string()
+    }
+    fn changes_a_class(&self) -> bool {
+        false
+    }
+    fn lifts(&self) -> &'static [&'static super::migrate_lifts::Lift] {
+        &[&super::migrate_lifts::FINDINGS]
+    }
+    fn restructures(&self) -> bool {
+        false
+    }
+    fn plan(&self, at: Site<'_>, report: &mut MigrateReport) {
+        plan(at.root, at.corpus, report);
+        report.summary = summary(report);
+    }
+    fn goal_changes(&self, _: Site<'_>, _: &MigrateReport) -> Vec<Change<'a>> {
+        vec![]
+    }
+    fn renames_class(&self) -> Option<(&'a str, &'a str)> {
+        None
+    }
+    fn counted(&self, report: &MigrateReport) -> Counted {
+        // It makes no edits at all: its unit is a paragraph replaced by a record, and
+        // counting edits would report that it did nothing.
+        let nodes: BTreeSet<&str> = report.findings.iter().map(|l| l.node.as_str()).collect();
+        Counted {
+            count: report.findings.len(),
+            unit: "finding",
+            files: nodes.len(),
+        }
+    }
+    // It removes a paragraph from a block scalar *and* writes a record elsewhere in the
+    // document. That is a whole-file rewrite rather than a smaller edit, which is why it did
+    // not fit in #712.
+    fn apply(&self, at: Site<'_>, report: &mut MigrateReport) -> anyhow::Result<()> {
+        if report.findings.is_empty() {
+            return Ok(());
+        }
+        apply(at.root, at.corpus, report)?;
+        if !report.blocked.is_empty() {
+            return Ok(());
+        }
+        let files: BTreeSet<String> = report.findings.iter().map(|l| l.node.clone()).collect();
+        write_record(at.root, self.kind(), report, files.into_iter().collect())
+    }
+    fn render(report: &MigrateReport) -> String {
+        refused(report).unwrap_or_else(|| render(report))
+    }
+}
+
+/// A findings lift, by node rather than by finding.
+///
+/// One line per node, as `migrate references` renders its own and for the same reason: a reader deciding
+/// whether to apply this is asking which nodes change and what question moves on each.
+fn render(r: &MigrateReport) -> String {
+    if r.findings.is_empty() {
+        // Not "would migrate 0": this ran, and the corpus holding no legacy paragraph is the
+        // answer rather than the absence of one.
+        let mut out =
+            "Nothing to lift — no node carries a paragraph an earlier `propose` wrote.".to_string();
+        if r.prose_findings > 0 {
+            let _ = write!(
+                out,
+                "\n{} paragraph(s) reworded past recognition, left as prose.",
+                r.prose_findings
+            );
+        }
+        return out;
+    }
+    let mut by_node: BTreeMap<&str, Vec<&str>> = Default::default();
+    for l in &r.findings {
+        by_node.entry(&l.node).or_default().push(&l.check);
+    }
+    let mut out = format!(
+        "{} {}\n{} finding(s) across {} node(s)\n",
+        if r.applied {
+            "Migrated"
+        } else {
+            "Would migrate"
+        },
+        r.summary,
+        r.findings.len(),
+        by_node.len(),
+    );
+    for (node, checks) in &by_node {
+        let _ = writeln!(out, "  {node}  {}", checks.join(", "));
+    }
+    if r.prose_findings > 0 {
+        let _ = write!(
+            out,
+            "\n{} paragraph(s) reworded past recognition and left as prose. Those sentences are \
+             the author's now, and this migration will not guess where its own words ended.\n",
+            r.prose_findings
+        );
+    }
+    if !r.record.is_empty() {
+        let _ = write!(out, "\nrecord: {}", r.record);
+    }
+    out.push_str(&super::to_stage::render(&r.to_stage, &r.commit_subject));
+    out.trim_end().to_string()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// #2703: the opening fence was tested as the bytes `---\n`, so a CRLF entry, or one with a
+    /// blank after the dashes, was called unwritable while `propose` wrote a record into it.
+    #[test]
+    fn an_entry_is_writable_wherever_the_parser_reads_its_header() {
+        for text in [
+            "---\nname: a\n---\n\nBody.\n",
+            "---\r\nname: a\r\n---\r\n\r\nBody.\r\n",
+            "--- \nname: a\n---\n\nBody.\n",
+            "\n---\nname: a\n---\n\nBody.\n",
+        ] {
+            assert!(
+                crate::parse::parse_frontmatter(text).name.is_some(),
+                "{text:?}"
+            );
+            assert!(writable("catalog/a.md", text), "{text:?}");
+        }
+        assert!(!writable("catalog/a.md", "No header.\n"));
+        assert!(!writable("catalog/a.md", "---\nname: a\n"));
+    }
 
     const NODE: &str = "class: gage\nlabel: Canyon\ndescription: |\n  It measures flow.\nproperties:\n  claim_tag: verified\n";
 

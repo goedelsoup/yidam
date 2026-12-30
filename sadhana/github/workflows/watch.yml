@@ -118,7 +118,7 @@ jobs:
           set -euo pipefail
           if git ls-files --error-unmatch "$LEDGER" > /dev/null 2>&1; then
             echo "::error::$LEDGER is on this branch. The ledger now lives on $LEDGER_BRANCH."
-            echo "::error::Move it with the commands under \"The watch ledger moves\" in docs/upgrading.md."
+            echo "::error::Move it with the commands under \"The watch ledger moves\" in the template's docs/upgrading-0-25-to-0-29.md."
             exit 1
           fi
           if ! git fetch -q --depth=1 origin "$LEDGER_BRANCH"; then

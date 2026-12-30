@@ -7,7 +7,9 @@
   - RFC-0019 (`cites:` and its `commit:` pin, the precedent for a pin that `lint` resolves and that moves)
   - RFC-0023 (the `artifacts:` record and its SHA-256 digest, which this leaves alone for bytes a corpus fetched)
   - RFC-0034 (a citation into a file the corpus owns, which this extends to a file the corpus's own repository, or a sibling's, owns)
-  - RFC-0035 and #1491/#1495 (the coverage clock, which §6 extends to a registry kept as code)
+  - RFC-0035 (class extent)
+  - #1491 (the coverage clock, which §6 extends to a registry kept as code)
+  - #1495 (`scope`, `matches` and excluded members)
   - RFC-0046 (the quotation's optional `sha256` pin, the other place a read is dated by its bytes)
   - RFC-0048 (the closed location-kind set, which this keeps closed)
 - **Versioning layers touched:** template (`guidelines/directories.md` documents the three new fields on a `file` location) / tooling (a pinned read in the catalog clock and the superseded clock, six lint checks, `[[due.coverage]]` reads TOML and gains `orphans`, one migration). No MCP change. No SDK parity change: the SDKs read catalog frontmatter as a mapping and carry the new keys through untouched. One non-default feature, `symbol-pins` (§4.1), carries the only native dependency.
@@ -189,6 +191,25 @@ the two object ids differ. The nodes that cite the entry and were last touched b
 are then owed a re-read, by the clock's existing rule. If the ids match, the move supersedes
 nothing. Re-dating a read whose code did not change no longer asks anything of the nodes that
 cite it, and the catalog clock never asked for that re-read in the first place.
+
+> **Amended 2026-12-28 (#2874): the clock can look past the citing node.** The clock came from #1200
+> and has no RFC of its own, so the rule is recorded here. Reviewing every citing node made the row
+> read `ok` while a conclusion resting on them stood unread.
+>
+> - **Which relationships mean "rests on": the ones the corpus names**, in `[due] rests_on`, from
+>   those its classes declare. A class edge has a name, a target and a direction, and nothing that
+>   says it carries support. Following every declared relationship reached a median of 10 to 737
+>   nodes a source over eight derived corpora. With none named the clock is unchanged.
+> - **Depth: no limit.** Each node is entered once, which ends a cycle. Over the same corpora a
+>   named relationship ran out within three hops, so a limit would shorten nothing and could hide a
+>   conclusion. The text report shows 20, and JSON lists all.
+> - **What discharges a dependent: a commit touching it at or after one that touched the citing node
+>   its path starts from**, both after the version. That is this clock's any-touch rule and keeps
+>   its weakness: a punctuation fix clears it, and a node that still holds needs an edit saying so.
+>   Every node on a chain is measured against the citing node, not the one before it.
+> - **`--strict` fails on one.** It is owed as a citing node is, and only where the corpus asked.
+>
+> The last three were chosen by the implementer for the owner to confirm.
 
 This is what replaces the hand-written `refresh:`. The person still re-reads, but only when `due`
 names an entry whose code changed. When they do, the nodes that rest on that entry are listed

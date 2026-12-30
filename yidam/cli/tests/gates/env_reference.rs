@@ -23,7 +23,8 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use regex::Regex;
 use yidam::env::{
-    Empty, Kind, Type, Var, CREDENTIAL_SUFFIXES, INDEX_PREFIX, REGISTRY, VAULT_PREFIX,
+    Empty, Kind, Type, Var, CREDENTIAL_SUFFIXES, INDEX_PREFIX, REGISTRY, TONPA_TOKEN_PREFIX,
+    VAULT_PREFIX,
 };
 
 use crate::common::{repo_root, tracked_under};
@@ -131,7 +132,8 @@ pub(crate) fn registered() -> BTreeMap<&'static str, &'static Var> {
 }
 
 /// The credential families the CLI builds names in, in the form the page writes them.
-/// `AWS_` is not here: each of its names is registered on its own.
+/// `AWS_` is not here: each of its names is registered on its own. The last is one
+/// dependency's own tonpa token, which has no suffix.
 fn families() -> BTreeSet<String> {
     CREDENTIAL_SUFFIXES
         .iter()
@@ -141,6 +143,7 @@ fn families() -> BTreeSet<String> {
                 format!("{INDEX_PREFIX}{s}"),
             ]
         })
+        .chain([format!("{TONPA_TOKEN_PREFIX}<NAME>")])
         .collect()
 }
 

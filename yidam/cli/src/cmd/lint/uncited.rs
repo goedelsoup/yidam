@@ -19,7 +19,9 @@ use crate::corpus::{normalize, resolve_target, DecisionRecord, Node, Source};
 /// A generator's link is not a person's citation. `yidam decisions-log` writes a row linking
 /// every record into `.yidam/decisions/README.md`. Counting those rows would cite every record
 /// in a corpus that runs it, and the check would never report anything there.
-fn generated_lines(files: &[(String, String)]) -> HashMap<&str, Vec<(usize, usize)>> {
+fn generated_lines<'a>(
+    files: &'a [(String, std::borrow::Cow<'_, str>)],
+) -> HashMap<&'a str, Vec<(usize, usize)>> {
     let line_of = |text: &str, at: usize| text[..at].matches('\n').count() + 1;
     files
         .iter()
@@ -41,7 +43,10 @@ fn generated_lines(files: &[(String, String)]) -> HashMap<&str, Vec<(usize, usiz
 /// implements it, or a link from a crate's README, which carries the same text. What follows
 /// the stem may be `.yml`, `.yaml` or anything that cannot continue a name. A name that only
 /// begins with a record's stem does not name it.
-fn mentioned(texts: &[(String, String)], name: impl Fn(&str) -> Vec<usize>) -> Vec<(usize, &str)> {
+fn mentioned<'a>(
+    texts: &'a [(String, std::borrow::Cow<'_, str>)],
+    name: impl Fn(&str) -> Vec<usize>,
+) -> Vec<(usize, &'a str)> {
     const AT: &str = "decisions/";
     let mut out = Vec::new();
     for (rel, text) in texts {
@@ -112,7 +117,7 @@ pub fn decision_uncited(
     decisions: &[DecisionRecord],
     nodes: &[Node],
     links: &[ProseLink],
-    texts: &[(String, String)],
+    texts: &[(String, std::borrow::Cow<'_, str>)],
 ) -> Check {
     let by_path: HashMap<PathBuf, usize> = decisions
         .iter()
@@ -427,7 +432,7 @@ mod tests {
                     | [a](a.yml) | x |\n<!-- /REGEN -->\nWritten: [c](c.yml)\n";
         let links = links_in(rel, text);
         assert_eq!(links.len(), 3, "fixture: every link is read as prose");
-        let files = vec![(rel.to_string(), text.to_string())];
+        let files = vec![(rel.to_string(), text.to_string().into())];
         let decisions = vec![
             decision("a", "id: a\n"),
             decision("b", "id: b\n"),
@@ -438,10 +443,10 @@ mod tests {
     }
 
     /// The files a repository authors, as [`decision_uncited`] is handed them.
-    fn texts(files: &[(&str, &str)]) -> Vec<(String, String)> {
+    fn texts(files: &[(&str, &str)]) -> Vec<(String, std::borrow::Cow<'static, str>)> {
         files
             .iter()
-            .map(|(rel, text)| (rel.to_string(), text.to_string()))
+            .map(|(rel, text)| (rel.to_string(), text.to_string().into()))
             .collect()
     }
 

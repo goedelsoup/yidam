@@ -36,12 +36,9 @@ pub fn working_corpus() -> Result<PathBuf> {
 pub fn repo_root() -> Result<PathBuf> {
     // `Git::here()`, not `Git::new(dir)`: this *is* the question "which repository is this
     // process standing in", so it is the one caller with no directory to name.
-    match crate::git::Git::here()
-        .args(["rev-parse", "--show-toplevel"])
-        .try_run()
-    {
-        Some(top) if !top.is_empty() => Ok(PathBuf::from(top)),
-        _ => std::env::current_dir().context("current dir fallback"),
+    match crate::git::toplevel(crate::git::Git::here()) {
+        Some(top) => Ok(top),
+        None => std::env::current_dir().context("current dir fallback"),
     }
 }
 
@@ -192,6 +189,23 @@ pub fn named_root(dir: &Path) -> PathBuf {
     std::path::absolute(dir)
         .map(|abs| crate::corpus::normalize(&abs))
         .unwrap_or_else(|_| dir.to_path_buf())
+}
+
+/// The directory whose `.yidam.toml` a command about the pin reads.
+///
+/// A root that is named is a corpus, by [`resolve_root`]'s rule. With none named it is the
+/// nearest directory at or above this one that holds the pin or a `.yidam/`, and not git's
+/// toplevel: `yidam-vendor-status` runs in the directory of the `mise.toml`, which may be below
+/// it, and in a fresh `yidam clone`, which has a pin and no `.yidam/` yet.
+pub(crate) fn pinned_root(explicit: Option<&Path>, env: &Env) -> Result<PathBuf> {
+    if explicit.is_some() || env.path(&env::ROOT).is_some() {
+        return resolve_root_noted(explicit, env);
+    }
+    let here = std::env::current_dir().context("reading the working directory")?;
+    let holds =
+        |d: &&Path| d.join(crate::provenance::MANIFEST).is_file() || d.join(".yidam").is_dir();
+    let nearest = here.ancestors().find(holds).map(Path::to_path_buf);
+    Ok(nearest.unwrap_or(here))
 }
 
 /// A repository `yidam clone` made, in which no bootstrap has run yet.
@@ -903,37 +917,28 @@ pub fn running_binary_note() -> String {
 
 /// A path as the forward-slash string a report, an id or a comparison reads (#1637).
 ///
-/// Lossy first, then every `\` becomes `/` — the conversion forty-three call sites wrote
-/// inline. It is not a normalization: `./`, `..` and a trailing separator survive, and on a
-/// Unix filesystem a backslash that is part of a file name is rewritten too, exactly as the
-/// inline form did. `tests/gates/path_separators.rs` holds the inline form to the one copy
-/// in [`slash_str`].
+/// The separator is rewritten on Windows only. Elsewhere `\` is a character a file name may
+/// hold, and a name that lost it is another file's (#2952). It is not a normalization: `./`,
+/// `..` and a trailing separator survive. `tests/gates/path_separators.rs` holds the inline
+/// form to the one copy in [`slash_str`].
 pub fn slash(p: &Path) -> String {
-    slash_str(&p.to_string_lossy())
+    match cfg!(windows) {
+        true => slash_str(&p.to_string_lossy()),
+        false => p.to_string_lossy().into_owned(),
+    }
 }
 
-/// [`slash`] for a path already held as a string, such as a node's `rel` or a declared path
-/// read from a file. Kept separate so that a string is not round-tripped through [`Path`] to
-/// reach the same `replace`.
+/// Every `\` in text as `/`, on every system: for a path somebody wrote, such as a link's target
+/// (#1951) or a declared path, which a Mac and Windows have to read alike. A path this machine
+/// gave is [`slash`]'s.
 pub fn slash_str(s: &str) -> String {
     s.replace('\\', "/")
 }
 
-/// `path` relative to `root`, as the string an id, a finding and a baseline key are written in.
-///
-/// The separator is rewritten on Windows only. Elsewhere `\` is a character a file name may
-/// hold, and a path read off the disk there keeps it.
+/// `path` relative to `root`, as the string an id, a finding and a baseline key are written in:
+/// [`slash`] of what is below `root`.
 pub fn rel_to(root: &Path, path: &Path) -> String {
-    on_disk(path.strip_prefix(root).unwrap_or(path))
-}
-
-/// A path read off this machine's disk, with its separators as `/`: [`slash`] on Windows, and
-/// the path as it is elsewhere.
-pub fn on_disk(path: &Path) -> String {
-    match cfg!(windows) {
-        true => slash(path),
-        false => path.to_string_lossy().into_owned(),
-    }
+    slash(path.strip_prefix(root).unwrap_or(path))
 }
 
 /// Why a path a corpus file declares cannot be read as relative with `/` between its segments,
@@ -965,7 +970,7 @@ pub fn foreign_path(path: &str) -> Option<&'static str> {
 pub fn to_url_path(path: &Path) -> String {
     match cfg!(windows) {
         true => windows_url_path(&slash(path)),
-        false => path.to_string_lossy().into_owned(),
+        false => slash(path),
     }
 }
 
@@ -1102,10 +1107,12 @@ mod slash_tests {
     use super::*;
 
     #[test]
-    fn both_entry_points_turn_every_backslash_and_nothing_else() {
+    fn text_loses_every_backslash_and_a_path_loses_its_separators() {
         assert_eq!(slash_str(r"a\b\c.yml"), "a/b/c.yml");
         assert_eq!(slash_str("./a/../b/"), "./a/../b/");
-        assert_eq!(slash(Path::new(r"x\y")), "x/y");
+        let path = if cfg!(windows) { "x/y" } else { r"x\y" };
+        assert_eq!(slash(Path::new(r"x\y")), path);
+        assert_eq!(rel_to(Path::new("a"), &Path::new("a").join(r"x\y")), path);
         assert_eq!(slash(Path::new("")), "");
     }
 }

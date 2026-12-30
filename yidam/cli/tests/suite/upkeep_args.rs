@@ -260,6 +260,8 @@ fn overlay_target_backfill_and_its_ref_are_the_ones_the_scan_shows() {
             t.as_os_str(),
             "--backfill-ref".as_ref(),
             first.as_ref(),
+            "--ref".as_ref(),
+            "HEAD".as_ref(),
         ],
     );
     assert_eq!(code, 0, "{stdout}{stderr}");
@@ -282,7 +284,12 @@ fn overlay_scans_nothing_unless_asked_and_everything_without_a_ref() {
     commit(plain.path(), "a.txt", "a\n", "decide: the first");
     let (stdout, stderr, code) = yidam_in(
         &common::repo_root(),
-        &["overlay".as_ref(), plain.path().as_os_str()],
+        &[
+            "overlay".as_ref(),
+            plain.path().as_os_str(),
+            "--ref".as_ref(),
+            "HEAD".as_ref(),
+        ],
     );
     assert_eq!(code, 0, "{stdout}{stderr}");
     assert!(!stdout.contains("Backfill:"), "{stdout}");
@@ -296,6 +303,8 @@ fn overlay_scans_nothing_unless_asked_and_everything_without_a_ref() {
             "overlay".as_ref(),
             whole.path().as_os_str(),
             "--backfill".as_ref(),
+            "--ref".as_ref(),
+            "HEAD".as_ref(),
         ],
     );
     assert_eq!(code, 0, "{stdout}{stderr}");

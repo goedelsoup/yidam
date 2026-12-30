@@ -1,14 +1,8 @@
 # Sharing a derivation
 
-*How one derived corpus is published, how another consumes it, and what changes — and
-pointedly does not change — once it has.*
-
-A yidam corpus is built by one repository's sangha, under one ontology, with one revision
-history. Composition is what makes it useful to anyone else: a `.yiz` bundle leaves the
-repository that built it and is read somewhere that did not.
-
-That crossing is the whole subject of this document. Everything below is either a mechanism
-for making it happen or a limit on what it is allowed to mean.
+Publish a `.yiz` bundle so another repository can search your corpus and cite its claims.
+Install someone else’s bundle as a dependency to use their work alongside yours.
+Each corpus keeps its own ontology, electors and revision history.
 
 ## Producer and consumer, side by side
 
@@ -31,6 +25,7 @@ corpus/<name>.ont.yml      class schemas
 corpus/<class>/<name>.yml  instances
 skills/<name>.md           skills
 decisions/<name>.yml       decision records
+roles/<role>/<path>        every file of every role, but those with a dot-named part
 index/corpus.md            rendered instance table
 index/graph.md             graph integrity report
 index/decisions.md         rendered decisions table
@@ -40,10 +35,16 @@ index/meta.json            vector index metadata, if an index was present
 index/embed.config.json    embedding reproducibility contract, if an index was present
 ```
 
-`manifest.yml` carries `bundle_version`, `commit`, `genesis`, `genesis_hash`,
-`generated_at`, `domain`, and counts of `classes`, `instances`, `skills` and `decisions`,
-plus `vector_index_model` — which is `null` when the bundle carries no index. It carries
-`public_base` only where the corpus declares one.
+**A dot-named file in a role is left out.** That is a file such as `.DS_Store` or an editor's
+`.role.toml.swp`, and every file below a directory such as `.cache/`. A fixture, judge, measure or
+role that a consumer needs must have a name with no leading dot. A left-out fixture is not reported
+to the bundle's consumer. A dependency pinned to a commit keeps the dot-named files that commit
+holds.
+
+The manifest (`manifest.yml`) records `bundle_version`, `commit`, `genesis`, `genesis_hash`, `generated_at` and `domain`.
+It also counts `classes`, `instances`, `skills` and `decisions`.
+Without an index, `vector_index_model` is `null`.
+The manifest includes `public_base` only if the corpus declares one.
 
 It carries `uncommitted: true` where `commit` does not hold what the bundle does. That is a class,
 instance, skill, decision or role file with an edit that is not committed. A file that was never
@@ -94,26 +95,19 @@ against. That absence is load-bearing and the section on citation returns to it.
 
 ### The version contract
 
-`bundle_version` is `"1"`. It is incremented **only on a breaking change**: removing a
-field, renaming a field, changing a field's type, or removing a file from the archive
-layout. Adding a field or a new archive entry is not breaking.
+The current `bundle_version` is `"1"`. It increases only for breaking changes.
+Removing a field, renaming it or changing its type breaks compatibility.
+Removing a file from the archive also breaks compatibility.
+Adding a field or archive entry preserves compatibility.
 
 `yidam` refuses a bundle with any other `bundle_version`. The message names the value it read.
 `tonpa` does not install such a bundle, and `serve --bundle` does not serve it.
 
-`genesis_hash` is the first field added under that rule, and it shows where the rule stops.
-Old readers are safe: they ignore what they do not recognise. New readers are not, because
-they meet bundles written before the field existed. So the burden is theirs — every reader
-of a manifest field must have an answer for its absence.
+**Ignore unknown fields and archive paths.** This lets older readers open bundles with new entries.
+New readers also need to handle missing fields.
+For example, bundles created before the introduction of `genesis_hash` still use version `"1"`.
 
-The obligation this places on a consumer is the usual one, and it is not optional: **ignore
-unknown fields and unknown archive paths.** A consumer that fails on an unrecognized entry
-converts every additive change into a breaking one. The version number then stops meaning
-anything.
-
-The authority for this is [`cmd/bundle.rs`](../yidam/cli/src/cmd/bundle.rs)'s
-`render_bundle` doc comment, which is where the layout is actually defined. If this document
-and that comment disagree, the comment is right and this document is stale.
+The [`render_bundle` documentation](../yidam/cli/src/cmd/bundle.rs) defines the archive layout.
 
 ## Publish a bundle
 
@@ -122,24 +116,21 @@ and that comment disagree, the comment is right and this document is stale.
 Create `.yidam/publishable`. Say in it **who may read this corpus and why that is
 acceptable.**
 
-The file is not a security control — anyone who can push a tag can add a file. It is a
-statement of intent that lives in the repository and outlasts the person who made it.
-Without it, `git tag v1 && git push --tags` would publish an entire corpus, and *"I did not
-know the tag did that"* is not something anyone can take back after the first download.
+The release workflow requires this file before a tag can trigger publication.
+The file records your decision. Anyone who can push a tag can also add the file.
+Check who can publish before tagging a release. Readers can keep copies even if you withdraw the release.
 
 ### 2. Tag
 
-`sadhana/github/workflows/release.yml` runs on `v*`. It also runs on `workflow_dispatch`,
-which builds and guards without publishing — use it. **A publishing workflow nobody has ever
-run is a workflow that gets debugged for the first time on the day it matters.**
-
-The workflow fails closed at every step. A check that cannot establish that publishing is
-safe refuses to publish.
+Test `sadhana/github/workflows/release.yml` with `workflow_dispatch` before pushing a tag.
+This manual run builds the bundle and runs the publication checks without publishing.
+Pushing a tag that matches `v*` starts the release workflow.
+For example, `git tag v1 && git push --tags` pushes all local tags, including `v1`.
+If any check fails or cannot finish, the workflow stops publication.
 
 1. **`.yidam/publishable` must exist.**
 2. **No declared-private material may enter the bundle.** See below.
-3. **`yidam graph-check` must pass.** Publishing a corpus that fails its own gate ships
-   broken edges to every consumer, where they read as the producer's claims.
+3. **`yidam graph-check` must pass.** This keeps consumers from receiving broken edges as claims from your corpus.
 4. **`yidam export --format bundle`** builds the bundle.
 5. **The bundle must not say `uncommitted: true`.** The workflow asks `yidam policy gate
    disclose/derived --kind bundle` again, now that there is a bundle to read. To publish one on
@@ -304,7 +295,7 @@ build reproducible when the producer's corpus is under active revision.
 
 ### Path dependencies
 
-[See how a pin works](across-repositories.md) or [compare two rule corpora](walkthroughs/two-ceilings-over-one-inventory.md).
+[See how a dependency pin works](across-repositories.md) or [compare two rule corpora](walkthroughs/two-ceilings-over-one-inventory.md).
 
 A sibling repository, read where it sits:
 
@@ -347,8 +338,48 @@ files, not of an archive. `verify` and `doctor` check that digest against the fi
 | `tonpa update [name]` | Moves the pin to the sibling's `HEAD`, in the declaration and the lock |
 | `tonpa status` | `[ok]`, `[not installed]`, `[hash mismatch]`, or `[pin moved]` |
 
-`install` needs the sibling checkout on this machine. A missing sibling fails that dependency
-and not the others.
+`install` reads the sibling checkout when it is on this machine. A missing sibling fails that
+dependency and not the others, unless the declaration names a remote.
+
+#### In CI, where there is no sibling
+
+The copy under `.yidam/tonpa/` is ignored by git, so a CI runner has the lock and no corpus.
+Name a git remote that holds the commit:
+
+```sh
+yidam tonpa add ../sibling-corpus@6ca345d --remote https://github.com/someone/sibling-corpus
+```
+
+That writes `remote = "…"` beside `rev` in `.yidam/tonpa.toml`. `install` still reads the
+sibling whenever it is there. When it is not, `install` fetches the locked commit from the
+remote. It checks the corpus against the lock's digest, as it does for a sibling. The scaffolded
+`ci.yml` runs `yidam tonpa install` before its gates.
+
+A remote is an `https://`, `ssh://` or `file://` git URL. It must be the repository whose top
+level is the sibling. Without a remote, a `cites:` into the dependency fails lint in CI.
+A private remote needs a token, as [private dependencies](#private-dependencies) describes.
+
+### Private dependencies
+
+Set `YIDAM_TONPA_TOKEN` to a token that can read the dependency. `add`, `install` and `update`
+read it. Nothing is written to `tonpa.toml` or the lock, and the token is never printed.
+
+| Declared as | What the token does |
+|---|---|
+| `url` | Sent as a bearer token to that address |
+| `github`, as `org/repo` | The release is read through the GitHub API, and the bundle is downloaded from the asset it names |
+| a pinned path with an `https://` remote | Given to git as the password for that remote's host |
+
+The token goes to the host asked, and never to a host that request redirects to. An `ssh://`
+remote uses your ssh keys and ignores the token.
+
+Two dependencies on hosts that share no token each take their own variable. It is
+`YIDAM_TONPA_TOKEN_<NAME>`, with the name in capitals and every other character an underscore.
+`org/up-stream` reads `YIDAM_TONPA_TOKEN_ORG_UP_STREAM`. It wins over the shared one.
+
+In CI, add a repository secret named `YIDAM_TONPA_TOKEN`. The scaffolded `ci.yml` hands it to
+`yidam tonpa install`. A pull request from a fork is given no secrets, so the step fails there.
+For GitHub, a fine-grained token with read access to the dependency's contents is enough.
 
 `yidam query --dependency <name>` answers from the sibling at its locked commit. It reads as
 `--root <path> --at <rev>` does, both taken from the declaration and the lock.
@@ -378,11 +409,9 @@ the corpus at the pin.
 
 Deliberately narrow: **readable and searchable, never an edge target.**
 
-**Retrieval spans dependencies, on both arms.** `serve --mcp`'s `retrieve` and
-`yidam retrieve` return a dependency's nodes alongside local ones. Each result carries an
-`origin` field: the package name for a dependency's node, and `null` for a local one. `null`
-rather than absent, so a client testing the key never has to distinguish "this node is local"
-from "this server is old and never said."
+**Search local and installed corpora together.** Both `yidam retrieve` and the MCP `retrieve` tool return nodes from installed dependencies.
+Check each result’s `origin` field. A package name identifies the dependency. An explicit `null` identifies a local node.
+An older server may omit the field, leaving the origin unknown.
 
 Keyword search reads every installed dependency's nodes as it reads this corpus's.
 `yidam embed` writes one record for each of them under `.yidam/embeddings/_tonpa/<pkg>/`, and
@@ -430,9 +459,30 @@ enters a query by similarity, and under `--across` it is resolved once for each 
 A remote index holds no dependency's rows, so it refuses the query `anchor-across`. So does a
 local index built before the dependency was installed.
 
-**Foreign ids are qualified.** A dependency's node is `pkg::class/name`, and `get_node`
-accepts that form. An id a client is shown and cannot then fetch is a worse affordance than
-not surfacing the node at all.
+**`covers --across` says which corpus has names for a question.** Plain `covers` reads one
+vocabulary, this corpus and its installed nodes together. It does not say where a word was
+found. With `--across`, each corpus keeps a vocabulary of its own. Every matched line then names
+the corpora that matched it, with this corpus as `.`. The `spans` line lists the fewest corpora
+that name every matched word. More than one corpus there means `query --across` is the next
+call.
+
+It reads the dependencies `query --across` reads, a live path dependency included. That one is
+marked `(unpinned)`, because its words came from a working tree. With nothing installed it
+answers for this corpus and says so. The MCP `covers` tool takes the same `across`.
+
+**An empty query says which dependency holds the class.** `absence.elsewhere` lists each
+installed dependency that names the class and holds an instance of it. A dependency names a
+class by its slug, by its label, or by a name the class declares with `aliases:`. So a
+dependency that files your `organization` as `company` is still found.
+
+`query --across` asks each dependency by the same names. Where the names differ, the rows show the
+dependency's own class, and a `class-resolved` line says which word matched it. A shared name is
+not proof that two corpora mean one thing. Read that line before you count the rows together.
+A word that names two of a dependency's classes chooses neither. That corpus is left out, with the
+reason.
+
+**Use the full node ID.** Pass `pkg::class/name` to `get_node` exactly as it appears in the result.
+The package prefix identifies the dependency.
 
 **Its `path` points into the dependency** — `.yidam/tonpa/<pkg>/corpus/<class>/<name>.yml`,
 never into the local corpus. An agent that opens the file gets someone else's file.
@@ -456,56 +506,45 @@ shows how a moved pin and a changed sentence produce different findings.
 
 ## The epistemic status of a cross-corpus citation
 
-The graph model says an **edge is a claim**, and the constitution has articles about who may
-assert one. A citation into a corpus with a different ontology, its own electors, and its
-own revision history is not the same object as a local edge — and it does not become one by
-arriving as a side effect of a package manager.
+An **edge is a claim**. Each corpus has its own rules about who may assert one.
+Installing a bundle lets you consult another corpus without adopting its claims.
 
-So the boundary above is not an implementation stage. It is the answer:
+- Read or retrieve a foreign node as evidence.
+- Follow its links within its own corpus.
+- Keep local edge targets inside your corpus.
 
-- A foreign node may be **read** and **retrieved**. It is evidence an agent can consult.
-- A foreign node may **not** be an edge target. A local claim cannot rest on it structurally.
-- Foreign nodes carry their own links, for display. They resolve within their own corpus.
+Local edges remain valid when a dependency changes. The `graph-check` command can check them using the local graph alone.
+For a cross-corpus citation, `lint` checks the target and quoted passage against the installed dependency.
 
-`graph-check` needs a rule for what happens when the far side moves or a pinned bundle goes
-stale — and under this boundary it needs none, because nothing local depends on the far side
-holding still. That is most of why the boundary is where it is.
+A bundle contains the producer’s conclusions but omits the elector register and resolution history.
+A claim tag tells you how the producer rated the evidence.
+The bundle alone cannot tell you how the electors reached that judgment.
 
-Recall what a bundle omits: no sangha, no elector register, no resolution history. A
-consumer receives a producer's conclusions without the full deliberation behind them. A claim tag that means *"this elector body checked this"* in the producing
-repository means *"someone's elector body checked something"* here.
-
-Put `cites:` beside `links:` in the local file. The citation preserves the other
-corpus’s words and observed standing. Explain agreement or disagreement in local prose.
+Put `cites:` beside `links:` in the local file.
+The citation preserves the other corpus’s words and the evidence standing you observed.
+Explain any agreement or disagreement in local prose.
 
 ## Working in a repository that has dependencies
 
-Guidance for an agent; see also
-[`prelude/guidelines/agent-conduct.md`](../yidam/prelude/guidelines/agent-conduct.md).
+Follow the [agent conduct guidelines](../yidam/prelude/guidelines/agent-conduct.md) when using another corpus’s work.
 
-**Check `origin` on every retrieval result.** A result with a non-null `origin` is not this
-corpus's claim: it was settled by another sangha, under another ontology, and this
-repository's constitution never governed it. The key is on every result, from either arm,
-and `get_node` answers with it too.
+**Check `origin` on every result.** Both retrieval methods and `get_node` report it.
+A package name means another corpus’s rules governed the claim.
 
-**You may reason from a foreign node. You may not cite it as though it were local.** Put
-what you took from it in a local node, in this corpus's own terms, tagged at this corpus's
-own standard — and say in prose where it came from. That local node is the thing this
-sangha becomes accountable for.
+**Write your conclusion in a local node.** Use your corpus’s terminology.
+Identify the source in the node’s prose. Your electors take responsibility for the local conclusion.
 
-**A foreign node's claim tag is the producer's tag, not yours.** `[verified]` there means
-*that* corpus's electors accepted *that* provenance. It does not transfer. The rule that a
-derived assertion travels only as far as the weakest claim beneath it applies across the
-boundary too, and the boundary is a place where "weakest" is genuinely unknown — nothing in
-the bundle tells you how that corpus adjudicates.
+**Assess the evidence locally.** A foreign `[verified]` tag records the producer’s assessment.
+Your conclusion can be only as strong as the weakest claim it depends on.
+If you cannot assess the underlying evidence, keep the uncertainty visible.
 
-**Two ontologies agreeing on a word is not agreement.** Classes are named per-corpus. A
-`concept/risk` in a dependency and a `concept/risk` here are two nodes that share a string.
-Treat a shared name as a question worth investigating, not as an identity.
+**Compare class definitions.** Two corpora can each have a `concept/risk` node.
+Check what each means before treating them as the same concept.
 
-**A stale dependency is a normal state, not a finding.** It is pinned. If its currency
-matters to a conclusion, read `tonpa list` for the genesis date and the pinned commit, and
-say in the node which pin you read.
+**Record the dependency pin.** A dependency can stay at an older revision by design.
+Run `yidam tonpa list` to check the genesis date.
+If your conclusion depends on a particular revision, check `.yidam/tonpa/tonpa.lock`.
+Record the bundle’s `sha256` or the pinned path’s `rev` in your local node.
 
 ## Related
 

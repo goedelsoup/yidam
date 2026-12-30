@@ -2,10 +2,10 @@
 //!
 //! One profile exists, `openai`, which serves `search` and `fetch` in the shapes ChatGPT deep
 //! research and company knowledge read. Neither tool is implemented here. `search` calls
-//! [`tools::retrieve`] and `fetch` calls [`tools::get_node`], and this module only renders what
-//! they answered: a profile is a projection of the frozen list, never a second one, and the
-//! conformance cases under `yidam/sdks/parity/mcp/profiles/openai/` check that by comparing a
-//! `search` answer with the `retrieve` answer it carries.
+//! [`super::retrieve::retrieve`] and `fetch` calls [`super::graph::get_node`], and this module
+//! only renders what they answered: a profile is a projection of the frozen list, never a
+//! second one, and the conformance cases under `yidam/sdks/parity/mcp/profiles/openai/` check
+//! that by comparing a `search` answer with the `retrieve` answer it carries.
 //!
 //! Everything a profile says about itself (its tools, their descriptions and input schemas, the
 //! `k` its `search` passes, the notice sentences) is read from the `profiles` section of the
@@ -18,6 +18,7 @@ use std::fmt::Write as _;
 use std::path::Path;
 
 use super::refusal::{Code, Refusal};
+use super::resolve;
 use super::tools;
 use super::ServerState;
 
@@ -384,7 +385,7 @@ fn search(
     let query = args["query"].as_str().unwrap_or_default();
     let mut call = tool["call"].as_object().cloned().unwrap_or_default();
     call.insert("query".into(), json!(query));
-    let canonical = tools::retrieve(state, &Value::Object(call))?;
+    let canonical = super::retrieve::retrieve(state, &Value::Object(call))?;
 
     let mut results = Vec::new();
     let mut omitted = 0usize;
@@ -494,15 +495,15 @@ fn fetch(state: &ServerState, profile: &Profile, args: &Value) -> Result<Value, 
     }
     // Refused in this profile's words: `get_node`'s would send the caller to `retrieve` and
     // `list_nodes`, which this profile refuses, and to dependency ids `search` may not list.
-    if tools::find_any_node(state, id).is_none() {
-        return Err(tools::unknown_node(
+    if resolve::find_any_node(state, id).is_none() {
+        return Err(resolve::unknown_node(
             state,
             id,
             false,
             "the id `search` returns",
         ));
     }
-    let node = tools::get_node(state, &json!({"id": id}))?;
+    let node = super::graph::get_node(state, &json!({"id": id}))?;
     let text = [&node["description"], &node["content"]]
         .iter()
         .filter_map(|v| v.as_str())

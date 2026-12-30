@@ -9,7 +9,7 @@
 # `mirror+file:/etc/apt/apt-mirrors.txt`. On 2026-11-11 Canonical's authoritative
 # nameservers (ns{1,2,3}.canonical.com) stopped answering. Every `*.ubuntu.com` name failed
 # to resolve wherever a resolver's cache had expired, and GitHub posted no incident because
-# GitHub was not the problem. Three steps install packages this way (the logo gate's
+# GitHub was not the problem. Three steps installed packages this way then (the logo gate's
 # rasteriser, and the aarch64 cross compiler in CI and in release). All three failed with
 # exit 100 for hours, and re-running did not help.
 #

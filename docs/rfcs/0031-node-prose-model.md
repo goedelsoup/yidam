@@ -68,7 +68,7 @@ declaration rather than a format.
 
 An instance is a YAML document. `class`, `label`, a `description` block scalar carrying every
 paragraph the node asserts, a `properties` bag typed by the class, and `links`. The parser is
-[`CorpusInstance`](../../yidam/sdks/rust/src/corpus.rs#L176), and `description` is the only prose field
+[`CorpusInstance`](https://github.com/goedelsoup/yidam/blob/e814108b78b35a489c2e2549a2f0262ab9484575/yidam/sdks/rust/src/corpus.rs#L176), and `description` is the only prose field
 it declares.
 
 Corpora did not stay inside it. The node schema is permissive at the top level, and the comment
@@ -77,16 +77,16 @@ that made it so records why:
 > Measured: with `false`, one derived repository was rejected 117 nodes of 117 (`summary`,
 > `findings`, `revisions`, `unfilled` at the top level), a projecting consumer 199 of 199
 >
-> — [`schema.rs:175-177`](../../yidam/cli/src/cmd/schema.rs#L175-L177)
+> — [`schema.rs:177-179`](https://github.com/goedelsoup/yidam/blob/e814108b78b35a489c2e2549a2f0262ab9484575/yidam/cli/src/cmd/schema.rs#L177-L179)
 
 `summary` and `findings` are prose. So is `analytic_note`, which `class-asserts-purpose` tells an
 author to move prose *into*. None of them is on `CorpusInstance`, so all of them are silently
 dropped by every consumer of the parsed node.
 
 That is not a tidiness complaint, because two families of check disagree as a result.
-[`node_too_long`](../../yidam/cli/src/cmd/lint/checks/properties.rs#L170) reads the parsed field — the
-comment in its body ([`node_too_long`](../../yidam/cli/src/cmd/lint/checks/properties.rs#L170-L191)) is explicit
-that this is the intent — while [`count_in_node`](../../yidam/cli/src/claims.rs#L1801) takes the
+[`node_too_long`](https://github.com/goedelsoup/yidam/blob/e814108b78b35a489c2e2549a2f0262ab9484575/yidam/cli/src/cmd/lint/checks/properties.rs#L170) reads the parsed field — the
+comment in its body ([`node_too_long`](https://github.com/goedelsoup/yidam/blob/e814108b78b35a489c2e2549a2f0262ab9484575/yidam/cli/src/cmd/lint/checks/properties.rs#L170-L191)) is explicit
+that this is the intent — while [`count_in_node`](https://github.com/goedelsoup/yidam/blob/e814108b78b35a489c2e2549a2f0262ab9484575/yidam/cli/src/claims.rs#L210) takes the
 file's whole text. Two definitions of *the node's prose* inside one binary, and #674 measures the
 gap on a real corpus: median 118 lines read as the file, 21 read as `description`, 34 read as
 `summary` + `description` + `findings`. The band that judges it was fitted on the first and the
@@ -100,27 +100,27 @@ coins the next prose key, and the checks that read the parsed node will not see 
 lives in four places, and the scanner that reads it takes the bytes rather than the parsed
 fields for exactly that reason — measured across 17 corpora, with two of the four fields absent
 from the struct entirely
-([`class.rs:57-63`](../../yidam/cli/src/corpus/class.rs#L57-L63)). The instance side never
+([`class.rs:57-63`](https://github.com/goedelsoup/yidam/blob/e814108b78b35a489c2e2549a2f0262ab9484575/yidam/cli/src/corpus/class.rs#L57-L63)). The instance side never
 got the same treatment, which is why half its checks read a field that is not all of the prose.
 
 ### 1.2 A finding is an English sentence
 
 `yidam propose` carries a lint finding into the corpus by appending a paragraph to the
 `description` block. The paragraph's identity — the only thing that lets a later run find it
-again and close it — is a literal English string, [`MARKER`](../../yidam/cli/src/cmd/propose/draft.rs#L37).
+again and close it — is a literal English string, [`MARKER`](https://github.com/goedelsoup/yidam/blob/e814108b78b35a489c2e2549a2f0262ab9484575/yidam/cli/src/cmd/propose/draft.rs#L37).
 
 Reading it back out was line arithmetic over a block scalar: one function located the block by
 scanning for a key whose value is a block-scalar sigil and measuring the indent of the line
 beneath it, another spliced,
-[`marked`](../../yidam/cli/src/cmd/propose/draft.rs#L377) found its own paragraphs by
-substring, and [`strip`](../../yidam/cli/src/cmd/propose/draft.rs#L427) removed one by index.
+[`marked`](https://github.com/goedelsoup/yidam/blob/e814108b78b35a489c2e2549a2f0262ab9484575/yidam/cli/src/cmd/propose/draft.rs#L377) found its own paragraphs by
+substring, and [`strip`](https://github.com/goedelsoup/yidam/blob/e814108b78b35a489c2e2549a2f0262ab9484575/yidam/cli/src/cmd/propose/draft.rs#L427) removed one by index.
 That machinery had already been wrong in the case that always occurs:
 
 > Stopping only on the blank was wrong in the one case that always occurs: an appended paragraph
 > is the last thing in `description:`, so the next non-blank line is `properties:` — and the
 > removal took the rest of the node with it.
 >
-> — [`draft.rs:399-401`](../../yidam/cli/src/cmd/propose/draft.rs#L399-L401)
+> — [`draft.rs:399-401`](https://github.com/goedelsoup/yidam/blob/e814108b78b35a489c2e2549a2f0262ab9484575/yidam/cli/src/cmd/propose/draft.rs#L399-L401)
 
 Four consequences follow from identity-by-sentence, and none of them is a bug in the code that
 implements it:
@@ -140,17 +140,17 @@ implements it:
 ### 1.3 The claim counter is two parsers
 
 Because prose lives inside YAML and the counter scans the file's bytes, it must be a prose parser
-and a YAML parser at once. [`is_block_scalar_header`](../../yidam/cli/src/claims.rs#L1261) exists
+and a YAML parser at once. [`is_block_scalar_header`](https://github.com/goedelsoup/yidam/blob/e814108b78b35a489c2e2549a2f0262ab9484575/yidam/cli/src/claims/statement.rs#L32) exists
 for one reason:
 
 > Without this arm a claim in the first sentence of a `description:` block reaches back over the
 > header and serves `class: gage label: Riffle description: |` as part of what the corpus
 > asserted.
 >
-> — [`claims.rs:1258-1260`](../../yidam/cli/src/claims.rs#L1258-L1260)
+> — [`statement.rs:29-31`](https://github.com/goedelsoup/yidam/blob/e814108b78b35a489c2e2549a2f0262ab9484575/yidam/cli/src/claims/statement.rs#L29-L31)
 
 Beside it: `starts_a_block`, telling a YAML key from a wrapped prose line;
-[`stop_is_lexical`](../../yidam/cli/src/claims.rs#L1397), a hand-rolled sentence segmenter with
+[`stop_is_lexical`](https://github.com/goedelsoup/yidam/blob/e814108b78b35a489c2e2549a2f0262ab9484575/yidam/cli/src/claims/statement.rs#L168), a hand-rolled sentence segmenter with
 four rules and a pinned 0.09% residue; and `is_narrated`, a grammar heuristic deciding mention
 from use — adopted after the typographic rule it replaced made a corpus publish 26 open questions
 against a true 72, in a generated block on its front page.
@@ -173,10 +173,10 @@ prose. Upstream gives three different answers to those two keys:
 
 | Component | Answer |
 |---|---|
-| [`CorpusLink`](../../yidam/sdks/rust/src/corpus.rs#L67) | ~~dropped~~ — **kept since #714**: the struct declares `claim_tag` and `source` beside `target` and `relationship` |
-| the published schema, [`schema.rs`](../../yidam/cli/src/cmd/schema.rs#L100) | ~~rejected~~ — **both keys named since #587**; the link item stays closed and now names what a corpus writes |
+| [`CorpusLink`](https://github.com/goedelsoup/yidam/blob/e814108b78b35a489c2e2549a2f0262ab9484575/yidam/sdks/rust/src/corpus.rs#L67) | ~~dropped~~ — **kept since #714**: the struct declares `claim_tag` and `source` beside `target` and `relationship` |
+| the published schema, [`schema.rs`](https://github.com/goedelsoup/yidam/blob/3d3ddfd4ccb45707a7228af06323d403f0a1228b/yidam/cli/src/cmd/schema.rs#L100) | ~~rejected~~ — **both keys named since #587**; the link item stays closed and now names what a corpus writes |
 | `yidam lint` | ~~nothing~~ — **`edge-untagged`, `edge-verified-unsourced`, `edge-standing-unheld` and `edge-source-unresolved`**, in [`lint/edge_claims.rs`](../../yidam/cli/src/cmd/lint/edge_claims.rs) |
-| the reporting surfaces | ~~nothing~~ — **`open-questions`, `status`, `corpus-index` and the MCP `claims` and `open_questions`** read a tagged edge since #857, through [`claims::edge_claims`](../../yidam/cli/src/claims.rs) |
+| the reporting surfaces | ~~nothing~~ — **`open-questions`, `status`, `corpus-index` and the MCP `claims` and `open_questions`** read a tagged edge since #857, through [`claims::edge_claims`](../../yidam/cli/src/claims/edges.rs) |
 
 The defect as filed was that the editor underlined 1,270 links as invalid while the runtime
 silently discarded what they said, and no check reported either fact. All three components now
@@ -200,10 +200,10 @@ amendment.)*
 > deliberately not the SDK's `extract_claims`, which is a line-oriented parser for the markdown
 > node model and reads `class: gage` as a claim over a YAML instance.
 >
-> — [`tools.rs:2005-2007`](../../yidam/cli/src/cmd/serve/tools.rs#L2005-L2007)
+> — [`claims.rs:91-93`](https://github.com/goedelsoup/yidam/blob/e814108b78b35a489c2e2549a2f0262ab9484575/yidam/cli/src/cmd/serve/claims.rs#L91-L93)
 
 and the VS Code extension declines to parse corpus YAML rather than become "a second
-implementation of `parse_node`" ([`graph.ts:102-103`](../../yidam/editors/vscode/src/graph.ts#L102-L103)),
+implementation of `parse_node`" ([`graph.ts:102-103`](https://github.com/goedelsoup/yidam/blob/e814108b78b35a489c2e2549a2f0262ab9484575/yidam/editors/vscode/src/graph.ts#L102-L103)),
 which describes a function that would not have parsed it either.
 
 This matters to Phase 3 beyond bookkeeping. The record says the format question was settled; the
@@ -226,7 +226,7 @@ prose: [summary, description, findings]
 Absent, the set is `[description]` — which is every corpus written before this field existed, so
 nothing changes for them. This is the shape `claim_tag` already has: the corpus says, and no key
 name is blessed. It is deliberately *not* a fixed list of blessed names, for the reason
-[`schema.rs:136-138`](../../yidam/cli/src/cmd/schema.rs#L136-L138) already measured — a closed set is
+[`schema.rs:136-138`](https://github.com/goedelsoup/yidam/blob/bade4974c81312e53bcd3221b6beb25ea91cb9a1/yidam/cli/src/cmd/schema.rs#L136-L138) already measured — a closed set is
 what sent 117 nodes of 117 to be reshaped around a validator.
 
 Then every reader takes the declared set rather than the literal `description`:
@@ -301,7 +301,7 @@ links:
 ```
 
 **What it buys** is the boundary the whole of §1.3 is reconstructing. `is_block_scalar_header`,
-`starts_a_block` and most of the YAML-awareness in `claims.rs` become unnecessary rather than
+`starts_a_block` and most of the YAML-awareness in `claims/statement.rs` become unnecessary rather than
 better; prose is what is after the fence. Phase 1's `prose:` declaration collapses into `##`
 sections. `append_to_body` — which already exists and already works, because a catalog entry is
 this shape — replaces the block-scalar surgery. And the parity SDKs get to certify a Markdown
@@ -314,7 +314,7 @@ node model that products would, for the first time, actually run.
    > The catalog schema describes frontmatter inside markdown, which yaml-language-server cannot
    > apply to a .md file
    >
-   > — [`schema.rs:1081-1082`](../../yidam/cli/src/cmd/schema.rs#L1081-L1082)
+   > — [`schema.rs:1083-1084`](https://github.com/goedelsoup/yidam/blob/e814108b78b35a489c2e2549a2f0262ab9484575/yidam/cli/src/cmd/schema.rs#L1083-L1084)
 
    Every compiled per-class schema is delivered through `yaml.schemas`. Under Markdown nodes,
    none of them reaches a node in a third-party editor. This is the strongest argument against,
@@ -336,7 +336,7 @@ population already names:
 - **prose-to-structure ratio per node** — what fraction of a node's bytes are inside prose fields.
   #674 is one data point at roughly 34 of 118 lines; one is not a population.
 - **how many corpora already grew top-level prose keys**, and which. Two are known from
-  [`schema.rs:136-138`](../../yidam/cli/src/cmd/schema.rs#L136-L138) and one from #674.
+  [`schema.rs:136-138`](https://github.com/goedelsoup/yidam/blob/bade4974c81312e53bcd3221b6beb25ea91cb9a1/yidam/cli/src/cmd/schema.rs#L136-L138) and one from #674.
 - **how much of `claims.rs` is YAML-awareness** rather than claim semantics, measured by deleting
   it against a Markdown fixture set rather than estimated.
 
@@ -351,7 +351,7 @@ The measurement ran, read-only, over the eighteen corpora on disk at that day's 
 A0 controls applied. **Phase 3 is declined on the record**, and not for the reason §3.1
 anticipated. Prose does dominate — the half of the rule that pointed toward the format. What
 fails is the benefit: moving prose out of the YAML document does not retire the YAML-awareness
-in `claims.rs` that was Phase 3's principal technical argument, because most of a node's prose
+in `claims/statement.rs` that was Phase 3's principal technical argument, because most of a node's prose
 that is not `description` is not top-level either.
 
 **The population, and what two corpora are excluded from.** Eighteen repositories hold a
@@ -399,7 +399,7 @@ that much history, by as much as 17 points. One falls by under two points. The t
 own corpus, and it falls by 39, which is the next finding rather than a counter-example.
 
 **2. Coining is one corpus of sixteen, and the projecting consumer has stopped.** The three data
-points [`schema.rs:136-138`](../../yidam/cli/src/cmd/schema.rs#L136-L138) and #674 rest on are one
+points [`schema.rs:136-138`](https://github.com/goedelsoup/yidam/blob/bade4974c81312e53bcd3221b6beb25ea91cb9a1/yidam/cli/src/cmd/schema.rs#L136-L138) and #674 rest on are one
 corpus and one generator. Re-measured: that corpus — `ohio-education-funding`, public and already
 named upstream as the divergence canary — still coins, now on 129 nodes of 129 (`summary` on all
 of them, `findings` on 91, plus `figures`, `revisions` and `unfilled`). The projecting consumer
@@ -454,7 +454,7 @@ which Phase 1 does not do and which is a cheaper change than a format.
 #### 3.2.1 A soft-wrapped line beginning `word:` truncated a claim — fixed (#736)
 
 Found by the deletion above, and true in the YAML form with no format change in prospect.
-[`starts_a_block`](../../yidam/cli/src/claims.rs#L1365) read any line whose head is a bare token
+[`starts_a_block`](https://github.com/goedelsoup/yidam/blob/e814108b78b35a489c2e2549a2f0262ab9484575/yidam/cli/src/claims/statement.rs#L136) read any line whose head is a bare token
 followed by a colon as a new YAML key, and a wrapped prose line is often exactly that shape:
 
 ```text
@@ -464,11 +464,11 @@ decades: there were still 22,498 acres of them in 1954. [verified] — the 1954 
 
 The claim was served as *"there were still 22,498 acres of them in 1954"* — the subject is on
 the line above, and the boundary is a wrap column, which is the same defect
-[`ends_statement`](../../yidam/cli/src/claims.rs#L1477) was rewritten to remove. It cut 125 of
+[`ends_statement`](https://github.com/goedelsoup/yidam/blob/e814108b78b35a489c2e2549a2f0262ab9484575/yidam/cli/src/claims/statement.rs#L248) was rewritten to remove. It cut 125 of
 16,297 served claims (0.77%) across the population, the same order as the 179 lexical-stop
 truncations `stop_is_lexical` was given four rules to fix.
 
-The fix is [`continues_prose`](../../yidam/cli/src/claims.rs#L1341): a key-shaped line is a
+The fix is [`continues_prose`](https://github.com/goedelsoup/yidam/blob/e814108b78b35a489c2e2549a2f0262ab9484575/yidam/cli/src/claims/statement.rs#L112): a key-shaped line is a
 wrapped sentence when the line above it is prose — not blank, not a key, not a list item, not a
 comment — and it does not stand to the left of that line. Ground truth came from a YAML
 tokenizer rather than from the served claims: of 41,248 key-shaped lines in the population, 404
@@ -517,7 +517,7 @@ disagree again, for the same reason and about a different fifth of the corpus:
   entire substance is a `properties.verbatim` transcription answers *no*.
 - `embed` composes a node's text from its label, its declared prose, and the names of the
   nodes it links to, and from nothing else — the composition is
-  [`embed.rs:111`](../../yidam/cli/src/cmd/embed.rs#L111). So `properties.method`'s 214 KB is in
+  [`embed.rs:111`](https://github.com/goedelsoup/yidam/blob/3789c06cd31f3b28198961ea51996b240db31ec4/yidam/cli/src/cmd/embed.rs#L111). So `properties.method`'s 214 KB is in
   no embedding anywhere, and a query that would have matched it cannot.
 
 #### 4.1 The declaration already exists
@@ -535,7 +535,7 @@ properties:
 
 `prose: true`, absent meaning false, inheriting `required`'s argument verbatim — *"every corpus
 written before this field existed was written under a schema where the question could not be
-asked"* — [`ontology.rs:148-157`](../../yidam/sdks/rust/src/ontology.rs#L148-L157).
+asked"* — [`ontology.rs:148-157`](https://github.com/goedelsoup/yidam/blob/e814108b78b35a489c2e2549a2f0262ab9484575/yidam/sdks/rust/src/ontology.rs#L148-L157).
 `ProseFields` gains a second axis, `prose::of` walks `properties` for the names a class flagged,
 and every consumer above gets the same answer without learning a new shape.
 
@@ -730,6 +730,6 @@ RFC-0030 shipping first.
 
 5. **What does Phase 3 do to `.ont.yml` itself?** A class definition is prose in four places, which
    the class scanner already reads as bytes for the reason §1.1 describes
-   ([`class.rs:57-63`](../../yidam/cli/src/corpus/class.rs#L57-L63)). If nodes become Markdown
+   ([`class.rs:57-63`](https://github.com/goedelsoup/yidam/blob/e814108b78b35a489c2e2549a2f0262ab9484575/yidam/cli/src/corpus/class.rs#L57-L63)). If nodes become Markdown
    and classes do not, the corpus has two formats again — for a defensible reason, since a class
    file really is mostly declaration, but it should be argued rather than inherited.

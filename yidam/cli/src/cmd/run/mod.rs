@@ -1152,21 +1152,10 @@ impl Basis {
 /// is the real one; a second date written into the file would be the same fact recorded twice
 /// and the only copy anyone could forge."*
 fn receipt_age(root: &Path, parent: &str, receipt_path: &str, today: i64) -> Option<i64> {
-    let out = git(
-        root,
-        None,
-        &[
-            "log",
-            "-1",
-            "--date=short",
-            "--format=%ad",
-            parent,
-            "--",
-            receipt_path,
-        ],
-        None,
-    )
-    .ok()?;
+    let out = crate::git::Git::new(root)
+        .args(["log", "-1", "--date=short", "--format=%ad", parent])
+        .paths([receipt_path])
+        .try_run()?;
     Some(today - crate::dates::days_from_civil_str(out.trim())?)
 }
 
@@ -1216,7 +1205,8 @@ pub(crate) fn tip_of(root: &Path, branch: &str) -> Option<String> {
 /// is every repository but one today, and a check that reported a missing manifest as a
 /// problem would be a finding against fifteen of sixteen derived corpora for not using a
 /// feature.
-pub(crate) fn standing(root: &Path) -> Result<Vec<Standing>> {
+pub(crate) fn standing(read: &crate::corpus::Corpus) -> Result<Vec<Standing>> {
+    let root = read.root();
     if !root.join(capabilities::MANIFEST).exists() {
         return Ok(Vec::new());
     }
@@ -1226,7 +1216,6 @@ pub(crate) fn standing(root: &Path) -> Result<Vec<Standing>> {
     let today = crate::dates::today_days();
     let tracked = tracked_paths(root);
     let held: BTreeSet<&str> = tracked.iter().map(String::as_str).collect();
-    let read = crate::corpus::Corpus::open(root);
     // The declarations the run would read out of HEAD's catalog, read here out of the working
     // tree as everything else in this function is (RFC-0059 §2.4).
     let declared = crate::table::declarations(read.sources());
@@ -1242,10 +1231,10 @@ pub(crate) fn standing(root: &Path) -> Result<Vec<Standing>> {
         let files = resolve_reads(root, cap, &tracked);
         // The same document the run would hand this step, built by the same function over the
         // working tree — see [`resolved::build`] for why it must be the same function and not a
-        // second reading. `read` is opened once outside the loop: every step asks about the
+        // second reading. `read` is the caller's, the same for every step: each asks about the
         // same corpus, and `Corpus` caches its walk.
         let resolved_digest = resolved::build(
-            &read,
+            read,
             &|p| cap.reads.iter().any(|g| crate::kuten::glob_covers(g, p)),
             &|p| held.contains(p),
         )
@@ -2628,6 +2617,7 @@ mod tests {
             cluster: None,
             stamps_input_commit: vec![],
             pass_env: vec![],
+            deadline_seconds: None,
         };
         let landing = vec![(".yidam/computed/x.yml".to_string(), b"x".to_vec())];
         for route in [Route::Branch, Route::Proposal] {

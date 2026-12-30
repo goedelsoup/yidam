@@ -1,0 +1,31 @@
+{
+  "tool": "query",
+  "corpus": "corpus-renamed",
+  "capability": "ontology",
+  "why": "`partner` files what this corpus calls `organization` as `company`, and declares `Organization` as another name for it. A server that hands the dependency the caller's slug leaves the corpus out as `unknown-class` and answers with one row. The word is resolved in the dependency first, so both corpora answer, and `class-resolved` says which word matched which class. The foreign row keeps the class its own corpus files it under: relabelling it `organization` would name a node that `get_node` cannot return.",
+  "call": {
+    "query": "organization",
+    "across": true
+  },
+  "expect": {
+    "equals": {
+      "scope": "across",
+      "matched": 2,
+      "rejected": null,
+      "absence": null
+    },
+    "count": {
+      "results": 2,
+      "diagnostics": 1
+    },
+    "equalsAt": {
+      "results.0.class": "organization",
+      "results.1.node": "partner::company/canal-company.yml",
+      "results.1.class": "company",
+      "results.1.origin": "partner",
+      "diagnostics.0.code": "class-resolved",
+      "diagnostics.0.level": "info",
+      "diagnostics.0.step": 0
+    }
+  }
+}

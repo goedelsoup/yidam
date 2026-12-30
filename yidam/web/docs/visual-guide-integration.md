@@ -29,10 +29,10 @@ section and versioned destinations in the rendered site.
 
 | Reader needs | Where to edit | Example URL in a build containing these changes |
 | --- | --- | --- |
-| Explain a command or contract | [CLI and tools](../../../docs/cli-reference.md) and related reference pages | `/yidam/main/cli-reference/` |
-| Teach a workflow through a specific domain | [Walkthroughs](../../../docs/walkthroughs/) | `/yidam/main/walkthroughs/property-research/` |
-| Explain the shared architecture step by step | [How yidam works](../../../docs/visual-guide.md) and its nine companion chapters | `/yidam/main/visual-guide/` |
-| Explore an example dataset | [Example exports](scripts/corpora.mjs) | `/yidam/main/corpora/streamflow/` |
+| Explain a command or contract | [CLI and tools](../../../docs/cli-reference.md) and related reference pages | `/docs/main/cli-reference/` |
+| Teach a workflow through a specific domain | [Walkthroughs](../../../docs/walkthroughs/) | `/docs/main/walkthroughs/property-research/` |
+| Explain the shared architecture step by step | [How yidam works](../../../docs/visual-guide.md) and its nine companion chapters | `/docs/main/visual-guide/` |
+| Explore an example dataset | [Example exports](scripts/corpora.mjs) | `/docs/main/corpora/streamflow/` |
 
 The [source mapping](src/content/docs-source.ts) derives URLs from paths under
 `docs/`. Sidebar groups control navigation and reading order. Moving a page
@@ -42,8 +42,8 @@ and next links to the current section. The header, related links, search
 labels and `llms.txt` still use the complete navigation. The standalone HTML reader is a review copy outside the Pages build.
 
 Each version has its own sidebar, Pagefind index and `llms.txt`. The
-[assembler](scripts/assemble.mjs) puts the latest release at `/yidam/`, the
-development tree at `/yidam/main/` and retained versions under their version
+[assembler](scripts/assemble.mjs) puts the latest release at `/docs/`, the
+development tree at `/docs/main/` and retained versions under their version
 prefixes. Switching versions preserves the page when available and otherwise
 opens that version’s homepage. A new guide can therefore be available on
 `main` before it appears at the root.
@@ -145,10 +145,10 @@ enlargement links under the current version. No second content tree is needed.
 ## Release and recovery
 
 Let the [existing Pages workflow](../../../.github/workflows/docs.yml) build each
-version from its own ref. After merge, check `/yidam/main/visual-guide/` and open
-a PNG and its SVG under `/yidam/main/diagrams/`. Verify a deep link from the
-MCP reference and the final chapter in `/yidam/main/llms.txt`. Repeat at
-`/yidam/` when the next release containing the guide becomes the default.
+version from its own ref. After merge, check `/docs/main/visual-guide/` and open
+a PNG and its SVG under `/docs/main/diagrams/`. Verify a deep link from the
+MCP reference and the final chapter in `/docs/main/llms.txt`. Repeat at
+`/docs/` when the next release containing the guide becomes the default.
 Older versions retain their original navigation.
 
 If navigation is confusing, regroup the same slugs in the sidebar and rerun

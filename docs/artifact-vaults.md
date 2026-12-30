@@ -1,42 +1,26 @@
 # Artifact vaults
 
-*Where a corpus keeps bytes too large, too derived, or too licensed for git — and why losing
-that store costs no knowledge at all.*
+A **vault** stores [artifacts](vocabulary.md#storage-and-distribution) such as papers and search indexes.
+Git stores a pointer that identifies the bytes by their digest and names the permitted vault.
+Use the digest to check that a retrieved file matches the committed record.
 
-A catalog entry records that a paper was fetched. For a long time nothing anywhere held what
-was fetched, and an entry marked obtained honestly was indistinguishable from one marked
-obtained falsely. The derived artifacts have the opposite problem: the vector index exists, it
-is large, and there is nowhere it can live that a second machine can reach.
-
-Both are the missing half of a store, and a **vault** is that store. One sentence carries the
-whole design:
-
-> **A vault stores bytes. Git stores the record of them** — which bytes, and which vault they
-> are allowed in.
-
-Every pointer into a vault is a committed file, so a vault holds no mutable state whatsoever.
-That single constraint is what makes the feature safe in a repository whose thesis is that the
-graph *is* the git history:
-
-- **A stale vault cannot lie**, because the digest is in the commit.
-- **Losing a vault costs no knowledge claim**, only the time to re-fetch.
-- **Garbage collection is exactly computable**, because the live set is the set the working
-  tree names.
+**Back up files you cannot replace.** If you lose the vault, git preserves the pointer.
+You can rebuild a derived index or fetch a paper again if the source remains available.
+A pointer alone cannot restore the file.
 
 ## The default: no vault configured
 
-A corpus with no vault keeps its artifacts in a machine-wide cache and nowhere else. That is
-every corpus until somebody configures a store, and it is not degraded. `yidam vault put`,
-`path` and `verify` all work against the cache, with no repository and no configuration at all.
+Until you configure a store, yidam keeps artifacts in a machine-wide cache.
+You can run `yidam vault put`, `path` and `verify` outside a repository.
 
 ```sh
 yidam vault put ~/Downloads/pearl-2009.pdf   # prints the content address
 yidam vault verify                           # re-hashes everything cached
 ```
 
-The cache lives at `$XDG_CACHE_HOME/yidam/vault` (or `YIDAM_CACHE_DIR`) and is deliberately
-**not** partitioned by vault or by repository — two corpora citing the same paper store it
-once. On Windows the default is `%LOCALAPPDATA%\yidam\vault`. A cache hit answers *do I have these bytes*, never *may I send them*.
+The shared cache stores one copy of a paper even if two repositories cite it.
+Find it at `$XDG_CACHE_HOME/yidam/vault` or under `YIDAM_CACHE_DIR`.
+On Windows the default is `%LOCALAPPDATA%\yidam\vault`. Check redistribution rights separately.
 
 ## Declare a store
 
@@ -46,9 +30,8 @@ url      = "file:///mnt/archive/yidam"
 audience = "Who can read this store, and why that is acceptable."
 ```
 
-`audience` is required and nothing can check it. That is `.yidam/publishable`'s argument
-applied to a store. It is a statement of intent, not a security control — one that lives in the
-repository and outlasts the person who made it. What is enforced is that somebody wrote one.
+Set `audience` to describe who should have access. This field is required.
+Configure access controls on the store itself. The CLI cannot verify who has access.
 
 A store can live inside the repository. `url = "file:vault"` names `vault/` beside `.yidam/`.
 It is the same store in every copy of the repository, wherever the copy is.
@@ -87,17 +70,14 @@ local cache and nowhere else — spelled rather than omitted. That keeps *nobody
 
 ## What `vault push` refuses to send
 
-`vault push` is the first egress channel yidam itself opens, and two independent rules gate it.
-Neither implies the other; an artifact clears both or neither.
+Check redistribution rights and private paths before you push.
 
-**For something you fetched**, the default is refusal. A catalog artifact is not pushed unless
-its record says `redistributable: true`. Upload-unless-told-otherwise would make the first push
-anybody runs a redistribution nobody chose, and a catalog is full of papers.
+**Fetched artifacts.** By default, `vault push` skips catalog artifacts.
+Set `redistributable: true` on the record only if you have permission to share the file.
 
-**For something you computed**, the default is the other way — there is no third party whose
-licence it could be — but the question changes shape. An index is not a file that happens to
-sit in `.yidam/index/`; it is a re-encoding of the corpus, and each row carries the node's text
-verbatim. So `push --index` asks whether *everything it was derived from* may leave:
+**Derived artifacts.** An index contains the text of each node.
+Before uploading it, `push --index` checks which paths contributed to it.
+The same check covers embeddings and bundles.
 
 | Artifact | Derived from |
 |---|---|
@@ -105,10 +85,8 @@ verbatim. So `push --index` asks whether *everything it was derived from* may le
 | `embeddings` | `.yidam/corpus`, `.yidam/catalog`, and `.yidam/embeddings` itself |
 | `bundle` | `.yidam/corpus`, `.yidam/catalog`, `.yidam/skills`, `.yidam/decisions`, `.yidam/roles`, `.yidam/index`, and `.yidam/bundle.yiz` itself |
 
-A path `.yidam/private-paths` declares private that intersects one of those refuses the push
-and names it. That is the same rule the release workflow applies to a bundle, for the reason it
-gives: *the artifact outlives the access.* [Every other command that
-publishes](sharing-derivations.md#two-audiences-are-two-repositories) refuses for it too.
+If `.yidam/private-paths` covers any of these paths, the command refuses the push and names the conflict.
+[Other publishing commands](sharing-derivations.md#two-audiences-are-two-repositories) apply the same rule.
 Declaring `.yidam/bundle.yiz` refuses the bundle whether or not one is built yet.
 The push then exits 1. A refused catalog artifact is skipped instead, and the push exits 0.
 
@@ -138,20 +116,16 @@ git add .yidam/index.lock && git commit       # the only part that travels throu
 yidam vault pull --index                     # anywhere else
 ```
 
-`.yidam/index.lock` names **the store as well as the hash**. A pull reads the store from there
-rather than re-deriving it from `holds`. A routing edit made after the push would otherwise
-send it somewhere the bytes are not — a mutable ref wearing a lock file's clothes.
+`.yidam/index.lock` records the store and the hash.
+A pull uses the recorded store even if you change the routing rules in `holds`.
 
-An index is a directory and a vault stores one object, so it is packed into a single
-deterministic archive and hashed as a whole. A `corpus.arrow` from one build beside a
-`meta.json` from another is a corrupt index nothing would notice; making partial arrival
-inexpressible is better than checking for it.
+The CLI packs the index directory into one deterministic archive and hashes it as a whole.
+This keeps `corpus.arrow` and `meta.json` from different builds apart.
 
-> **A build without `vector-read` still degrades.** Pulling an index does not make `retrieve`
-> non-degraded in a `--no-default-features` binary: reading the index needs `arrow-ipc`, and
-> embedding the *query* needs the ONNX model. Every released binary has both; one built
-> without them gets the channel and not the answer. See
-> [Installation](installation.md#check-which-build-you-have).
+> **Check your build before pulling an index.** Reading the index requires `arrow-ipc`.
+> Embedding the query requires the ONNX model.
+> A binary built without `vector-read` can download an index and still report degraded retrieval.
+> [Check which build you have](installation.md#check-which-build-you-have).
 
 ## The drafts area
 
@@ -174,26 +148,24 @@ was sent stays on the terminal. The error then says that re-running continues fr
 
 ## Materialize a file, and reclaim the space
 
-Content addressing is right for storage and useless for opening. `yidam vault materialize`
-hardlinks cached artifacts into `.yidam/vault/<entry slug>/<slug>.<ext>` so a person, a
-connector, or a PDF reader has a real file with a real name. It refuses to write until
-`.yidam/vault/` is ignored by git — a licensed document in a tracked path is the leak `push`
-refuses, arriving through `git add -A` instead. It also refuses a cached artifact whose bytes no
-longer match its digest. It names that copy. `yidam vault pull --verify` then fetches a fresh one.
+Add `.yidam/vault/` to your git ignore rules first.
+This prevents `git add -A` from picking up licensed files.
+`yidam vault materialize` requires that rule before it creates hard links at `.yidam/vault/<entry slug>/<slug>.<ext>`.
+If a cached file fails the digest check, the command names the file and refuses to use it.
+Run `yidam vault pull --verify` to fetch a fresh copy.
 
 `yidam vault pull pearl-2009` fetches one entry, and `yidam vault materialize pearl-2009` opens it.
 Every catalog form of `push`, `pull`, `status`, `materialize` and `verify` takes such a target.
 [Selecting artifacts](cli-reference.md#selecting-artifacts) lists the forms and the filters.
 
-`yidam vault gc` reports cached artifacts no committed file names, and deletes nothing until
-`--yes`. Read the list first: the cache is shared by every yidam repository on this machine, so
-an artifact another one names looks exactly like an orphan from here. Usually that costs a
-re-fetch — but an artifact recorded `vault: none` is in a cache and nowhere else by decision,
-and there the cache is the only copy.
+Run `yidam vault gc` to list cached artifacts without a committed reference in this repository.
+Check the list against other repositories that share this cache.
+For an artifact marked `vault: none`, the cache may hold your only copy.
+Add `--yes` only when you’re ready to delete the listed files.
 
-`yidam vault gc --damaged` re-hashes the whole cache and acts only on copies whose bytes do not
-match their digest. No repository can use such a copy, so `--damaged --yes` deletes nothing of
-value. It is the remedy for a damaged copy no vault holds, such as one recorded `vault: none`.
+Run `yidam vault gc --damaged` to check cached files against their digests.
+Review the damaged copies before adding `--yes`.
+If you have no other copy, preserve any data you might recover first.
 
 It also sweeps the `.part` and `.packing` files an interrupted write left, under the same `--yes`.
 A file whose process is still running is a write in progress, and is left alone.
@@ -213,10 +185,8 @@ and left. `gc` reads only stores that are directories; it opens no other kind.
 | `yidam vault verify` | re-hash the cache; exits nonzero on anything that is not what it claims |
 | `yidam doctor` | offline: are the vaults coherent, are credentials present, is anything stranded |
 
-`doctor` warns when two vaults resolve to the same credentials. That configuration is legal —
-one account can own two buckets — and it is also exactly what a half-finished isolation setup
-looks like. The two are indistinguishable from outside, so it reports the shape and lets you
-decide.
+`doctor` warns when two vaults use the same credentials. One account can own two buckets.
+If you intended to isolate the vaults, check each store’s credentials.
 
 The design and its rejected alternatives are in
 [RFC-0023](rfcs/0023-remote-vaults.md).

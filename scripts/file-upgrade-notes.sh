@@ -8,6 +8,7 @@
 # the version it ships in is still unknown. This moves every one of them into
 # `docs/upgrading.md` under `## <tag>` and deletes the files, staging both. The commit is left to
 # the person cutting the release, and `release.sh` refuses the tag while any note is unfiled.
+# An `sdk/rust` tag is not refused and is not filed under: its notes go out with the next `cli` tag.
 #
 # Why files and not a section of the document: every pull request that wrote a note used to
 # insert it at the same line — the top of `## Unreleased` — and two insertions at one line are a
@@ -18,6 +19,9 @@
 # Order is newest first, by the issue number each file name starts with. Filing into a section
 # that already exists — a note merged after the first filing but before the tag — puts the new
 # notes at the top of it.
+#
+# Then `scripts/trim-upgrade-notes.py` moves the releases that are no longer among the newest to
+# the pages for their ranges, so the document does not grow with every release (#2784).
 #
 # Every problem is reported before anything is written, so a refusal leaves the tree untouched.
 
@@ -49,6 +53,14 @@ if [ -f "$DOC" ] && ! grep -qxF "$ANCHOR" "$DOC"; then
   problems+=("$DOC has no line reading: $ANCHOR")
 fi
 
+# What finds a heading, and what `release.yml` finds the filed section with.
+READ="scripts/upgrade_sections.py"
+# The trim is asked first, while nothing is written yet.
+TRIM="scripts/trim-upgrade-notes.py"
+while IFS= read -r line; do
+  [ -n "$line" ] && problems+=("${line#refused: }")
+done < <(python3 "$TRIM" --check --filed "$TAG" 2>&1 || printf 'refused: %s --check failed\n' "$TRIM")
+
 notes=()
 if [ -d "$DIR" ]; then
   while IFS= read -r name; do
@@ -68,7 +80,13 @@ for name in ${notes[@]+"${notes[@]}"}; do
   fi
   # A `#` or `##` heading would end the release section early: release.yml reads up to the next
   # `## `, so everything after it would reach no release.
-  outer=$(awk '/^```/ { fence = !fence; next } !fence && /^##? / { print FNR; exit }' "$file")
+  # A `## ` line in a code fence is an example, and every reader takes it as one (#3079). A fence
+  # that is never closed would take in the releases below the note, so it is refused.
+  if ! headings=$(python3 "$READ" --headings "$file" 2>&1); then
+    problems+=("${headings#refused: }")
+    continue
+  fi
+  outer=$(awk -F '\t' '$2 ~ /^##? / { print $1; exit }' <<< "$headings")
   if [ -n "$outer" ]; then
     problems+=("$file:$outer: a '#' or '##' heading would split the release section")
   fi
@@ -94,11 +112,14 @@ for name in "${notes[@]}"; do
 done
 
 heading="## $TAG"
-if grep -qxF "$heading" "$DOC"; then
+# By the line it is on, because a note may show the same heading in an example.
+at=$(python3 "$READ" --headings "$DOC" \
+  | awk -F '\t' -v heading="$heading" '$2 == heading && !at { at = $1 } END { print at }')
+if [ -n "$at" ]; then
   # Into the existing section, above what is already filed there.
-  awk -v heading="$heading" -v block="$block" '
+  awk -v at="$at" -v block="$block" '
     { print }
-    $0 == heading { while ((getline line < block) > 0) print line }
+    NR == at { while ((getline line < block) > 0) print line }
   ' "$DOC" > "$block.doc"
 else
   awk -v anchor="$ANCHOR" -v heading="$heading" -v block="$block" '
@@ -112,6 +133,7 @@ for name in "${notes[@]}"; do
   rm -f "$DIR/$name"
 done
 git add -A -- "$DOC" "$DIR"
+python3 "$TRIM" --filed "$TAG"
 
 printf 'filed %d note(s) under %s in %s; review and commit it before cutting the tag\n' \
   "${#notes[@]}" "$heading" "$DOC" >&2

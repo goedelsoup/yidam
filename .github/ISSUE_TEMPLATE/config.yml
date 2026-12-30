@@ -3,3 +3,6 @@ contact_links:
   - name: Report a security vulnerability
     url: https://github.com/goedelsoup/yidam/security/policy
     about: Do not open an issue for a vulnerability. Use "Report a vulnerability" under the Security tab.
+  - name: Troubleshoot a failed command
+    url: https://yidam.goedelsoup.io/docs/troubleshooting/
+    about: Check common errors and recovery steps before filing an issue.

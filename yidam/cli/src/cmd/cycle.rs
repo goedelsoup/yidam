@@ -74,10 +74,11 @@ use crate::cmd::run::{plan_and_write, Freshness};
 use crate::paths::require_yidam_repo;
 
 pub mod acts;
+pub(crate) mod limit;
 pub mod round;
 pub mod session;
 
-use round::{Finding, Round, SinceLast};
+use round::{Finding, Half, Round, SinceLast, Unread};
 
 /// One inquiry ref in flight.
 ///
@@ -262,7 +263,7 @@ impl Practice {
                     kuten: Some(declaration.name.clone()),
                     revision: Some(declaration.revision),
                     undeclared: Some(format!(
-                        "the vendored `{}` profile is unreadable: {e}",
+                        "the vendored `{}` profile is unreadable: {e:#}",
                         declaration.name
                     )),
                     ..Default::default()
@@ -351,10 +352,38 @@ pub struct CycleReport {
     /// records, and not on the wire — the blocking half is what the report says about them.
     #[serde(skip)]
     pub findings: Vec<Finding>,
+    /// The halves a hook ran out of time before reading (#2724), and the in-flight half where git
+    /// could not list the branches (#3138). Not on the wire: `yidam cycle` waits for every half
+    /// and says the second on stderr, and `owed`'s phases clock gives the reason.
+    #[serde(skip)]
+    pub unread: Vec<Unread>,
     /// Whether the run exits zero. True unless `--strict` and something is owed — a due clock or
     /// a stale step — or blocked.
     /// Being owed is not a defect, and this field exists so a consumer does not infer one.
     pub passed: bool,
+}
+
+impl CycleReport {
+    /// Fill in the delta from `last`, the record as it loaded, or the reason there is none.
+    pub(crate) fn compare(
+        &mut self,
+        last: std::result::Result<Option<Round>, String>,
+        now: &Round,
+    ) {
+        let delta = match last {
+            Ok(Some(last)) => SinceLast::of(&last, now),
+            Ok(None) => Err(round::no_record(now.branch.as_deref())),
+            Err(why) => Err(why),
+        };
+        match delta {
+            Ok(delta) => self.since_last = Some(delta),
+            Err(why) => self.since_last_unread = Some(why),
+        }
+    }
+
+    fn is_unread(&self, half: Half) -> bool {
+        self.unread.iter().any(|u| u.half == half)
+    }
 }
 
 // ── the four halves ───────────────────────────────────────────────────────────
@@ -625,7 +654,7 @@ fn next_acts(
             // `due` sets the two together; a remedy without one is a builder that forgot, and
             // the safe reading of a missing kind is the one a consumer is told to use.
             actor: c.actor.clone().unwrap_or(Actor::Person),
-            targets: c.subjects.clone(),
+            targets: c.targets(),
         });
     }
 
@@ -709,46 +738,143 @@ pub(crate) fn read_cycle_with(
     today: i64,
     origin: crate::cmd::due::TemplateRead,
 ) -> Result<CycleReport> {
+    let mut halves = Halves::default();
+    read_halves(root, today, origin, &mut |read| halves.take(read))?;
+    Ok(halves.report(root, strict))
+}
+
+/// What [`read_halves`] says as it goes, in order.
+pub(crate) enum Read {
+    /// This half is about to be read.
+    Began(Half),
+    /// The rows, or why git could not list them.
+    InFlight(std::result::Result<Vec<InFlight>, String>),
+    Findings(Vec<Blocked>, Vec<Finding>),
+    Due(Vec<Clock>),
+    StaleSteps(Vec<StaleStep>, Option<String>),
+}
+
+/// The halves of a report that have been read so far. One still `None` was not read, which is
+/// not the same as read and empty.
+#[derive(Default)]
+pub(crate) struct Halves {
+    /// The half being read, or the last one that was.
+    pub(crate) reading: Option<Half>,
+    in_flight: Option<std::result::Result<Vec<InFlight>, String>>,
+    findings: Option<(Vec<Blocked>, Vec<Finding>)>,
+    due: Option<Vec<Clock>>,
+    stale_steps: Option<(Vec<StaleStep>, Option<String>)>,
+}
+
+impl Halves {
+    pub(crate) fn take(&mut self, read: Read) {
+        match read {
+            Read::Began(half) => self.reading = Some(half),
+            Read::InFlight(rows) => self.in_flight = Some(rows),
+            Read::Findings(blocked, findings) => self.findings = Some((blocked, findings)),
+            Read::Due(clocks) => self.due = Some(clocks),
+            Read::StaleSteps(steps, unread) => self.stale_steps = Some((steps, unread)),
+        }
+    }
+
+    /// The halves nothing was read for, in the order they are read.
+    pub(crate) fn unread(&self) -> Vec<Half> {
+        Half::ALL
+            .into_iter()
+            .filter(|half| match half {
+                Half::InFlight => self.in_flight.is_none(),
+                Half::Findings => self.findings.is_none(),
+                Half::Due => self.due.is_none(),
+                Half::StaleSteps => self.stale_steps.is_none(),
+            })
+            .collect()
+    }
+
+    /// The report over what was read. A half that was not is empty here, and the caller that let
+    /// one go unread names it in [`CycleReport::unread`].
+    pub(crate) fn report(self, root: &Path, strict: bool) -> CycleReport {
+        let (in_flight, unread) = match self.in_flight {
+            Some(Err(why)) => {
+                let unread = Unread {
+                    half: Half::InFlight,
+                    why: format!("git could not be asked: {why}"),
+                    last_read: None,
+                };
+                (Vec::new(), vec![unread])
+            }
+            read => (read.and_then(|r| r.ok()).unwrap_or_default(), Vec::new()),
+        };
+        let (blocked, findings) = self.findings.unwrap_or_default();
+        let owed = self.due.unwrap_or_default();
+        let (stale_steps, stale_steps_unread) = self.stale_steps.unwrap_or_default();
+        let due = owed.iter().filter(|c| c.state == State::Due).count();
+        let practice = Practice::read(root);
+        let next = next_acts(&blocked, &owed, &stale_steps, &in_flight, &practice);
+        CycleReport {
+            passed: !strict || (due == 0 && stale_steps.is_empty() && blocked.is_empty()),
+            owed,
+            stale_steps,
+            stale_steps_unread,
+            in_flight,
+            blocked,
+            next,
+            practice,
+            due,
+            strict,
+            since_last: None,
+            since_last_unread: None,
+            findings,
+            unread,
+        }
+    }
+}
+
+/// Read every half a round records, and say each as it is read.
+///
+/// Said and not returned, so a caller with a [limit](limit::Limit) keeps the halves it got
+/// when it stops waiting for the rest (#2724). In [`Half::ALL`]'s order.
+pub(crate) fn read_halves(
+    root: &Path,
+    today: i64,
+    origin: crate::cmd::due::TemplateRead,
+    say: &mut dyn FnMut(Read),
+) -> Result<()> {
     let config = crate::config::Config::at(root);
     let cfg = config.strict()?;
     // `lint`'s own refusal, before the blocked half runs its checks (#2007). Beside a
     // `tonpa.toml` or `tonpa.lock` that does not load they report every citation into a
     // dependency as introduced, and a round would record findings the corpus does not have.
     crate::cmd::lint::refuse_unloadable(root, &config)?;
-    let phases = crate::cmd::phases::collect_phases(root).unwrap_or_default();
     // One `git log` over the catalog for the `due` half and the lint half both (#2256).
     let history = std::sync::Arc::<crate::cmd::lint::ttl::History>::default();
+
+    say(Read::Began(Half::InFlight));
+    let phases = crate::cmd::phases::collect_phases(root).map_err(|why| why.to_string());
+    let phases = phases.as_deref().map_err(String::as_str);
+    say(Read::InFlight(
+        phases.map(in_flight).map_err(str::to_string),
+    ));
+
+    say(Read::Began(Half::Findings));
+    let (blocked, findings) = blocked(root, &history);
+    say(Read::Findings(blocked, findings));
+
+    say(Read::Began(Half::Due));
     let owed = crate::cmd::due::read_clocks_with_phases(
-        root,
+        &crate::corpus::Corpus::open(root),
         cfg,
         today,
         &crate::env::Env::process(),
-        &phases,
+        phases,
         origin,
         &history,
     )?;
-    let due = owed.iter().filter(|c| c.state == State::Due).count();
-    let (stale_steps, stale_steps_unread) = stale_steps(root);
-    let in_flight = in_flight(&phases);
-    let (blocked, findings) = blocked(root, &history);
-    let practice = Practice::read(root);
-    let next = next_acts(&blocked, &owed, &stale_steps, &in_flight, &practice);
+    say(Read::Due(owed));
 
-    Ok(CycleReport {
-        passed: !strict || (due == 0 && stale_steps.is_empty() && blocked.is_empty()),
-        owed,
-        stale_steps,
-        stale_steps_unread,
-        in_flight,
-        blocked,
-        next,
-        practice,
-        due,
-        strict,
-        since_last: None,
-        since_last_unread: None,
-        findings,
-    })
+    say(Read::Began(Half::StaleSteps));
+    let (steps, unread) = stale_steps(root);
+    say(Read::StaleSteps(steps, unread));
+    Ok(())
 }
 
 /// What a round asks of `cycle` beyond the report.
@@ -773,13 +899,12 @@ pub const BRIEF_BUDGET: usize = 500;
 /// **Compare first.** `--since-last --record` is the loop's step — what did the last round
 /// leave, then remember this one — and recording first would compare a round with itself.
 pub(crate) fn with_round(root: &Path, report: &mut CycleReport, opts: RoundOpts) -> Result<Round> {
-    let now = Round::of(root, report);
+    let mut now = Round::of(root, report);
+    let last = round::load(root, now.branch.as_deref());
+    // As a hook's round does, so the next one is compared with something that was read.
+    now.carry(last.as_ref().ok().and_then(Option::as_ref));
     if opts.since_last || opts.brief.is_some() {
-        match round::load(root, now.branch.as_deref()) {
-            Ok(Some(last)) => report.since_last = Some(SinceLast::between(&last, &now)),
-            Ok(None) => report.since_last_unread = Some(round::no_record(now.branch.as_deref())),
-            Err(why) => report.since_last_unread = Some(why),
-        }
+        report.compare(last, &now);
     }
     if opts.record {
         round::store(root, &now)?;
@@ -805,6 +930,10 @@ pub fn cycle(
     let mut report = read_cycle(&root, strict, crate::dates::today_days())?;
     let now = with_round(&root, &mut report, rounds)?;
     let passed = report.passed;
+    // The text says it under the half it is about.
+    for u in report.unread.iter().filter(|_| format.is_json()) {
+        crate::stderr::log_line!("warning: `{}` was not read: {}", u.half.name(), u.why);
+    }
     // A recorded round is counted against the session's budget (#2406). Told in text only:
     // the JSON report is the report, and the session is this checkout's, not the corpus's.
     let secs = session::now_secs();
@@ -874,7 +1003,10 @@ pub(crate) fn render(report: &CycleReport, root: &Path) -> String {
     }
 
     let _ = writeln!(out, "\nin flight");
-    if report.in_flight.is_empty() {
+    let unread = report.unread.iter().find(|u| u.half == Half::InFlight);
+    if let Some(u) = unread {
+        let _ = writeln!(out, "  not read — {}", u.why);
+    } else if report.in_flight.is_empty() {
         let _ = writeln!(out, "  nothing in flight");
     }
     for f in &report.in_flight {
@@ -906,7 +1038,7 @@ pub(crate) fn render(report: &CycleReport, root: &Path) -> String {
         let _ = writeln!(out, "  {why}");
     }
     if let Some(d) = &report.since_last {
-        let _ = writeln!(out, "  (recorded at {}; + arrived, - left)", d.short_head());
+        let _ = writeln!(out, "  (recorded at {}; + arrived, - left)", d.since());
         let lines = d.lines();
         if lines.is_empty() {
             let _ = writeln!(out, "  nothing moved");
@@ -971,6 +1103,9 @@ pub(crate) fn render(report: &CycleReport, root: &Path) -> String {
 /// Not *quiet* where the manifest's steps could not be planned, on a detached HEAD for one: a
 /// step may be owed, and the reader who stops at this line would never learn it (#2563).
 fn quiet(report: &CycleReport) -> &'static str {
+    if !report.unread.is_empty() {
+        return "nothing known to do — part of this round was not read";
+    }
     match report.stale_steps_unread {
         None => "nothing to do — the loop is quiet",
         Some(_) => {
@@ -1015,6 +1150,10 @@ pub(crate) fn render_brief(
     let footer = "Being owed is not being broken. `yidam cycle` is the full report.";
 
     let mut body: Vec<String> = Vec::new();
+    // First, because every line under it is read differently for it.
+    if !report.unread.is_empty() {
+        body.push(round::not_read(&report.unread));
+    }
     let capped = |items: Vec<String>, body: &mut Vec<String>| {
         let n = items.len();
         body.extend(items.into_iter().take(PER_HALF));
@@ -1050,14 +1189,11 @@ pub(crate) fn render_brief(
         (Some(d), _) => {
             let lines = d.lines();
             if lines.is_empty() {
-                body.push(format!(
-                    "since the round at {}: nothing moved",
-                    d.short_head()
-                ));
+                body.push(format!("since the round at {}: nothing moved", d.since()));
             } else {
                 body.push(format!(
                     "since the round at {} (+ arrived, - left):",
-                    d.short_head()
+                    d.since()
                 ));
                 capped(
                     lines.into_iter().map(|l| format!("  {l}")).collect(),
@@ -1081,7 +1217,10 @@ pub(crate) fn render_brief(
             .iter()
             .map(|s| format!("  run step {} — {}", s.step, s.because)),
     );
-    if owed.is_empty() {
+    let owed_unread = report.is_unread(Half::Due) || report.is_unread(Half::StaleSteps);
+    if owed.is_empty() && owed_unread {
+        body.push("owed: not read in full".to_string());
+    } else if owed.is_empty() {
         body.push("owed: nothing is due".to_string());
     } else {
         body.push("owed:".to_string());
@@ -1091,7 +1230,9 @@ pub(crate) fn render_brief(
         body.push(format!("  (steps unread: {why})"));
     }
 
-    if report.blocked.is_empty() {
+    if report.is_unread(Half::Findings) {
+        body.push("blocking: not read".to_string());
+    } else if report.blocked.is_empty() {
         body.push("blocking: nothing".to_string());
     } else {
         body.push("blocking:".to_string());
@@ -1112,7 +1253,9 @@ pub(crate) fn render_brief(
         );
     }
 
-    if report.in_flight.is_empty() {
+    if report.is_unread(Half::InFlight) {
+        body.push("in flight: not read".to_string());
+    } else if report.in_flight.is_empty() {
         body.push("in flight: nothing".to_string());
     } else {
         body.push("in flight:".to_string());

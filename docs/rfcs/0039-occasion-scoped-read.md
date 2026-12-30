@@ -191,6 +191,11 @@ Three changes to `prelude_rules_and_evidence.rs`, each measured per item and nev
    check that finds the *next* `.yidam/authorship.yml` — a section that exists, is vendored into
    every derivation, and is read by no one on any occasion.
 
+**Amended by #2694.** The ceilings are no longer the exact count. Each is the measured count
+rounded up to a step, 250 words for the bootstrap path and about a twentieth of the read for an
+occasion, and the gate fails a ceiling that is anything else. An edit inside a step moves no
+constant.
+
 ### What "near 3,000" becomes
 
 The target changes kind. It was a route figure and it becomes a per-occasion figure with a
@@ -262,7 +267,7 @@ records twice.
 - **Splitting the files by occasion instead of anchoring into them.** `GRAPH.md` would become
   `GRAPH.md` + `class-contract.md` + `commit-vocabulary.md`, and so on. It reads the same and
   costs a consumer migration for every file — ten CLI sources name `GRAPH.md` or
-  `directories.md` by path (`cmd/cohort.rs`, `claims.rs`, `paths.rs`, `kuten.rs` among them),
+  `directories.md` by path (`cmd/cohort.rs`, `claims/open.rs`, `paths.rs`, `kuten.rs` among them),
   the docs vocabulary gate quotes them, and every derivation's `AGENTS.md` links them. An
   anchor is a link into a file that does not move. If a section later proves to be read on one
   occasion only and never as reference, moving it then is cheap and this RFC's ceilings say

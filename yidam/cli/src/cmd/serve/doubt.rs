@@ -109,14 +109,17 @@ fn words(raw: Option<&str>) -> Result<String, String> {
 }
 
 /// The tool. Every refusal begins `doubt-refused`.
-pub(super) fn doubt(state: &mut ServerState, args: &Value) -> Result<Value, Refusal> {
+pub(super) fn doubt(
+    state: &ServerState,
+    args: &Value,
+) -> Result<(Value, Option<ServerState>), Refusal> {
     let refused = |why: String| Code::DoubtRefused.refuse(why);
     let Some(id) = args["id"].as_str().filter(|id| !id.trim().is_empty()) else {
         return Err(refused(
             "`id` is required: the node the doubt is about, as `get_node` takes it.".into(),
         ));
     };
-    let Some(node) = super::tools::find_node(state, id) else {
+    let Some(node) = super::resolve::find_node(state, id) else {
         return Err(refused(format!(
             "`{id}` is not a node of this corpus. A doubt is recorded against one of this \
              corpus's own nodes, by the id `get_node` takes; a catalog entry or a dependency's \
@@ -136,12 +139,15 @@ pub(super) fn doubt(state: &mut ServerState, args: &Value) -> Result<Value, Refu
 
     // The contract's rule for every write in this tier (0.22.0), and as much a no-op here as
     // it is for `propose`: the branch is built in a scratch index and the checkout is untouched.
-    if wrote {
-        state
-            .reload()
-            .map_err(|e| Code::DoubtWroteButReloadFailed.refuse(format!("{e:#}")))?;
-    }
-    Ok(value)
+    let reloaded = match wrote {
+        true => Some(
+            state
+                .reloaded()
+                .map_err(|e| Code::DoubtWroteButReloadFailed.refuse(format!("{e:#}")))?,
+        ),
+        false => None,
+    };
+    Ok((value, reloaded))
 }
 
 /// The node's text at `rev`, byte for byte, or `None` where `rev` holds no such file.

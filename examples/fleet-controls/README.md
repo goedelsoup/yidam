@@ -52,8 +52,8 @@ inventory reads them by binding its own classes to the role's, in a file it auth
 `yidam intersect check`, run here, evaluates each against both fixtures with no inventory
 installed. `holding-ceiling` holds its ceiling as a property, which the role declares under
 `[norms.parameters]`, and its script reads it beside the selection. The two measures need a
-build with the typed calculator arm (`calculators-gluon`); in the default build each is
-reported as declined, which is not a failure.
+build with the typed calculator arm (`calculators-gluon`), which the released binary has from
+`cli/v0.38.0`; a build without it reports each as declined, which is not a failure.
 
 ## What is illustrative
 

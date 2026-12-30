@@ -5,7 +5,7 @@
 //! and the available crates require a newer toolchain than the repo pins.
 //!
 //! All reads come from the already-built corpus and index on disk via
-//! [`load_domain_model`] — no live git operations. If HEAD has advanced past
+//! [`crate::model::load_domain_model`] — no live git operations. If HEAD has advanced past
 //! the indexed commit the startup banner warns but the server keeps serving.
 //!
 //! # What the `index` feature does and does not gate
@@ -20,12 +20,17 @@
 mod absence;
 #[cfg(feature = "serve-http")]
 mod accept;
+mod act;
+#[cfg(feature = "serve-http")]
+mod announce;
 pub(crate) mod bound;
 #[cfg(feature = "serve-http")]
 mod bundle;
+mod claims;
 pub(crate) mod covers;
 mod doubt;
 mod drafts;
+pub(crate) mod graph;
 #[cfg(feature = "serve-http")]
 pub(crate) mod http;
 #[cfg(feature = "serve-http")]
@@ -36,7 +41,9 @@ mod prompts;
 mod reason;
 pub(crate) mod record;
 mod refusal;
+mod resolve;
 mod resources;
+mod retrieve;
 mod sources;
 pub(crate) mod tools;
 #[cfg(feature = "serve-http")]
@@ -47,7 +54,7 @@ use serde_json::{json, Value};
 use std::io::{BufRead, Write};
 use std::path::Path;
 
-use crate::model::{corpus_nodes, file_stem as stem, load_domain_model};
+use crate::model::file_stem as stem;
 use crate::paths::resolve_root;
 use crate::stderr::log_line;
 
@@ -84,7 +91,7 @@ pub(crate) struct ServerState {
     pub act_withheld: Option<String>,
     /// What a server started with `--drafts` drafts with, or `None` where `propose` writes its
     /// own branch: [`drafts`]. Kept over a reload, like `act`.
-    pub(crate) drafting: Option<drafts::Drafting>,
+    pub(crate) drafting: Option<std::sync::Arc<drafts::Drafting>>,
     /// The profile this server speaks instead of the canonical tools (RFC-0027), or `None`.
     ///
     /// Decided once, at startup, from `--profile` and the public base, like `act`; a reload
@@ -375,7 +382,7 @@ impl ServerState {
     /// per call and never asks. Empty outside a repository or where history is partial.
     pub(crate) fn reviews(&self) -> &crate::cmd::review::Reviews {
         self.reviews
-            .get_or_init(|| crate::cmd::review::reviews(&self.root, &self.ontology))
+            .get_or_init(|| crate::cmd::review::reviews(&self.root, &self.ontology).warned())
     }
 
     /// Rebuild this snapshot from disk — RFC-0029, and a change to a published promise.
@@ -412,20 +419,33 @@ impl ServerState {
     /// A reload on every call would be a different server — re-walking the corpus per request
     /// is what `graph`'s doc says the startup load exists to avoid, and it would make the
     /// cheapest query the most expensive thing here.
-    pub(crate) fn reload(&mut self) -> Result<()> {
+    ///
+    /// # A new snapshot, and this one left as it is
+    ///
+    /// The corpus is read into a second state and this one is not touched (#2715). Over HTTP
+    /// other calls are answering from this one while the write that asked for the reload
+    /// finishes, and each of them answers from one corpus whole: the one before the write. The
+    /// caller puts the new state in place, and every call after that answers from it. A reload
+    /// that fails leaves the old state serving, with its tier and its profile.
+    pub(crate) fn reloaded(&self) -> Result<Self> {
         // The tier is decided once, at startup, by the transport that knows its bind: a reload
         // re-reads the corpus, not the permission. A reload that re-derived it would grant
         // `act` back to a server that `serve_mcp_http` withheld it from.
         let tier = ActDecision {
             act: self.act,
-            withheld: self.act_withheld.take(),
+            withheld: self.act_withheld.clone(),
         };
-        let (profile, tools) = (self.profile.take(), self.tools.take());
-        let drafting = self.drafting.take();
-        *self = Self::load_as(&self.root.clone(), tier)?;
-        self.profile = profile;
-        self.tools = tools;
-        self.drafting = drafting;
+        let mut next = Self::load_as(&self.root, tier)?;
+        next.profile = self.profile.clone();
+        next.tools = self.tools.clone();
+        next.drafting = self.drafting.clone();
+        Ok(next)
+    }
+
+    /// [`Self::reloaded`], in place: for a caller that holds the only state there is.
+    #[cfg(test)]
+    pub(crate) fn reload(&mut self) -> Result<()> {
+        *self = self.reloaded()?;
         Ok(())
     }
 
@@ -445,7 +465,7 @@ impl ServerState {
     /// It was measured before it was fixed (#549). In an ordinary git repository with no
     /// `.yidam/`, `serve` exited 0 and answered `initialize` with a handshake identical in
     /// shape to a corpus bootstrapped an hour ago — `nodes: 0, skills: 0, decisions: 0` in
-    /// both — differing only in `domain`, which [`load_domain_model`] had **fabricated from
+    /// both — differing only in `domain`, which [`crate::model::load_domain_model`] had **fabricated from
     /// the directory basename**. So the server did not merely fail to notice it was outside a
     /// corpus; it presented a plausible one, named after whatever folder the client started
     /// in, and the warning saying so went to stderr where an HTTP client cannot read it.
@@ -484,9 +504,13 @@ impl ServerState {
         // call.
         let record = record::Record::open(root, &config)?;
 
-        let model = load_domain_model(root)?;
-
-        let nodes = corpus_nodes(&model);
+        let (model, read) = crate::model::load_with_corpus(root)?;
+        let nodes: Vec<_> = model
+            .instances
+            .iter()
+            .zip(read.nodes())
+            .map(|(file, node)| crate::model::loaded_view(file, node))
+            .collect();
         let dep_nodes = crate::model::all_dependency_nodes(root)?;
         let dep_bases = crate::deps::public_bases(root)?;
 
@@ -516,7 +540,7 @@ impl ServerState {
         let index_source = retrieval.index_source(&model);
         let index_dir = model.index.as_ref().map(|i| i.dir.clone());
 
-        let claim_fields = crate::claims::ClaimFields::load(&crate::paths::yidam_corpus_dir(root));
+        let pin = crate::newer::PinAt::Disk(root.to_path_buf());
         let ontology: Vec<crate::corpus::Class> = model
             .classes
             .iter()
@@ -525,8 +549,10 @@ impl ServerState {
                     c.filename.clone(),
                     String::from_utf8_lossy(&c.content).into_owned(),
                 )
+                .explained(&pin)
             })
             .collect();
+        let claim_fields = crate::claims::ClaimFields::from_classes(&ontology);
         let classes = ontology
             .iter()
             .map(|class| (class.name.clone(), class.contract()))
@@ -546,7 +572,7 @@ impl ServerState {
                 .map(|r| r.corpora.clone())
                 .unwrap_or_default(),
         )?;
-        let graph = crate::cmd::query::Graph::load(root);
+        let graph = crate::cmd::query::Graph::from_corpus(read);
         // The dependency set `tonpa.toml` and `tonpa.lock` name decides whether the second corpus
         // load happens at all, so a repository with no dependencies pays for none of this. Either
         // file failing to load is a startup failure, on `corpus_aliases`' reasoning (#1995, #2003).
@@ -1188,12 +1214,19 @@ pub fn serve_mcp_http(
     vault: Option<&crate::cmd::cluster::VaultArgs>,
     drafts: bool,
     profile: ProfileRequest<'_>,
+    announce_flag: Option<bool>,
 ) -> Result<()> {
     // Before the corpus loads: a bind that is not an address and a token that cannot be read
     // are mistakes in the command, and the operator should hear about them before a walk.
     let ip = http::bind_address(bind)?;
     let token = http::token_source(&crate::env::Env::process(), token_file)?;
-    let auth = authentication(token, oauth)?;
+    // A bundle carries no pin (#2749).
+    let pin = match bundle {
+        Some(_) => crate::newer::PinAt::Nowhere,
+        None => crate::paths::resolve_root_in(root, &crate::env::Env::process())
+            .map_or(crate::newer::PinAt::Nowhere, crate::newer::PinAt::Disk),
+    };
+    let auth = authentication(token, oauth, &pin)?;
     let unpacked = match (bundle, root) {
         (Some(_), Some(root)) => anyhow::bail!(
             "`--bundle` and `--root {}` both name the corpus to serve. Pass one.",
@@ -1250,9 +1283,39 @@ pub fn serve_mcp_http(
             // Opened here so a url that names no store fails at the command.
             vault.open()?;
             let authors = config.strict()?.serve.oauth.authors.clone();
-            Some(drafts::Drafting::new(vault.clone(), authors))
+            Some(std::sync::Arc::new(drafts::Drafting::new(
+                vault.clone(),
+                authors,
+            )))
         }
         _ => None,
+    };
+    // RFC-0104 §4: the flag, the variable, the corpus's own key, and then the bind. Decided
+    // here, where each of the four is in hand, and before the socket is bound.
+    let announcing = {
+        let env = crate::env::Env::process();
+        let asked = announce::decided(
+            announce_flag,
+            env.flag(&crate::env::SERVE_ANNOUNCE)?,
+            config.strict()?.serve.announce,
+            is_loopback(bind),
+        );
+        let word = match &auth {
+            http::Auth::None => "none",
+            http::Auth::Static(_) => "token",
+            http::Auth::Provider(_) => "oauth",
+        };
+        // Under `--bundle` the root is scratch, which names nothing a reader could use.
+        let checkout = unpacked.is_none().then_some(root.as_path());
+        match asked.then(|| announce::Pending::new(&env, bind, word, checkout, bundle)) {
+            Some(Ok(pending)) => Some(pending),
+            // A machine with nowhere to announce still serves.
+            Some(Err(e)) => {
+                log_line!("yidam: not announced: {e:#}");
+                None
+            }
+            None => None,
+        }
     };
     let identity = unpacked
         .as_ref()
@@ -1312,7 +1375,7 @@ pub fn serve_mcp_http(
         auth,
     };
     // `unpacked` is held to here: the bundle's scratch directory lives as long as the server.
-    let served = http::serve(ip, port, policy, load, announce);
+    let served = http::serve(ip, port, policy, load, announce, announcing);
     drop(unpacked);
     served
 }
@@ -1346,7 +1409,11 @@ fn adopt_profile(state: &mut ServerState, profile: Option<profile::Profile>) {
 /// issuer is unreachable or misconfigured never holds the port: a server that started with no
 /// keys would answer every caller 401 and look exactly like a server whose callers are wrong.
 #[cfg(feature = "serve-http")]
-fn authentication(token: Option<http::TokenDigest>, oauth: Option<&Path>) -> Result<http::Auth> {
+fn authentication(
+    token: Option<http::TokenDigest>,
+    oauth: Option<&Path>,
+    pin: &crate::newer::PinAt,
+) -> Result<http::Auth> {
     Ok(match (token, oauth) {
         (Some(_), Some(path)) => anyhow::bail!(
             "`--oauth {}` and a static bearer token ({} or `--token-file`) were both given. \
@@ -1357,7 +1424,7 @@ fn authentication(token: Option<http::TokenDigest>, oauth: Option<&Path>) -> Res
         ),
         (Some(digest), None) => http::Auth::Static(digest),
         (None, Some(path)) => {
-            let verifier = oauth::Verifier::start(oauth::Settings::load(path)?)
+            let verifier = oauth::Verifier::start(oauth::Settings::load(path, pin)?)
                 .map_err(|e| e.context(format!("`--oauth {}`", path.display())))?;
             http::Auth::Provider(Box::new(http::OAuthGate::new(verifier)?))
         }
@@ -1424,10 +1491,11 @@ impl RpcError {
 /// Dispatch one JSON-RPC method against this server's state.
 ///
 /// **`&mut` since RFC-0029's write tier**, and the mutability reaches exactly one place:
-/// `tools/call` on an `act` tool, which reloads the snapshot after writing
-/// ([`ServerState::reload`]). Every other arm reads. The alternative — interior mutability on
-/// the nine snapshot fields — would put the write point out of the type system's sight, in a
-/// server whose whole contract is about when its snapshot was taken.
+/// `tools/call` on an `act` tool that wrote, whose reloaded snapshot
+/// ([`ServerState::reloaded`]) replaces this one before the call is answered. Every other arm
+/// reads. The alternative — interior mutability on the nine snapshot fields — would put the
+/// write point out of the type system's sight, in a server whose whole contract is about when
+/// its snapshot was taken.
 fn handle(state: &mut ServerState, method: &str, params: &Value) -> Result<Value, RpcError> {
     handle_as(state, &Caller::Local, method, params)
 }
@@ -1435,8 +1503,8 @@ fn handle(state: &mut ServerState, method: &str, params: &Value) -> Result<Value
 /// Who sent a request, as the transport established it (#427).
 ///
 /// Carried with the request and stored nowhere: [`ServerState`] outlives every request and
-/// sits behind a `RefCell` shared by every connection, so a caller kept on it would be the
-/// last caller rather than this one.
+/// is shared by every connection, so a caller kept on it would be the last caller rather than
+/// this one.
 ///
 /// Only a [`Caller::Subject`] answers RFC-0029 §2.2's question — *what identity reaches
 /// `propose`* — and [`drafts`] is what reads it. A server that does not draft writes as the
@@ -1466,7 +1534,31 @@ fn handle_as(
     method: &str,
     params: &Value,
 ) -> Result<Value, RpcError> {
-    match method {
+    let (answer, reloaded) = answered_as(state, caller, method, params);
+    if let Some(reloaded) = reloaded {
+        *state = reloaded;
+    }
+    answer
+}
+
+/// Whether a JSON-RPC message is a call that may write: [`tools::writes`], of a `tools/call`.
+///
+/// A transport that answers many calls at once answers these one at a time (#2715).
+#[cfg_attr(not(feature = "serve-http"), allow(dead_code))]
+fn writes(msg: &Value) -> bool {
+    msg["method"] == "tools/call" && msg["params"]["name"].as_str().is_some_and(tools::writes)
+}
+
+/// [`handle_as`], from a snapshot other calls may be answering from at the same moment, and
+/// the snapshot a write left for the calls after this one: [`tools::answered`].
+fn answered_as(
+    state: &ServerState,
+    caller: &Caller,
+    method: &str,
+    params: &Value,
+) -> (Result<Value, RpcError>, Option<ServerState>) {
+    let mut reloaded = None;
+    let answer = (|| match method {
         "initialize" => {
             let requested = params["protocolVersion"].as_str().unwrap_or("2024-11-05");
             Ok(json!({
@@ -1509,13 +1601,16 @@ fn handle_as(
                 .get("arguments")
                 .cloned()
                 .unwrap_or_else(|| json!({}));
-            Ok(tools::call_as(state, caller, name, &args))
+            let (answer, wrote) = tools::answered(state, caller, name, &args);
+            reloaded = wrote;
+            Ok(answer)
         }
         other => Err(RpcError {
             code: -32601,
             message: format!("method not found: {other}"),
         }),
-    }
+    })();
+    (answer, reloaded)
 }
 
 /// `yidam serve`'s arguments (#1629).
@@ -1634,6 +1729,28 @@ pub struct ServeArgs {
         requires = "vault_url"
     )]
     vault: String,
+    /// Announce this server to other programs you run, whatever its bind (RFC-0104).
+    ///
+    /// A server on loopback announces without this. It writes one file in a directory only
+    /// you can read, naming its endpoint, corpus, pid, version and whether it needs a token,
+    /// and never the token. `serve --list` reads those files.
+    #[cfg(feature = "serve-http")]
+    #[arg(long, requires = "http", conflicts_with = "no_announce")]
+    announce: bool,
+    /// Do not announce this server. Overrides `[serve] announce` and YIDAM_SERVE_ANNOUNCE.
+    #[cfg(feature = "serve-http")]
+    #[arg(long, requires = "http")]
+    no_announce: bool,
+    /// List the `serve --http` servers you are running on this machine, and serve nothing.
+    ///
+    /// Each announced server is asked whether it is still there. One that is gone is
+    /// reported as stale and its file removed. `--format json` is for a program.
+    #[cfg(feature = "serve-http")]
+    #[arg(long, conflicts_with_all = ["mcp", "lsp"])]
+    list: bool,
+    #[cfg(feature = "serve-http")]
+    #[command(flatten)]
+    format: crate::cmd::FormatArg,
     /// The S3 region, where `--vault-url` is an S3 one
     #[cfg(feature = "serve-http")]
     #[arg(long = "vault-region", value_name = "REGION", requires = "vault_url")]
@@ -1730,6 +1847,20 @@ impl ServeArgs {
     // needs `index`; every tool it serves does not, and the server reports the difference on
     // the handshake and on every `retrieve`.
     pub fn run(self) -> Result<()> {
+        #[cfg(feature = "serve-http")]
+        if self.list {
+            let listing = announce::list(&crate::env::Env::process())?;
+            // The envelope's `root` is where a report was computed. This one is about a
+            // machine, so it names where the command stood: a repository, or a directory.
+            let stood = crate::paths::working_root().or_else(|_| std::env::current_dir())?;
+            return crate::report::finish(&stood, self.format.value, listing, |listing| {
+                print!("{}", announce::render(listing));
+            });
+        }
+        #[cfg(feature = "serve-http")]
+        if self.format.value.is_json() {
+            anyhow::bail!("`--format` is for `yidam serve --list`. A server prints no report.")
+        }
         let transport = self.transport()?;
         let root = self.root.as_deref();
         let tools = self.tools_requested(&crate::env::Env::process())?;
@@ -1763,6 +1894,11 @@ impl ServeArgs {
                     vault.as_ref(),
                     self.drafts,
                     profile,
+                    match (self.announce, self.no_announce) {
+                        (true, _) => Some(true),
+                        (_, true) => Some(false),
+                        _ => None,
+                    },
                 )
             }
         }

@@ -3,8 +3,12 @@
 - **Status:** Implemented
 - **Surface:** `check elector-holds-unadopted`
 - **Track:** G4 (governance)
-- **Relates to:** RFC-0010 (explicit baselines), RFC-0009 (participants = tips read),
-  `CONSTITUTION.md` Articles II / VI, `sangha/PROTOCOL.md`, `docs/sangha-resolution-flow.md`
+- **Relates to:**
+  - RFC-0010 (explicit baselines)
+  - RFC-0009 (participants = tips read)
+  - `CONSTITUTION.md` Articles II / VI
+  - `sangha/PROTOCOL.md`
+  - `docs/sangha-resolution-flow.md`
 - **Versioning layers touched:** template (protocol commentary); reuses RFC-0010's baseline
   declaration
 - **Downstream reference case:** one derived repository, 29 resolutions — measured, see below.

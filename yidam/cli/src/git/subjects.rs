@@ -40,7 +40,7 @@ impl Subject {
     ///
     /// Text before the first heading belongs to no section and is dropped. A heading that
     /// repeats keeps its first section, so a later quotation of a heading cannot replace
-    /// the section it quotes. Lines inside a ``` fence are never headings.
+    /// the section it quotes. Lines inside a code fence are never headings.
     // Nothing outside the tests calls this until the check lands. `expect`, not `allow`: once
     // it does, the marker is an error and must go — and `body`, read only here, needs none.
     #[cfg_attr(
@@ -50,7 +50,7 @@ impl Subject {
     pub fn sections(&self) -> BTreeMap<String, String> {
         let mut out = BTreeMap::new();
         let mut current: Option<(String, Vec<&str>)> = None;
-        let mut fenced = false;
+        let mut fences = crate::markdown::Fences::default();
         let mut close = |current: Option<(String, Vec<&str>)>| {
             if let Some((heading, lines)) = current {
                 out.entry(heading)
@@ -58,11 +58,9 @@ impl Subject {
             }
         };
         for line in self.body.lines() {
-            if line.trim_start().starts_with("```") {
-                fenced = !fenced;
-            }
+            let shown = fences.shows(line);
             match line.strip_prefix("## ") {
-                Some(heading) if !fenced => {
+                Some(heading) if !shown => {
                     close(current.take());
                     current = Some((heading.trim().to_string(), vec![]));
                 }
@@ -78,11 +76,14 @@ impl Subject {
     }
 }
 
-/// Read commit subjects, newest first.
+/// Read commit subjects, newest first, or say why git could not (#3175).
 ///
-/// `range` is any git revision range. `None` reads all of history — which for a corpus is
-/// usually what you want, since the log *is* the record and its legibility is not a
-/// property of the last twenty commits.
+/// `revs` is any git revisions or ranges, and the ancestry of all of them is read. None reads all
+/// of history — which for a corpus is usually what you want, since the log *is* the record and
+/// its legibility is not a property of the last twenty commits.
+///
+/// There is no form that answers a failure with no commits. [`super::asked::asked`] is what
+/// tells one from a repository that has none yet.
 ///
 /// # Why NULs
 ///
@@ -91,12 +92,47 @@ impl Subject {
 /// them. A record is `\0hash\0parents\0subject\0body\0`, then each path with a NUL after it, and
 /// [`named_changes`](crate::git::named_changes) reads it. `%b` rather than `%B`, because `%B`
 /// repeats the subject.
-pub fn read_subjects(root: &Path, range: Option<&str>) -> Vec<Subject> {
-    read_subjects_of(root, range.as_slice())
+pub fn read_subjects(root: &Path, revs: &[&str]) -> anyhow::Result<Vec<Subject>> {
+    subjects_of(root, revs).map_err(|why| super::said("log", &why))
 }
 
-/// [`read_subjects`] over the ancestry of several revisions, which is what a merge has.
-pub fn read_subjects_of(root: &Path, revs: &[&str]) -> Vec<Subject> {
+/// What git says of a `range` that names nothing here, or `None` where it names something or
+/// git could not look (#3138).
+///
+/// Asked before the range is read, because a name that is wrong is the caller's to correct and
+/// git failing is not. `--` keeps a file's name from being read as one.
+pub(crate) fn unknown_range(root: &Path, range: &str) -> Option<String> {
+    let out = crate::git::Git::new(root)
+        .args(["log", "--max-count=0", "--format=", range, "--"])
+        .output()
+        .ok()
+        .filter(|out| !out.status.success())?;
+    let heard = String::from_utf8_lossy(&out.stderr);
+    let words = heard.lines().find_map(|l| l.strip_prefix("fatal: "))?;
+    [
+        "bad revision",
+        "bad object",
+        "Invalid revision range",
+        "unrecognized argument",
+    ]
+    .iter()
+    .any(|w| words.starts_with(w))
+    .then(|| words.trim().to_string())
+}
+
+/// Refuse a `--range` that names nothing here, which used to read as a range of no commits.
+pub(crate) fn refuse_unknown_range(root: &Path, range: Option<&str>) -> anyhow::Result<()> {
+    let Some((range, words)) = range.and_then(|r| Some((r, unknown_range(root, r)?))) else {
+        return Ok(());
+    };
+    let hint = match crate::git::is_shallow(root) {
+        true => ". This is a shallow clone; fetch the full history to read it",
+        false => "",
+    };
+    anyhow::bail!("`--range {range}` names no commits in this repository: git says {words}{hint}")
+}
+
+fn subjects_of(root: &Path, revs: &[&str]) -> anyhow::Result<Vec<Subject>> {
     let mut args = vec![
         "log".to_string(),
         "--format=%x00%H%x00%P%x00%s%x00%b".to_string(),
@@ -119,7 +155,6 @@ pub fn read_subjects_of(root: &Path, revs: &[&str]) -> Vec<Subject> {
         .args(&args)
         .nul_fields()
         .map(parse_records)
-        .unwrap_or_default()
 }
 
 /// Read one [`Subject`] from each record of `git log`'s output.
@@ -409,6 +444,9 @@ mod tests {
         let sections = s.sections();
         assert_eq!(sections.len(), 1);
         assert!(sections["What changed"].contains("## What remains open"));
+
+        let s = with_body("## What changed\n\n````\n```\n```\n## What remains open\n````\n");
+        assert_eq!(s.sections().len(), 1, "a longer fence shows a shorter one");
     }
 
     #[test]
@@ -439,7 +477,7 @@ mod tests {
                 "## What changed\n\nweb/index.html is named, not touched.",
             ],
         );
-        let s = read_subjects(root, None);
+        let s = read_subjects(root, &[]).unwrap();
         assert_eq!(s.len(), 2);
         assert_eq!(s[0].text, "resolve: which permit fields");
         assert_eq!(s[0].paths, vec![".yidam/corpus/p.md"]);
@@ -464,6 +502,6 @@ mod tests {
         commit(tmp.path(), "extract: the pages");
         let mut paths = ODD.map(|name| format!("web/{name}"));
         paths.sort();
-        assert_eq!(read_subjects(tmp.path(), None)[0].paths, paths);
+        assert_eq!(read_subjects(tmp.path(), &[]).unwrap()[0].paths, paths);
     }
 }

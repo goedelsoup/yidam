@@ -66,11 +66,11 @@
 //! whatever a future gluon adds. What it does is make them unreachable, which is a property of
 //! the script's vocabulary and not of the VM's contents.
 //!
-//! # Outside the default set, and why RFC-0024's argument does not transfer
+//! # A feature, in the default set since #2834, and why RFC-0024's argument does not transfer
 //!
-//! `calculators-gluon` resolves 71 marginal packages against `regorus`'s 8, for +6.8 MB. RFC-0024
-//! ungated `regorus` because *a build that cannot evaluate policy is a build that cannot refuse*.
-//! A light build that cannot run a gluon calculator is in no such position: it declines the step
+//! `calculators-gluon` resolves about 70 marginal packages against `regorus`'s 8, for 6.5 to 8 MB.
+//! RFC-0024 ungated `regorus` because *a build that cannot evaluate policy cannot refuse*.
+//! A build that cannot run a gluon calculator is in no such position: it declines the step
 //! by name and commits nothing. `tests/gates/gluon_arm.rs` is where that gating is asserted.
 
 pub mod entry;

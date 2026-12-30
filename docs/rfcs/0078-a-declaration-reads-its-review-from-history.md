@@ -15,14 +15,17 @@
   - RFC-0072 (an edge declares how many), whose `cardinality` is the precedent for an
     optional key on a `licensed_edges` edge and on the graph report's edge: absent, never
     null.
-  - RFC-0071, RFC-0073, RFC-0075 and RFC-0076, the sibling findings of the same comparison.
-    RFC-0073 prints a draft for a person to paste, so its drafts enter under a person's
-    commit and read as that commit reads.
+  - RFC-0071 (class metrics, the first of four sibling findings from the same comparison)
+  - RFC-0073 (table declarations). It prints a draft for a person to paste, so its drafts
+    enter under a person's commit and read as that commit reads.
+  - RFC-0075 (where a skill stops)
+  - RFC-0076 (other names)
 - **Versioning layers touched:**
   - **CLI.** One derivation over git history (§2 to §4), read by two surfaces. No command,
     flag or lint check is added.
   - **MCP contract.** `licensed_edges` returns `review` on each edge history can speak for.
-    That is an added output field, a minor bump from 0.45.0 to 0.46.0 (§5).
+    That is an added output field, a minor bump from 0.45.0 to 0.46.0 (§5). `agents` inside it
+    is another, from 0.70.0 to 0.71.0 (§8).
   - **Reports.** The graph report's class, property and edge each gain `review` (§5), so
     `report.schema.json` and the editor types generated from it change.
   - **SDKs, parity, class schema, prelude.** None. No `.ont.yml` key is added, so no SDK
@@ -35,10 +38,10 @@
     retrieval and is not a promotion system. This RFC borrows the visible mark and that
     limit. It does not borrow the stored flag (§Alternatives).
 
-> **Amendment proposed 2026-12-26 (#2923). Not built.** The Problem section says an agent in an
+> **Amended 2026-12-29 (#2923). Built.** The Problem section says an agent in an
 > ordinary session commits *"under the operator's own git identity, with no trailer"*. The first
 > half holds. The second does not: across 22 derived repositories, 501 of the 526 commits to a
-> class file carry a `Co-Authored-By:` line naming a model, and this RFC reads none of them. §8
+> class file carry a `Co-Authored-By:` line naming a model, and this RFC read none of them. §8
 > adds `agents` to `review`, the co-author lines that name an agent. `state` keeps its three
 > words and what each one means. **Attribution, signature and review stay three separate facts,
 > and nothing here records the third.**
@@ -384,7 +387,7 @@ allowed-signers path as configuration of that repository alone. `licensed_edges`
 graph report each have a case that reaches the field. The MCP page, the CLI reference and the
 release note describe it.
 
-### 8. The agents a writer commit names *(proposed 2026-12-26, #2923; not built)*
+### 8. The agents a writer commit names *(added 2026-12-29, #2923)*
 
 **Measured.** Non-merge commits reachable from `HEAD` in 22 derived repositories, read on
 2026-12-26. "Tool" is §3's signal. "Agent" is any other commit with a co-author line naming a
@@ -421,10 +424,10 @@ the signal exists. They do not show how common it is elsewhere.
 }
 ```
 
-`agents` holds each matching co-author line of the writer commit, in the order the message has
-them and as written. It is absent, never empty, when none matches. The line is kept whole
-because its name part is the only record of which model it was. yidam does not parse a model or a
-version out of it.
+`agents` holds the value of each matching co-author line of the writer commit, in the order the
+message has them and as written. A repeated line is repeated. The key is absent, never empty, when
+none matches. The line is kept whole because its name part is the only record of which model it
+was. yidam does not parse a model or a version out of it.
 
 **It does not change `state`.** A commit can be signed, name an agent, do both or do neither, and
 one word cannot hold two facts:
@@ -440,13 +443,27 @@ The second row is the case §6 describes: a machine that signs every commit, wit
 working through it. `attested` is still true there, and it now has the other half beside it.
 
 **Which lines match.** The trailers are read as git reads them, with
-`%(trailers:key=Co-authored-by,valueonly)`, whose key match ignores case. A line names an agent
-when the address in its angle brackets is on a list compiled into yidam. The whole address is
-compared, ignoring case. The name is never matched, since a person may be called Claude.
+`%(trailers:key=Co-authored-by,valueonly,unfold)`, whose key match ignores case. Git decides where
+the trailer block is, by the rule `git interpret-trailers` uses, so a co-author line quoted in the
+body of a message is text and not a trailer. `unfold` puts a value git folded over several lines
+back on one.
 
-The list starts with `noreply@anthropic.com`, the only agent address in the 19,325 co-author
-lines measured. Another harness's address joins when a real commit or the vendor's
-documentation shows it. #2924 asks what each supported harness writes. The docs print the list.
+A line names an agent when the address in its angle brackets is on a list compiled into yidam. The
+whole address is compared, ignoring case. The name is never matched, since a person may be called
+Claude.
+
+The list holds two addresses, and one constant in `review.rs` is the only copy the code has:
+
+- `noreply@anthropic.com`, which Claude Code writes. It is the only agent address in the 19,325
+  co-author lines measured.
+- `noreply@openai.com`, which Codex writes when its attribution is on. #2924 read it in Codex's
+  source.
+
+Another harness's address joins when a real commit or the vendor's documentation shows it.
+Antigravity, the third harness #2924 asked about, documents none.
+[The configuration page](../configuration.md#which-co-authors-are-agents) prints the list. A gate
+holds that page to the constant, and holds to it every co-author line the prelude, the scaffold
+and the plugin show as an example.
 
 A human co-author's address is not on it, so a pair of people reads as it does now. The list is
 not configurable: a key in `config.toml` would be tracked content that changes what
@@ -468,25 +485,26 @@ omit the line, an operator may turn it off, and a rewritten message drops it.
   text a corpus holds.
 
 **Where it is read.** On every surface that carries `review`. The co-author trailer joins the
-one `log` call that already reads each writer, so no process is added. The text rendering prints
-no `review` and does not change.
+one `log` call that already reads each writer, so no process is added. `yidam fit` prints a review in
+its text, and names the agents after the commit. The text of `yidam graph` prints no `review`
+and does not change.
 
 **What it gates.** Nothing. §6's limits hold for this field: no ranking, no licensing, no lint
 check, and no state promoted by it. It grants an agent nothing and discounts nothing, which is
 RFC-0012's division of weight from record.
 
-**Versioning, when built.** `licensed_edges` gains an optional output property, so the MCP
+**Versioning.** `licensed_edges` gains an optional output property, so the MCP
 contract takes a minor bump, and `report.schema.json` and the editor types gain the member. No
 class-file key, no SDK or parity change, and nothing owed on upgrade. No commit is rewritten.
 
-**Prose, when built.** The tool's `response.notes`, the schema descriptions and the docs each say
+**Prose.** The tool's `response.notes`, the schema descriptions and the docs each say
 two things: `attested` beside `agents` is a signed commit an agent took part in and not a
 review, and an absent `agents` means unknown.
 
-**Tests, when built.** One case for each of: an agent co-author; a human co-author; a human whose
+**Tests.** One case for each of: an agent co-author; a human co-author; a human whose
 name is an agent's; one of each on a commit; two agents; a tool author with an agent co-author; a
-trusted signature with an agent co-author; the key and the address in another case; and a person
-rewording an agent's declaration.
+trusted signature with an agent co-author; the key and the address in another case; a co-author
+line in the body; and a person rewording an agent's declaration.
 
 **Alternatives considered.**
 
@@ -555,7 +573,7 @@ telling its clones which keys to trust. yidam asks for neither.
    Some hosts add one to a squash for each squashed author, which would keep `drafted`
    across the last row of §2's table. No. The signals are the author and `Proposed-from:`,
    and a third is cheap to add once a corpus shows the loss.
-   *(§8 proposes reading a co-author line for a different fact, and into a field of its own. The
+   *(§8 reads a co-author line for a different fact, and into a field of its own. The
    answer here stands: it is not a tool signal.)*
 2. **Does an absent field say why it is absent?** A reader cannot tell a shallow clone from
    an uncommitted edit. No reason is carried. The four cases in §5 are each visible to the

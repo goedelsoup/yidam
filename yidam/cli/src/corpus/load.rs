@@ -17,11 +17,36 @@ fn rel_of(root: &Path, path: &Path) -> String {
     crate::paths::rel_to(root, path)
 }
 
+/// Join contiguous slices in input order so scheduling never changes a report.
+/// Bound both thread overhead for small reads and concurrent file opens.
+pub(crate) fn ordered_map<T: Sync, U: Send>(items: &[T], f: impl Fn(&T) -> U + Sync) -> Vec<U> {
+    let workers = std::thread::available_parallelism()
+        .map_or(1, usize::from)
+        .min(12)
+        .min(items.len());
+    if workers < 2 {
+        return items.iter().map(f).collect();
+    }
+    std::thread::scope(|scope| {
+        let jobs: Vec<_> = items
+            .chunks(items.len().div_ceil(workers))
+            .map(|chunk| scope.spawn(|| chunk.iter().map(&f).collect::<Vec<_>>()))
+            .collect();
+        let mut out = Vec::with_capacity(items.len());
+        for job in jobs {
+            out.extend(job.join().unwrap_or_else(|e| std::panic::resume_unwind(e)));
+        }
+        out
+    })
+}
+
 pub fn load_nodes(root: &Path, paths: &[PathBuf], overlay: &Overlay) -> Vec<Node> {
-    paths
-        .iter()
-        .map(|p| Node::parse(p.clone(), rel_of(root, p), overlay.read(p)))
-        .collect()
+    let parse = |p: &PathBuf| Node::parse(p.clone(), rel_of(root, p), overlay.read(p));
+    if paths.len() < 64 {
+        paths.iter().map(parse).collect()
+    } else {
+        ordered_map(paths, parse)
+    }
 }
 
 pub fn load_sources(root: &Path, paths: &[PathBuf], overlay: &Overlay) -> Vec<Source> {

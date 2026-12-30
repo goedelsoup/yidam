@@ -564,6 +564,126 @@ fn a_built_index_or_bundle_does_not_move_the_gate() {
     );
 }
 
+/// The line the fixture's `yidam status` block holds.
+fn status_block(root: &Path) -> String {
+    let text = readme(root);
+    let (_, rest) = text.split_once("<!-- REGEN: yidam status").unwrap();
+    let (_, rest) = rest.split_once("-->\n").unwrap();
+    rest.split_once("\n<!-- /REGEN -->").unwrap().0.to_string()
+}
+
+/// [`fixture`] with a source that has a TTL and no `retrieved:`, so the commit that last touched
+/// its file dates it, and every block current. The fixture's commits are at a fixed date long
+/// past, so the source has expired.
+fn with_an_aged_source() -> tempfile::TempDir {
+    let tmp = fixture();
+    let root = tmp.path();
+    aged_source(root, "As first read.");
+    commit_current(root, "establish: a source with a TTL");
+    tmp
+}
+
+fn aged_source(root: &Path, body: &str) {
+    std::fs::write(
+        root.join(".yidam/catalog/aged.md"),
+        format!(
+            "---\nname: aged\ndescription: A source.\nobtained: true\nttl_days: 30\n---\n\n\
+             # aged\n\n{body}\n"
+        ),
+    )
+    .unwrap();
+}
+
+/// Commit the work tree at the fixed date with every block regenerated into the same commit.
+fn commit_current(root: &Path, message: &str) {
+    use common::git::{git, git_at, FIXTURE_DATE};
+    git(root, &["add", "-A"]);
+    git_at(root, &["commit", "-q", "-m", message], FIXTURE_DATE);
+    assert_eq!(run(root, &["regen"]).code, 0);
+    git(root, &["add", "-A"]);
+    git_at(
+        root,
+        &["commit", "-q", "--amend", "-m", message],
+        FIXTURE_DATE,
+    );
+}
+
+fn catalog_expired(root: &Path) -> u64 {
+    let report = run(root, &["status", "--format", "json"]).json();
+    report["catalog_expired"].as_u64().unwrap()
+}
+
+/// One tree, two commit dates, one block (#3180).
+///
+/// A pull request edits a source that has a TTL and no `retrieved:`. Its blocks are current and
+/// `--check` passes on the branch. A squash merge puts the same tree on `main` under today's date,
+/// and the source is then as old as that commit. While the block held the count of expired
+/// sources, `--check` passed on the pull request and failed on `main`.
+#[test]
+fn a_squash_merge_leaves_the_status_block_current() {
+    use common::git::{git, out};
+    let tmp = with_an_aged_source();
+    let root = tmp.path();
+    git(root, &["switch", "-q", "-c", "edit"]);
+    aged_source(root, "As read again.");
+    commit_current(root, "revise: the source");
+    let check = run(root, &["regen", "--check"]);
+    assert_eq!(check.code, 0, "on the branch: {}", check.stdout);
+    let tree = out(root, &["rev-parse", "HEAD^{tree}"]);
+    let on_branch = catalog_expired(root);
+
+    git(root, &["switch", "-q", "main"]);
+    git(root, &["merge", "-q", "--squash", "edit"]);
+    git(root, &["commit", "-q", "-m", "revise: the source (#1)"]);
+    assert_eq!(out(root, &["rev-parse", "HEAD^{tree}"]), tree);
+    assert_eq!(
+        (on_branch, catalog_expired(root)),
+        (1, 0),
+        "the squash did not move the source's age, so nothing here was varied"
+    );
+    let check = run(root, &["regen", "--check"]);
+    assert_eq!(check.code, 0, "after the squash merge: {}", check.stdout);
+}
+
+/// The count left the block and nothing else (#3180): `status` still prints it, as prose and as
+/// JSON, and still names no stale block.
+#[test]
+fn an_expired_source_is_counted_on_demand_and_not_in_the_block() {
+    let tmp = with_an_aged_source();
+    let root = tmp.path();
+    let block = status_block(root);
+    assert!(block.contains(" · 3 sources · claims "), "{block}");
+    let said = run(root, &["status"]);
+    assert_eq!(
+        said.stdout.trim_end(),
+        block.replace("3 sources", "3 sources · 1 expired")
+    );
+    assert_eq!(said.stderr, "");
+    assert_eq!(catalog_expired(root), 1);
+}
+
+/// A README written before #3180 holds the cell. It reads stale until `regen` writes it once.
+#[test]
+fn a_block_holding_the_expired_cell_is_stale_once() {
+    let tmp = with_an_aged_source();
+    let root = tmp.path();
+    let old = status_block(root).replace("3 sources · claims", "3 sources · 1 expired · claims");
+    let text = readme(root).replace(&status_block(root), &old);
+    std::fs::write(root.join("README.md"), text).unwrap();
+    assert!(status_block(root).contains("1 expired"));
+
+    let check = run(root, &["regen", "--check"]);
+    assert_eq!(check.code, 1, "{}", check.stdout);
+    assert!(
+        check.stdout.contains("README.md  (status)"),
+        "{}",
+        check.stdout
+    );
+    assert_eq!(run(root, &["regen", "status"]).code, 0);
+    assert!(!status_block(root).contains("expired"), "{}", readme(root));
+    assert_eq!(run(root, &["regen", "--check"]).code, 0);
+}
+
 /// The measurement is not lost — it moved to stdout, where being current is the point.
 ///
 /// The other half of the repair above, and the one that keeps it from being a deletion. A
@@ -897,4 +1017,184 @@ fn a_repository_with_nothing_committed_is_still_reported_on() {
         "the fixture's placeholder block went unreported, so the scan bailed early: {}",
         r.stdout
     );
+}
+
+/// A repository whose `main` holds a practice block and is pushed, and a pull-request branch
+/// `pr` of three commits, the middle one empty, with the blocks refreshed in a fourth.
+///
+/// The shape #3111 was found on: an overlay's pull request, whose empty `consume:` commit a
+/// rebase merge drops.
+fn a_pull_request_carrying_a_practice_block() -> tempfile::TempDir {
+    let tmp = fixture();
+    let root = tmp.path();
+    let at = |hour: u32| format!("2026-01-02T{hour:02}:00:00Z");
+    let block = "# Practice\n\n<!-- REGEN: yidam practice\n-->\n_placeholder_\n<!-- /REGEN -->\n";
+    std::fs::write(root.join("PRACTICE.md"), block).unwrap();
+    assert_eq!(run(root, &["regen"]).code, 0);
+    common::git::git(root, &["add", "-A"]);
+    common::git::git_at(
+        root,
+        &["commit", "-q", "-m", "establish: a practice"],
+        &at(1),
+    );
+    common::git::git(root, &["update-ref", "refs/remotes/origin/main", "HEAD"]);
+
+    common::git::git(root, &["switch", "-q", "-c", "pr"]);
+    std::fs::write(root.join("a.md"), "a\n").unwrap();
+    common::git::git(root, &["add", "a.md"]);
+    common::git::git_at(root, &["commit", "-q", "-m", "establish: a"], &at(2));
+    common::git::git_at(
+        root,
+        &["commit", "-q", "--allow-empty", "-m", "consume: nothing"],
+        &at(3),
+    );
+    std::fs::write(root.join("b.md"), "b\n").unwrap();
+    common::git::git(root, &["add", "b.md"]);
+    common::git::git_at(root, &["commit", "-q", "-m", "establish: b"], &at(4));
+    // What a contributor does before pushing: refresh, and commit what moved.
+    assert_eq!(run(root, &["regen"]).code, 0);
+    common::git::git(root, &["add", "-A"]);
+    common::git::git_at(
+        root,
+        &["commit", "-q", "--allow-empty", "-m", "regen: blocks"],
+        &at(5),
+    );
+    let check = run(root, &["regen", "--check"]);
+    assert_eq!(check.code, 0, "the pull request is green: {}", check.said());
+    tmp
+}
+
+/// `main` after each of GitHub's three merge buttons has landed `pr`.
+fn land(root: &Path, button: &str) {
+    let later = "2026-01-03T00:00:00Z";
+    common::git::git(root, &["switch", "-q", "main"]);
+    match button {
+        "merge" => common::git::git_at(
+            root,
+            &[
+                "merge",
+                "-q",
+                "--no-ff",
+                "-m",
+                "Merge pull request #1 from pr",
+                "pr",
+            ],
+            later,
+        ),
+        // Every commit again with a new committer date, so a new id, and the empty one dropped.
+        "rebase" => {
+            for commit in ["pr~3", "pr~1", "pr"] {
+                common::git::git_at(root, &["cherry-pick", "--allow-empty", commit], later);
+            }
+        }
+        "squash" => {
+            common::git::git(root, &["merge", "-q", "--squash", "pr"]);
+            common::git::git_at(root, &["commit", "-q", "-m", "A pull request (#1)"], later);
+        }
+        other => panic!("no merge button `{other}`"),
+    }
+}
+
+/// **#3111: a pull request that is green on `regen` leaves `main` green, whichever button
+/// merges it.** The block a branch carries reads through where the branch left the base
+/// branch, so it names no commit a merge button rewrites or drops.
+#[test]
+fn no_merge_button_makes_a_green_practice_block_stale() {
+    let mut red = Vec::new();
+    for button in ["merge", "rebase", "squash"] {
+        let tmp = a_pull_request_carrying_a_practice_block();
+        let root = tmp.path();
+        let on_the_branch = std::fs::read_to_string(root.join("PRACTICE.md")).unwrap();
+        let base = git_out(root, &["rev-parse", "origin/main"]);
+        land(root, button);
+        if button == "rebase" {
+            let landed = git_out(root, &["rev-list", "--count", "origin/main..HEAD"]);
+            assert_eq!(landed, "3", "four pushed, and the empty one dropped");
+        }
+        let check = run(root, &["regen", "--check"]);
+        if check.code != 0 {
+            red.push(format!("after a {button} merge:\n{}", check.said()));
+        }
+        if !on_the_branch.contains(&format!("Read through commit `{base}`.")) {
+            red.push(format!(
+                "and the {button} branch's block does not read through the base branch"
+            ));
+        }
+    }
+    assert!(red.is_empty(), "`main` is red {}", red.join("\n"));
+}
+
+/// The gate asks for no newer table, and `yidam regen` still writes one: on `main` after the
+/// merge, the pull request's commits have landed and become points.
+#[test]
+fn regen_brings_a_practice_block_forward_after_the_merge() {
+    let tmp = a_pull_request_carrying_a_practice_block();
+    let root = tmp.path();
+    land(root, "rebase");
+    let before = std::fs::read_to_string(root.join("PRACTICE.md")).unwrap();
+    assert!(!before.contains("| 4 |"), "{before}");
+    assert_eq!(run(root, &["regen", "practice"]).code, 0);
+    let after = std::fs::read_to_string(root.join("PRACTICE.md")).unwrap();
+    let head = git_out(root, &["rev-parse", "HEAD"]);
+    assert!(
+        after.contains(&format!("Read through commit `{head}`.")),
+        "{after}"
+    );
+    assert!(after.contains("| 4 |"), "{after}");
+    assert_eq!(run(root, &["regen", "--check"]).code, 0, "dirty, refreshed");
+}
+
+/// **Where no base branch is known the block names the branch's own commits, and the gate
+/// says what happened to them.** The remedy printed for a stale block is to run `regen`, which
+/// is right and does not say why a green pull request turned `main` red.
+#[test]
+fn a_practice_block_naming_a_rewritten_commit_says_so() {
+    let tmp = fixture();
+    let root = tmp.path();
+    let block = "# Practice\n\n<!-- REGEN: yidam practice\n-->\n_placeholder_\n<!-- /REGEN -->\n";
+    std::fs::write(root.join("PRACTICE.md"), block).unwrap();
+    common::git::git(root, &["add", "-A"]);
+    common::git::git_at(
+        root,
+        &["commit", "-q", "-m", "establish: a practice"],
+        "2026-01-02T01:00:00Z",
+    );
+    // On the base branch, so the block reads through `HEAD`.
+    assert_eq!(run(root, &["regen"]).code, 0);
+    let named = git_out(root, &["rev-parse", "HEAD"]);
+    common::git::git(root, &["add", "-A"]);
+    common::git::git_at(
+        root,
+        &["commit", "-q", "-m", "regen: blocks"],
+        "2026-01-02T02:00:00Z",
+    );
+    assert_eq!(run(root, &["regen", "--check"]).code, 0);
+
+    // The named commit again, with a new id: what a rebase does to it.
+    let carried = git_out(root, &["rev-parse", "HEAD"]);
+    common::git::git(root, &["reset", "-q", "--hard", "HEAD~1"]);
+    common::git::git_at(
+        root,
+        &["commit", "-q", "--amend", "--no-edit"],
+        "2026-01-03T00:00:00Z",
+    );
+    common::git::git_at(root, &["cherry-pick", &carried], "2026-01-03T01:00:00Z");
+    let check = run(root, &["regen", "--check"]);
+    assert_eq!(check.code, 1, "{}", check.said());
+    assert!(
+        check.stdout.contains("PRACTICE.md  (practice)"),
+        "{}",
+        check.stdout
+    );
+    assert!(
+        check.stderr.contains(&format!("reads through `{named}`"))
+            && check.stderr.contains("rebase or squash merge"),
+        "the gate does not name the cause: {}",
+        check.stderr
+    );
+    // And the remedy it names clears it.
+    assert_eq!(run(root, &["regen", "practice"]).code, 0);
+    let check = run(root, &["regen", "--check"]);
+    assert_eq!(check.code, 0, "{}", check.said());
+    assert_eq!(check.stderr, "", "a current block is noted as lost");
 }

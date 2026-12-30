@@ -82,7 +82,10 @@ fn feature_body(name: &str) -> BTreeSet<String> {
     quoted(&rest[..end])
 }
 
-/// A name Cargo would accept for a feature: lowercase, digits, dashes.
+/// The shape of a feature a user can ask for: lowercase, digits, dashes.
+///
+/// A leading underscore marks an internal one, such as `_outbound`, which names a set of crates
+/// other features imply. It is not a capability, so no table and no report lists it.
 fn is_feature_shaped(s: &str) -> bool {
     !s.is_empty()
         && s.chars()
@@ -751,5 +754,37 @@ fn the_runtime_is_gated_on_exactly_the_features_that_pull_tokio() {
          tokio in Cargo.toml are {expected:?}. A feature that links tokio without the runtime \
          module has nothing to block on; one in the list that does not link it fails to \
          compile alone."
+    );
+}
+
+// ── the outbound crates are listed once (#2699) ───────────────────────────────
+
+/// Each crate `_outbound` holds is enabled by no other feature.
+///
+/// Six features each listed these by hand, and an entry missed in one broke only the build with
+/// that feature alone. A feature that opens a connection names `_outbound` instead.
+#[test]
+fn only_the_internal_feature_lists_the_outbound_crates() {
+    let shared = feature_body("_outbound");
+    assert!(
+        shared.contains("dep:reqwest"),
+        "`_outbound` no longer holds the HTTP client: {shared:?}"
+    );
+
+    let mut restated = Vec::new();
+    let mut implied = 0;
+    for name in declared_features() {
+        let body = feature_body(&name);
+        implied += usize::from(body.contains("_outbound"));
+        restated.extend(
+            body.intersection(&shared)
+                .map(|dep| format!("  `{name}` lists `{dep}`")),
+        );
+    }
+    assert!(implied > 0, "no feature implies `_outbound`");
+    assert!(
+        restated.is_empty(),
+        "these belong to `_outbound` in Cargo.toml; name that feature instead:\n{}",
+        restated.join("\n")
     );
 }

@@ -11,13 +11,19 @@
 //! lists.
 //!
 //! **A norm that failed at either state is withheld.** Its failure is listed with the state it
-//! happened at, and no row of its is joined: half a pair is not a transition.
+//! happened at, and no row of its is joined: half a pair is not a transition. Nor is a gap that
+//! is about it, which is then neither opened, closed nor carried (#2830).
+//!
+//! **A `missing-property` gap is about a node**, and is found by asking each norm which nodes it
+//! selects. One found at one state only is withheld where a norm that found it failed at the
+//! other, unless a norm that did not fail there selects the node there (#3022). The failure
+//! names it.
 
 use std::collections::{BTreeMap, BTreeSet};
 
 use serde::Serialize;
 
-use super::super::{Failure, Gap, NormRow, RunReport, GAP_KINDS};
+use super::super::report::{Failure, Gap, NormRow, RunReport, GAP_KINDS};
 use super::Identity;
 
 // ── the rows ──────────────────────────────────────────────────────────────────
@@ -146,7 +152,7 @@ pub struct GapChange {
 }
 
 /// One gap at one state. A `missing-property` gap is one row per node.
-#[derive(Debug, Serialize)]
+#[derive(Debug, Clone, Serialize)]
 pub struct GapRow {
     pub kind: &'static str,
     pub layer: String,
@@ -174,6 +180,19 @@ pub struct StateFailure {
     pub state: &'static str,
     #[serde(flatten)]
     pub failure: Failure,
+    /// The `missing-property` gaps found at the other state only, which this norm's failure
+    /// leaves unknown here. Absent where there are none, and on a norm's second failure at one
+    /// state, whose first lists them.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub withheld: Vec<GapRow>,
+}
+
+/// A gap in neither list, and the failure that put it there: the state, and the norm.
+#[derive(Debug)]
+pub(crate) struct Withheld {
+    state: &'static str,
+    norm: String,
+    row: GapRow,
 }
 
 // ── one state ─────────────────────────────────────────────────────────────────
@@ -194,10 +213,17 @@ impl Side<'_> {
     }
 
     fn failed(&self, layer: &str, norm: &str) -> bool {
-        self.report
-            .failures
-            .iter()
-            .any(|f| f.norm == norm && f.layer.as_deref().is_none_or(|l| l == layer))
+        self.report.failures.iter().any(|f| f.is_of(layer, norm))
+    }
+
+    /// Whether a norm of `layer` that did not fail here selects `node` here, so that a property
+    /// `node` lacks is a gap here and one it has is none.
+    fn asked_of(&self, layer: &str, node: &str) -> bool {
+        self.report.norms.iter().any(|n| {
+            n.layer == layer
+                && n.applies_to.iter().any(|a| a == node)
+                && !self.failed(layer, &n.norm)
+        })
     }
 
     /// Why `norm` gave `node` nothing here. `ran` is whether the norm's rule of the kind at
@@ -260,6 +286,11 @@ fn pair<'a, V>(
     out
 }
 
+/// Whether `norm` failed at either state, so that nothing about it is joined.
+fn withheld(base: &Side, head: &Side, layer: &str, norm: &str) -> bool {
+    base.failed(layer, norm) || head.failed(layer, norm)
+}
+
 /// Every norm's transitions: the norms at `head` in its order, then those at `base` only. A
 /// norm that failed at either state is left out; its failure says so.
 pub(crate) fn norms(identity: &Identity, base: &Side, head: &Side) -> Vec<NormChange> {
@@ -271,7 +302,7 @@ pub(crate) fn norms(identity: &Identity, base: &Side, head: &Side) -> Vec<NormCh
         }
     }
     keys.into_iter()
-        .filter(|(layer, norm)| !base.failed(layer, norm) && !head.failed(layer, norm))
+        .filter(|(layer, norm)| !withheld(base, head, layer, norm))
         .map(|(layer, norm)| norm_change(identity, base, head, layer, norm))
         .collect()
 }
@@ -417,13 +448,28 @@ fn norm_change(
     }
 }
 
-/// The failures at both states, each with its state: `base`'s, then `head`'s.
-pub(crate) fn failures(base: Vec<Failure>, head: Vec<Failure>) -> Vec<StateFailure> {
-    let at = |state: &'static str, v: Vec<Failure>| {
-        v.into_iter()
-            .map(move |failure| StateFailure { state, failure })
-    };
-    at("base", base).chain(at("head", head)).collect()
+/// The failures at both states, each with its state: `base`'s, then `head`'s. Each names the
+/// gaps it `withheld`.
+pub(crate) fn failures(
+    base: Vec<Failure>,
+    head: Vec<Failure>,
+    mut withheld: Vec<Withheld>,
+) -> Vec<StateFailure> {
+    let mut out = Vec::new();
+    for (state, failures) in [("base", base), ("head", head)] {
+        for failure in failures {
+            let (named, rest) = withheld.into_iter().partition::<Vec<_>, _>(|w| {
+                w.state == state && failure.is_of(&w.row.layer, &w.norm)
+            });
+            withheld = rest;
+            out.push(StateFailure {
+                state,
+                failure,
+                withheld: named.into_iter().map(|w| w.row).collect(),
+            });
+        }
+    }
+    out
 }
 
 // ── gaps ──────────────────────────────────────────────────────────────────────
@@ -494,19 +540,28 @@ type Named = (
 /// [`Named`], and the text of [`Gap::spelled`], which tells a class from a relationship of its name.
 type GapKey = (Named, Option<String>);
 
-/// The gaps at both states, joined.
+/// The gaps at both states, joined. A gap [`about_a_norm`] that failed at either state is left
+/// out, as [`norms`] leaves the norm out: a norm that was not evaluated has no gap to compare.
+///
+/// A `missing-property` gap at one state only is withheld where a norm in its `norms` failed at
+/// the other and no norm that did not fail there selects its node ([`Side::asked_of`]). It is
+/// returned once for each such norm.
 pub(crate) fn gaps(
     identity: &Identity,
     renames: &BTreeMap<String, String>,
-    base: &[Gap],
-    head: &[Gap],
-) -> GapChange {
+    base: &Side,
+    head: &Side,
+) -> (GapChange, Vec<Withheld>) {
     // key → (node at base, node at head, norms, whether the role shares a name in the term)
     type Value = (Option<String>, Option<String>, Vec<String>, bool);
     type Rows = BTreeMap<GapKey, Value>;
     let explode = |gaps: &[Gap], at_base: bool| -> Rows {
         let mut rows = Rows::new();
         for g in gaps {
+            let failed = |norm: &String| withheld(base, head, &g.layer, norm);
+            if about_a_norm(g.kind) && g.norms.iter().any(failed) {
+                continue;
+            }
             let about = match about_a_norm(g.kind) {
                 true => g.norms.clone(),
                 false => Vec::new(),
@@ -559,7 +614,10 @@ pub(crate) fn gaps(
         }
         rows
     };
-    let (at_base, at_head) = (explode(base, true), explode(head, false));
+    let (at_base, at_head) = (
+        explode(&base.report.gaps, true),
+        explode(&head.report.gaps, false),
+    );
     let row = |(key, spelled): &GapKey, (b, h, norms, shared): &Value, other: &Rows| {
         let (node, was) = match key.4 {
             None => (None, None),
@@ -582,21 +640,59 @@ pub(crate) fn gaps(
         }
     };
     let mut change = GapChange::default();
+    let mut withheld = Vec::new();
+    // Lists `gap`, found at one state only, in `into`, or withholds it for the norms in it that
+    // failed at `other`, the state it was not found at. `there` is its node's name at `other`.
+    let mut list = |gap: GapRow,
+                    there: &Option<String>,
+                    other: (&'static str, &Side),
+                    into: &mut Vec<GapRow>| {
+        let (state, side) = other;
+        let known = gap.kind != "missing-property"
+            || there.as_ref().is_some_and(|n| side.asked_of(&gap.layer, n));
+        let failed: Vec<&String> = match known {
+            true => Vec::new(),
+            false => gap
+                .norms
+                .iter()
+                .filter(|n| side.failed(&gap.layer, n))
+                .collect(),
+        };
+        if failed.is_empty() {
+            into.push(gap);
+            return;
+        }
+        withheld.extend(failed.into_iter().map(|norm| Withheld {
+            state,
+            norm: norm.clone(),
+            row: gap.clone(),
+        }));
+    };
     for (key, value) in &at_head {
         match at_base.contains_key(key) {
             true => change.carried += 1,
-            false => change.opened.push(row(key, value, &at_base)),
+            false => list(
+                row(key, value, &at_base),
+                &value.0,
+                ("base", base),
+                &mut change.opened,
+            ),
         }
     }
     for (key, value) in &at_base {
         if !at_head.contains_key(key) {
-            change.closed.push(row(key, value, &at_head));
+            list(
+                row(key, value, &at_head),
+                &value.1,
+                ("head", head),
+                &mut change.closed,
+            );
         }
     }
     let order = |g: &GapRow| GAP_KINDS.iter().position(|k| *k == g.kind);
     change.opened.sort_by_key(order);
     change.closed.sort_by_key(order);
-    change
+    (change, withheld)
 }
 
 // ── text ──────────────────────────────────────────────────────────────────────
@@ -667,7 +763,7 @@ pub(crate) fn render(
         }
         for q in n.quantities.iter().flatten() {
             let plain = |v: &Option<serde_json::Value>| match v {
-                Some(v) => super::super::plain(v),
+                Some(v) => super::super::print::plain(v),
                 None => "-".to_string(),
             };
             let _ = writeln!(
@@ -681,21 +777,24 @@ pub(crate) fn render(
             );
         }
     }
+    let gap = |g: &GapRow| {
+        let mut line = format!("{} {}", g.kind, g.layer);
+        let term = g.spelled.as_ref().or(g.term.as_ref());
+        for part in [term, g.subject_class.as_ref()].into_iter().flatten() {
+            let _ = write!(line, " {part}");
+        }
+        if let Some(node) = &g.node {
+            let _ = write!(line, " {}", spell(node, &g.was));
+        }
+        if about_a_norm(g.kind) {
+            let _ = write!(line, "  ({})", g.norms.join(", "));
+        }
+        line
+    };
     let _ = writeln!(out, "gaps:");
     for (what, rows) in [("opened", &gaps.opened), ("closed", &gaps.closed)] {
         for g in rows {
-            let mut line = format!("  {what}  {} {}", g.kind, g.layer);
-            let term = g.spelled.as_ref().or(g.term.as_ref());
-            for part in [term, g.subject_class.as_ref()].into_iter().flatten() {
-                let _ = write!(line, " {part}");
-            }
-            if let Some(node) = &g.node {
-                let _ = write!(line, " {}", spell(node, &g.was));
-            }
-            if about_a_norm(g.kind) {
-                let _ = write!(line, "  ({})", g.norms.join(", "));
-            }
-            let _ = writeln!(out, "{line}");
+            let _ = writeln!(out, "  {what}  {}", gap(g));
         }
     }
     let _ = writeln!(out, "  carried  {}", gaps.carried);
@@ -716,12 +815,15 @@ pub(crate) fn render(
             f_.code,
             f_.message
         );
+        for g in &f.withheld {
+            let _ = writeln!(out, "    withheld  {}", gap(g));
+        }
     }
 }
 
 #[cfg(test)]
 mod tests {
-    use super::super::super::{QuantityRow, Spelled, SubjectRow, VerdictRow};
+    use super::super::super::report::{QuantityRow, Spelled, SubjectRow, VerdictRow};
     use super::super::Declared;
     use super::*;
     use serde_json::json;
@@ -892,6 +994,24 @@ mod tests {
         assert_eq!((al.from, al.to), (None, Some("aligned")));
     }
 
+    /// [`gaps`] of two states that hold these gaps and no failure.
+    fn joined(
+        identity: &Identity,
+        renames: &BTreeMap<String, String>,
+        base: Gap,
+        head: Gap,
+    ) -> GapChange {
+        let (rb, rh) = (report(vec![], vec![base]), report(vec![], vec![head]));
+        let none = BTreeMap::new();
+        let side = |report| Side {
+            report,
+            bound: &none,
+        };
+        let (change, withheld) = gaps(identity, renames, &side(&rb), &side(&rh));
+        assert!(withheld.is_empty(), "no norm failed: {withheld:?}");
+        change
+    }
+
     fn missing(class: &str, node: &str) -> Gap {
         Gap {
             kind: "missing-property",
@@ -917,25 +1037,89 @@ mod tests {
             &["pleading/brief".to_string()],
         );
         assert_eq!(renames.get("filing").map(String::as_str), Some("pleading"));
-        let change = gaps(
+        let change = joined(
             &identity,
             &renames,
-            &[missing("filing", "filing/brief")],
-            &[missing("pleading", "pleading/brief")],
+            missing("filing", "filing/brief"),
+            missing("pleading", "pleading/brief"),
         );
         assert!(change.opened.is_empty() && change.closed.is_empty());
         assert_eq!(change.carried, 1);
 
         // Without the class rename the same gap is one closed and one opened.
-        let change = gaps(
+        let change = joined(
             &identity,
             &BTreeMap::new(),
-            &[missing("filing", "filing/brief")],
-            &[missing("pleading", "pleading/brief")],
+            missing("filing", "filing/brief"),
+            missing("pleading", "pleading/brief"),
         );
         assert_eq!((change.opened.len(), change.closed.len()), (1, 1));
         assert_eq!(change.closed[0].node.as_deref(), Some("pleading/brief"));
         assert_eq!(change.closed[0].was.as_deref(), Some("filing/brief"));
+    }
+
+    /// `n` found the gap on `filing/brief` at `base` and failed at `head`, where the brief is
+    /// `filing/summary`. Whether `other` answers for the gap is read under the name at `head`, and
+    /// of a norm that did not fail there (#3022).
+    #[test]
+    fn a_missing_property_is_known_where_another_norm_selects_the_moved_node() {
+        let identity = Identity::read(
+            &[d("filing/brief", None)],
+            &[d("filing/summary", Some("filing/brief"))],
+        );
+        let failure = |norm: &str| Failure {
+            layer: Some("l".to_string()),
+            norm: norm.to_string(),
+            ..Failure::default()
+        };
+        let change = |selects: &str, failed: &[&str]| {
+            let rb = report(vec![], vec![missing("filing", "filing/brief")]);
+            let mut other = row(&[selects]);
+            other.norm = "other".to_string();
+            let mut rh = report(vec![other], vec![]);
+            rh.failures = failed.iter().map(|n| failure(n)).collect();
+            let none = BTreeMap::new();
+            let side = |report| Side {
+                report,
+                bound: &none,
+            };
+            let (change, withheld) = gaps(&identity, &BTreeMap::new(), &side(&rb), &side(&rh));
+            let named: Vec<String> = failures(Vec::new(), rh.failures, withheld)
+                .iter()
+                .map(|f| {
+                    let rows = f.withheld.iter();
+                    let rows = rows.map(|g| (g.node.as_deref(), g.was.as_deref()));
+                    format!(
+                        "{} {} {:?}",
+                        f.state,
+                        f.failure.norm,
+                        rows.collect::<Vec<_>>()
+                    )
+                })
+                .collect();
+            (change.closed.len(), named)
+        };
+        let gap = r#"[(Some("filing/summary"), Some("filing/brief"))]"#;
+        assert_eq!(
+            change("filing/summary", &["n"]),
+            (1, vec!["head n []".to_string()])
+        );
+        assert_eq!(
+            change("filing/brief", &["n"]),
+            (0, vec![format!("head n {gap}")])
+        );
+        // `other` failed too, and is not in the gap's norms. A second failure of `n` lists nothing.
+        assert_eq!(
+            change("filing/summary", &["other", "n", "n"]),
+            (
+                0,
+                vec![
+                    "head other []".to_string(),
+                    format!("head n {gap}"),
+                    "head n []".to_string(),
+                ]
+            )
+        );
     }
 
     /// One norm that lacks a class at `base` and the relationship of its name at `head`, with
@@ -960,8 +1144,12 @@ mod tests {
         );
         let identity = Identity::read(&[], &[]);
         let change = |base: &str, head: &str| {
-            let (base, head) = ([unaligned(base)], [unaligned(head)]);
-            gaps(&identity, &BTreeMap::new(), &base, &head)
+            joined(
+                &identity,
+                &BTreeMap::new(),
+                unaligned(base),
+                unaligned(head),
+            )
         };
         let two = change(class, relationship);
         assert_eq!((two.opened.len(), two.closed.len(), two.carried), (1, 1, 0));

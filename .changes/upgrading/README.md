@@ -1,10 +1,11 @@
 # Staged upgrade notes
 
 Each file here is one upgrade note waiting for its release. See
-[`docs/upgrading.md`](../../docs/upgrading.md) for what belongs in one.
+[Prepare an upgrade note](../../docs/contributing.md#prepare-an-upgrade-note) for what belongs in one.
 
 - Name the file `<issue>-<slug>.md`, such as `1172-pdf-quotation.md`.
 - Start it with the note's `### ` heading. Use no `#` or `##` heading inside it.
+  - An example of one in a code block is fine. Close every code block.
 - Keep every sentence within 20 words. `docs/upgrading.md` is a Tier 1 page.
 - List each public name that leaves in a paragraph that starts `Removed:`. Put it in backticks, as
   `yidam/cli/surface/removals.toml` writes it.
@@ -20,3 +21,7 @@ two open pull requests always conflicted.
 
 When a release is cut, `mise run file-upgrade-notes <tag>` moves every file here under
 `## <tag>`. `release.sh` refuses the tag while a note is still here.
+An `sdk/rust` tag is the exception: the notes wait for the next `cli` tag.
+
+The same task moves the oldest releases on that page to the page for their range. Those pages sit
+beside it in `docs/`, so a relative link in a note keeps working.

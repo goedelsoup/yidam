@@ -241,6 +241,17 @@ pub static SURFACES: &[Surface] = &[
     experimental(Kind::Dispatch, "reads"),
     experimental(Kind::Dispatch, "run"),
     experimental(Kind::Dispatch, "version"),
+    // RFC-0104: the announcement's shape is new, and its first reader is a prototype.
+    experimental(Kind::Flag, "serve --announce"),
+    experimental(Kind::Flag, "serve --no-announce"),
+    experimental(Kind::Flag, "serve --list"),
+    experimental(Kind::Flag, "serve --format"),
+    experimental(Kind::Config, "serve.announce"),
+    experimental(Kind::Environment, "YIDAM_SERVE_ANNOUNCE"),
+    experimental(Kind::Environment, "YIDAM_ANNOUNCE_DIR"),
+    // RFC-0100 is built to phase 0 only, its open question 4 is this command's name, and
+    // phase 4 reads the report back, so its fields may move with that phase.
+    experimental(Kind::Command, "tonpa split"),
 ];
 
 const fn experimental(kind: Kind, name: &'static str) -> Surface {

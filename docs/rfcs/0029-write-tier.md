@@ -7,7 +7,8 @@
   - RFC-0020 (whose recorded decline of an MCP `propose` tool this amends rather than overrides — see §7)
   - RFC-0026 (whose open question 2 this answers, and whose run invariant is what makes answering it safe)
   - RFC-0027 (the projection this must not collide with on a contract version, and the corrected form of the #426 constraint)
-  - RFC-0017 / RFC-0018 (the precedent that a contract change is one RFC plus a `tools.json` bump)
+  - RFC-0017 (the assertion surface)
+  - RFC-0018 (the query surface). Both set the precedent for a contract change — one RFC plus a `tools.json` bump.
 - **Versioning layers touched:** **none in this PR — this is the decision, not the build.** Once
   accepted, the build under this RFC touches SDK+parity (`mcp/tools.json` gains the `act` tier and
   capability; new conformance cases) and tooling (the Rust CLI implements it). See §5 for the
@@ -422,10 +423,11 @@ each draft alone, in a clone of its own. A draft ends one of three ways:
 that leaves the branch at the base. Each is authored by `yidam propose` and committed by the
 person `[serve.oauth.authors]` maps the subject to. Each is `open:`, `close:`, `withdraw:` or
 `revise:`, changes one file, and does to it exactly what that act does. `open:` adds one finding
-record. `close:` removes one. `withdraw:` deletes a node. `revise:` adds one declaration to a
-class. An act the corpus never licensed under `[propose]` is refused. So is a reader's doubt,
-which stays local. The record is compared with the commits and never read in their place. All
-configuration is the branch's own, at its tip.
+record. `close:` removes one. In a decision record nothing else in the file may differ, a
+comment in the block of records included (#2963). `withdraw:` deletes a node. `revise:` adds one
+declaration to a class. An act the corpus never licensed under `[propose]` is refused. So is a
+reader's doubt, which stays local. The record is compared with the commits and never read in their
+place. All configuration is the branch's own, at its tip.
 
 **Every draft gets its turn.** One sweep tries at most 200 drafts. It writes the id it is about
 to try to `drafts/settled/cursor`, and the next sweep goes on from the id after it. So drafts that

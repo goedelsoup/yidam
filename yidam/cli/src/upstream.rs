@@ -87,19 +87,15 @@ pub fn slug_of(origin: &str) -> Option<String> {
 /// The template's `owner/repo`, as this repository's `.yidam.toml` records it, or
 /// [`DEFAULT_SLUG`].
 pub fn template_slug(root: &Path) -> String {
-    std::fs::read_to_string(root.join(crate::provenance::MANIFEST))
-        .ok()
-        .and_then(|t| toml::from_str::<toml::Value>(&t).ok())
-        .and_then(|v| v.get("yidam")?.get("origin")?.as_str().and_then(slug_of))
+    crate::provenance::Pin::at(root)
+        .and_then(|pin| slug_of(&pin.origin?))
         .unwrap_or_else(|| DEFAULT_SLUG.to_string())
 }
 
 /// The pinned template commit, when `.yidam.toml` records a usable one.
 pub fn template_pin(root: &Path) -> Option<String> {
-    let text = std::fs::read_to_string(root.join(crate::provenance::MANIFEST)).ok()?;
-    let v = toml::from_str::<toml::Value>(&text).ok()?;
-    let c = v.get("yidam")?.get("commit")?.as_str()?.trim();
-    (!c.is_empty() && c != "unknown").then(|| c.to_string())
+    let commit = crate::provenance::Pin::at(root)?.commit?;
+    (!commit.is_empty() && commit != "unknown").then_some(commit)
 }
 
 /// Issue (or pull request) numbers `text` cites on `slug`'s tracker, in order of first

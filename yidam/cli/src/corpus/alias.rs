@@ -128,6 +128,29 @@ impl Class {
     pub fn own_alias_verdicts(&self) -> Vec<AliasVerdict> {
         alias_verdicts(self.aliases.as_ref(), None, &[])
     }
+
+    /// The entries of the class's own `aliases:` that are `name`, each with its position and
+    /// its spelling: what `alias-declaration-invalid` would report were the class called that.
+    ///
+    /// Judged by [`judge_aliases`], one entry at a time, so an earlier entry of the same name
+    /// does not hide a later one.
+    pub fn aliases_that_are(&self, name: &str) -> Vec<(usize, String)> {
+        let beside = [(name.to_string(), AliasClash::EqualsName(name.to_string()))];
+        let entries = self.own_alias_verdicts().into_iter();
+        entries
+            .filter_map(|v| {
+                let at = v.index?;
+                match judge_aliases(vec![v], &beside).pop()? {
+                    Judged::Found(_, Some(written), AliasFinding::Clash(clash))
+                        if clash == beside[0].1 =>
+                    {
+                        Some((at, written))
+                    }
+                    _ => None,
+                }
+            })
+            .collect()
+    }
 }
 
 impl Node {
@@ -358,9 +381,185 @@ impl Class {
     }
 }
 
+// ── what a corpus calls a class ──────────────────────────────────────────────────────────────
+
+/// Which of a class's names an asker's word matched (RFC-0100 §3.2).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum NamedBy {
+    /// The `<class>.ont.yml` stem, compared exactly.
+    Slug,
+    /// The class's `label:`, compared by [`fold_label`].
+    Label,
+    /// One of the class's kept aliases (RFC-0076), compared by [`fold_label`].
+    Alias,
+}
+
+impl NamedBy {
+    /// The phrase a sentence uses for it: "names it by …".
+    pub fn phrase(self) -> &'static str {
+        match self {
+            Self::Slug => "its name",
+            Self::Label => "its label",
+            Self::Alias => "a declared other name",
+        }
+    }
+
+    /// The same without an owner: "`note` is … of two classes".
+    pub fn noun(self) -> &'static str {
+        match self {
+            Self::Slug => "the name",
+            Self::Label => "the label",
+            Self::Alias => "a declared other name",
+        }
+    }
+}
+
+impl Class {
+    /// Every name this class goes by, as written: its slug, its label when it has one, and
+    /// each alias it keeps.
+    ///
+    /// **The one list of a class's names.** [`classes_named`] resolves against it and
+    /// `covers --across` builds its class words from it, so the hint that says a dependency
+    /// names a class and the check that says a dependency names a word read one list.
+    pub fn names(&self) -> Vec<(NamedBy, String)> {
+        let mut out = vec![(NamedBy::Slug, self.name.clone())];
+        if !self.label.trim().is_empty() {
+            out.push((NamedBy::Label, self.label.clone()));
+        }
+        out.extend(
+            self.kept_aliases()
+                .into_iter()
+                .map(|a| (NamedBy::Alias, a.name)),
+        );
+        out
+    }
+}
+
+/// The classes one of whose kept aliases folds to `folded`, in declaration order.
+///
+/// What a class argument that is no class's name is resolved by (RFC-0076 §5). Two owners
+/// is a collision `alias-collides` reports, and the caller's to refuse.
+pub fn classes_aliased<'a>(classes: &'a [Class], folded: &str) -> Vec<&'a Class> {
+    if folded.is_empty() {
+        return Vec::new();
+    }
+    classes
+        .iter()
+        .filter(|c| c.kept_aliases().iter().any(|a| a.folded == folded))
+        .collect()
+}
+
+/// The classes of `classes` that `name` names, and by which of their names (RFC-0100 §3.2).
+///
+/// The slug wins, compared exactly, as it does for every class argument: a class filed as
+/// `organization` is `organization` whatever another class calls itself. Only a name that is
+/// no class's slug is compared with labels and then with aliases, both by [`fold_label`]. A
+/// name two classes share is returned for both, and never guessed between.
+pub fn classes_named<'a>(classes: &'a [Class], name: &str) -> Vec<(&'a Class, NamedBy)> {
+    if let Some(class) = classes.iter().find(|c| c.name == name) {
+        return vec![(class, NamedBy::Slug)];
+    }
+    let folded = fold_label(name);
+    if folded.is_empty() {
+        return Vec::new();
+    }
+    let by_label: Vec<(&Class, NamedBy)> = classes
+        .iter()
+        .filter(|c| !c.label.trim().is_empty() && fold_label(&c.label) == folded)
+        .map(|c| (c, NamedBy::Label))
+        .collect();
+    if !by_label.is_empty() {
+        return by_label;
+    }
+    classes_aliased(classes, &folded)
+        .into_iter()
+        .map(|c| (c, NamedBy::Alias))
+        .collect()
+}
+
+/// What a name means in a corpus that did not write it: [`classes_named`], decided.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Meant {
+    /// No class here goes by it.
+    Nothing,
+    /// The one class that does, by its slug, and which of its names matched.
+    One(String, NamedBy),
+    /// Every class that does, by slug, when more than one shares the label or alias.
+    Several(Vec<String>, NamedBy),
+}
+
+/// The class `name` means among `classes`.
+///
+/// **What `query --across` runs by and what the `elsewhere` hint offers by** (#3097). One
+/// function, so the hint cannot offer a run that then leaves the corpus out.
+pub fn class_meant(classes: &[Class], name: &str) -> Meant {
+    let named = classes_named(classes, name);
+    match named.as_slice() {
+        [] => Meant::Nothing,
+        [(class, by)] => Meant::One(class.name.clone(), *by),
+        [(_, by), ..] => Meant::Several(named.iter().map(|(c, _)| c.name.clone()).collect(), *by),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    // ── what a corpus calls a class ──────────────────────────────────────────────────────────
+
+    fn named(classes: &[Class], name: &str) -> Vec<(String, NamedBy)> {
+        classes_named(classes, name)
+            .into_iter()
+            .map(|(c, by)| (c.name.clone(), by))
+            .collect()
+    }
+
+    /// A class is found by its slug, by its label and by an alias, and the slug wins.
+    #[test]
+    fn a_class_is_named_by_slug_label_or_alias_and_the_slug_wins() {
+        let classes = vec![
+            Class::parse(
+                "corpus/parcel.ont.yml",
+                "class: parcel\nlabel: Land Parcel\naliases:\n  - lot\n  - Tax-Lot\n",
+            ),
+            // Its label is another class's slug, and the slug is what the name means.
+            Class::parse("corpus/lot.ont.yml", "class: lot\nlabel: parcel\n"),
+        ];
+        assert_eq!(
+            named(&classes, "parcel"),
+            [("parcel".into(), NamedBy::Slug)]
+        );
+        assert_eq!(named(&classes, "lot"), [("lot".into(), NamedBy::Slug)]);
+        assert_eq!(
+            named(&classes, "land parcel"),
+            [("parcel".into(), NamedBy::Label)]
+        );
+        assert_eq!(
+            named(&classes, "tax lot"),
+            [("parcel".into(), NamedBy::Alias)]
+        );
+        assert!(named(&classes, "building").is_empty());
+        assert!(named(&classes, "  ").is_empty());
+    }
+
+    /// The list a resolver reads is the list `covers --across` takes its class words from.
+    #[test]
+    fn a_class_lists_every_name_it_goes_by() {
+        let class = Class::parse(
+            "corpus/parcel.ont.yml",
+            "class: parcel\nlabel: Land Parcel\naliases:\n  - lot\n",
+        );
+        assert_eq!(
+            class.names(),
+            [
+                (NamedBy::Slug, "parcel".to_string()),
+                (NamedBy::Label, "Land Parcel".to_string()),
+                (NamedBy::Alias, "lot".to_string()),
+            ]
+        );
+        let bare = Class::parse("corpus/note.ont.yml", "class: note\n");
+        assert_eq!(bare.names(), [(NamedBy::Slug, "note".to_string())]);
+    }
 
     // ── alias_properties and findings ────────────────────────────────────────────────────────────
 

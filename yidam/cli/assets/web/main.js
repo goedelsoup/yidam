@@ -97,19 +97,66 @@ async function untar(view) {
 //
 // From this line to "end of the pure reading" nothing reads the DOM or the network.
 
+// A reader of fenced blocks, given every line in order: whether the line is `shown`, whether it is
+// a fence (`edge`), and whether the block before it `ended` with its list item. The Rust SDK's
+// `Fences` (#3085, #3137), which says where it leaves Markdown.
+function fenceReader() {
+  const run = (t) => /^(`{3,}(?!.*`)|~{3,}|)(.*?)\s*$/s.exec(t).slice(1);
+  let items = [];
+  let open = null;
+  let code = null;
+  return (raw) => {
+    let line = raw;
+    while (line.includes('\t')) line = line.replace('\t', ' '.repeat(4 - (line.indexOf('\t') % 4)));
+    let text = line.trimStart();
+    if (!text) return { shown: !!open };
+    let column = line.length - text.length;
+    const inside = items.length;
+    items = items.filter((item) => column >= item);
+    const ended = !!open && items.length < inside;
+    if (ended) open = null;
+    if (open) {
+      const [mark, rest] = run(text);
+      const edge = mark[0] === open.mark[0] && mark.length >= open.mark.length && !rest && column <= open.deepest;
+      if (edge) open = null;
+      return { shown: true, edge };
+    }
+    if (code !== null && column >= code) return { shown: false, ended };
+    code = null;
+    let deepest = Infinity;
+    for (let m; (m = /^([-+*]|\d{1,9}[.)])( +|$)/.exec(text)); text = text.slice(m[0].length)) {
+      const item = column + m[1].length + 1;
+      if (m[2].length > 4 || m[0] === text) {
+        items.push(item);
+        if (run(text.slice(m[0].length))[0]) code = item + 4;
+        return { shown: false, ended };
+      }
+      column += m[0].length;
+      items.push(column);
+      deepest = column + 3;
+    }
+    const [mark] = run(text);
+    if (mark) open = { mark, deepest };
+    return { shown: !!open, edge: !!open, ended };
+  };
+}
+
 // Prose as blocks: `{kind: 'p' | 'h' | 'li' | 'quote' | 'pre', text}`. Enough markdown for the
 // paragraphs a corpus is written in. A shape it does not know stays a paragraph, words intact.
 function proseBlocks(text) {
   const out = [];
   let open = null;
   let fence = null;
+  const read = fenceReader();
   for (const line of text.split('\n')) {
-    if (/^\s*```/.test(line)) {
+    const { shown, edge, ended } = read(line);
+    if (ended && fence) { out.push(fence); fence = null; }
+    if (edge) {
       if (fence) { out.push(fence); fence = null; } else fence = { kind: 'pre', text: '' };
       open = null;
       continue;
     }
-    if (fence) { fence.text += (fence.text ? '\n' : '') + line; continue; }
+    if (shown) { fence.text += (fence.text ? '\n' : '') + line; continue; }
     const trimmed = line.trim();
     if (!trimmed) { open = null; continue; }
     let m;
@@ -130,10 +177,12 @@ function proseBlocks(text) {
   return out;
 }
 
-// A line of prose as runs: `{kind: 'text' | 'claim' | 'strong' | 'em' | 'code' | 'link', text}`.
+// A line of prose as runs: `{kind: 'text' | 'claim' | 'strong' | 'em' | 'code' | 'link' | 'file', text}`.
+// A `link` leads to another host. A `file` is a relative link, and `entryAt` says what it names.
+// A target with any other scheme is not a link here, and stays as it was written.
 function proseRuns(text) {
   const out = [];
-  const RUN = /\[((?:verified|inference|open)(?:\s*[—–:-][^\]]*)?)\](?!\()|`([^`]+)`|\*\*(.+?)\*\*|(?<![\w*])\*([^\s*](?:[^*]*[^\s*])?)\*(?![\w*])|\[([^\]]+)\]\((https?:\/\/[^)\s]+)\)/g;
+  const RUN = /\[((?:verified|inference|open)(?:\s*[—–:-][^\]]*)?)\](?!\()|`([^`]+)`|\*\*(.+?)\*\*|(?<![\w*])\*([^\s*](?:[^*]*[^\s*])?)\*(?![\w*])|\[([^\]]+)\]\((https?:\/\/[^)\s]+)\)|!?\[([^\]]+)\]\((?!<?(?:[A-Za-z][\w+.-]*:|\/\/))(?:<([^>]+)>|([^)\s]+))(?:\s+"[^"]*")?\)/g;
   let from = 0;
   for (const m of text.matchAll(RUN)) {
     if (m.index > from) out.push({ kind: 'text', text: text.slice(from, m.index) });
@@ -141,11 +190,25 @@ function proseRuns(text) {
     else if (m[2]) out.push({ kind: 'code', text: m[2] });
     else if (m[3]) out.push({ kind: 'strong', text: m[3] });
     else if (m[4]) out.push({ kind: 'em', text: m[4] });
-    else out.push({ kind: 'link', text: m[5], href: m[6] });
+    else if (m[5]) out.push({ kind: 'link', text: m[5], href: m[6] });
+    else out.push({ kind: 'file', text: m[7], path: m[8] ?? m[9] });
     from = m.index + m[0].length;
   }
   if (from < text.length) out.push({ kind: 'text', text: text.slice(from) });
   return out;
+}
+
+// The id of the entry a relative link names, read from the file of the entry `from`, or null where
+// the path names no file an entry could be. The fragment is dropped: an entry opens whole.
+function entryAt(from, path) {
+  const file = /^catalog\/.+\.md$/.test(from) ? `.yidam/${from}` : `.yidam/corpus/${from}.yml`;
+  const at = file.split('/').slice(0, -1);
+  for (const part of path.split('#')[0].split('/')) {
+    if (part === '..') { if (!at.length) return null; at.pop(); }
+    else if (part && part !== '.') at.push(part);
+  }
+  const m = /^\.yidam\/(?:corpus\/(.+)\.yml|(catalog\/.+\.md))$/.exec(path.startsWith('/') ? '' : at.join('/'));
+  return m ? m[1] ?? m[2] : null;
 }
 
 // ── end of the pure reading ─────────────────────────────────────────
@@ -302,20 +365,43 @@ function standingMarkers(node) {
     .map((s) => el('span', `marker ${s}`, `[${s}]`));
 }
 
-function renderOverview() {
+// How many nodes each class holds: `[class, count]`, by class.
+function classCounts() {
   const counts = new Map();
-  let open = 0;
-  for (const n of state.nodes.values()) {
-    counts.set(n.class, (counts.get(n.class) ?? 0) + 1);
-    if (n.open) open++;
-  }
+  for (const n of state.nodes.values()) counts.set(n.class, (counts.get(n.class) ?? 0) + 1);
+  return [...counts].sort();
+}
+
+function renderOverview() {
+  const open = [...state.nodes.values()].filter((n) => n.open).length;
   const overview = $('overview');
   overview.replaceChildren();
-  for (const [cls, count] of [...counts].sort()) {
+  for (const [cls, count] of classCounts()) {
     overview.append(el('span', 'badge', `${cls} · ${count}`));
   }
   if (open) overview.append(el('span', 'badge open', `${open} open`));
 }
+
+// A query's words, as `rankByWords` looks for them. "Marburys?" is asking for "Marbury", so the
+// punctuation around a word and a plural's or possessive's ending are dropped. A word that is all
+// punctuation is kept: "?" finds the labels that open with one.
+function queryTerms(query) {
+  return query.toLowerCase().split(/\s+/).map((word) =>
+    word.replace(/^[^\p{L}\p{N}]+|[^\p{L}\p{N}]+$/gu, '').replace(/(?<=..\p{L})['’]?s$/u, '') || word);
+}
+
+// Every node with the share of the query's words it holds, best first.
+function rankByWords(query) {
+  const terms = queryTerms(query);
+  return [...state.nodes.values()]
+    .map((node) => {
+      const haystack = `${node.label} ${node.text}`.toLowerCase();
+      return { node, score: terms.filter((t) => haystack.includes(t)).length / terms.length };
+    })
+    .sort((a, b) => b.score - a.score);
+}
+
+const pathOf = (node) => `.yidam/corpus/${node.id}.yml`;
 
 // The `limit` nodes that best answer `query`, by meaning once that is on and by words until
 // then.
@@ -335,16 +421,10 @@ async function retrieve(query, limit) {
       .sort((a, b) => b.score - a.score || a.path.localeCompare(b.path))
       .slice(0, limit);
   }
-  const terms = query.toLowerCase().split(/\s+/);
-  return [...state.nodes.values()]
-    .map((n) => {
-      const haystack = `${n.label} ${n.text}`.toLowerCase();
-      const hits = terms.filter((t) => haystack.includes(t)).length;
-      return { path: `.yidam/corpus/${n.id}.yml`, class: n.class, label: n.label,
-               text: n.description ?? '', score: hits / terms.length };
-    })
+  return rankByWords(query)
     .filter((r) => r.score > 0)
-    .sort((a, b) => b.score - a.score)
+    .map(({ node, score }) => ({ path: pathOf(node), class: node.class, label: node.label,
+                                 text: node.description ?? '', score }))
     .slice(0, limit);
 }
 
@@ -367,9 +447,13 @@ async function runSearch() {
     top.append(el('span', 'label', r.label), el('span', 'score', r.score.toFixed(3)));
     card.append(top);
     const desc = el('div', 'desc');
-    // The card is a link, so a link inside its text is shown as words.
+    // The card is a link, so a link inside its text is shown as words, at any depth.
+    const words = (run) => {
+      if (run.kind === 'link') return document.createTextNode(run.text);
+      return run.kind === 'file' ? wrap(el('span'), run.text, words) : renderRun(run, words);
+    };
     const first = proseBlocks(node?.description || r.text)[0]?.text ?? '';
-    desc.append(...proseRuns(first).map((run) => (run.kind === 'link' ? document.createTextNode(run.text) : renderRun(run))));
+    wrap(desc, first, words);
     card.append(desc);
     const meta = el('div', 'meta');
     meta.append(el('span', 'badge', r.class));
@@ -468,16 +552,25 @@ function showDetail(id) {
   }
 }
 
-const RUN_TAGS = { strong: 'strong', em: 'em', code: 'code' };
+// Put a line of prose into `node`, drawing each run with `draw`.
+function wrap(node, text, draw = renderRun) {
+  node.append(...proseRuns(text).map((run) => draw(run)));
+  return node;
+}
 
-function renderRun(run) {
+// A run in the open panel. Everything the panel shows was written in the selected entry's file, so
+// a relative link is read from there. `draw` draws the runs inside this one.
+function renderRun(run, draw = renderRun) {
   if (run.kind === 'claim') return el('span', `marker ${run.text.split(/[^a-z]/)[0]}`, `[${run.text}]`);
   if (run.kind === 'link') return external(run.href, run.text);
+  if (run.kind === 'file') {
+    const id = entryAt(state.selected.id, run.path);
+    const onPage = state.nodes.has(id) || state.sources.has(id);
+    return wrap(onPage ? linkTo(id) : el('span'), run.text, draw);
+  }
   if (run.kind === 'text') return document.createTextNode(run.text);
-  const node = el(RUN_TAGS[run.kind]);
-  if (run.kind === 'code') node.textContent = run.text;
-  else node.append(...proseRuns(run.text).map(renderRun));
-  return node;
+  if (run.kind === 'code') return el('code', null, run.text);
+  return wrap(el(run.kind), run.text, draw);
 }
 
 function external(href, text) {
@@ -495,15 +588,13 @@ function renderProse(text) {
   for (const block of proseBlocks(text)) {
     if (block.kind === 'li') {
       if (!list) box.append(list = el('ul'));
-      const item = el('li');
-      item.append(...proseRuns(block.text).map(renderRun));
-      list.append(item);
+      list.append(wrap(el('li'), block.text));
       continue;
     }
     list = null;
     const node = el(BLOCK_TAGS[block.kind]);
     if (block.kind === 'pre') node.textContent = block.text;
-    else node.append(...proseRuns(block.text).map(renderRun));
+    else wrap(node, block.text);
     box.append(node);
   }
   return box;
@@ -556,9 +647,7 @@ function renderValue(value) {
   if (typeof value !== 'string') return document.createTextNode(String(value));
   if (/^https?:\/\/[^\s{}]+$/.test(value)) return external(value, value);
   if (value.trim().includes('\n')) return renderProse(value);
-  const line = el('span');
-  line.append(...proseRuns(value).map(renderRun));
-  return line;
+  return wrap(el('span'), value);
 }
 
 // A node's edges as rows, each naming its relationship and what is at the other end.
@@ -960,13 +1049,13 @@ async function startChat(chat) {
   state.chat.status = 'loading';
   setStatus();
   // Answers are grounded in the index's rows, so a corpus that has an index loads it first.
-  // Without one the model is told there is none, and so is the reader.
-  let ungrounded = '';
+  // Without one they are grounded in the nodes the page holds (`groundByWords`).
+  let unindexed = '';
   if (config.embed_config) {
     try {
       await loadSemantic((text) => { chat.querySelector('.progress').textContent = text; });
     } catch (e) {
-      ungrounded = `The corpus index did not load, so answers will not draw on it: ${e.message ?? e}`;
+      unindexed = `The corpus index did not load, so nodes are matched to a question by its words: ${e.message ?? e}`;
     }
   }
   try {
@@ -1001,7 +1090,7 @@ async function startChat(chat) {
   chat.replaceChildren();
   const thread = el('div');
   thread.id = 'thread';
-  if (ungrounded) thread.append(el('div', 'note', ungrounded));
+  if (unindexed) thread.append(el('div', 'note', unindexed));
   const input = el('input');
   input.id = 'chat-input';
   input.placeholder = 'Ask a question about the corpus…';
@@ -1016,31 +1105,62 @@ async function startChat(chat) {
   input.focus();
 }
 
+// How much of the corpus goes in a prompt, in UTF-8 bytes. The models read 4096 tokens, the answer
+// included. Bytes and not characters, because a script outside ASCII takes more tokens a letter.
+const GROUNDING_BYTES = 8000;
+
+// The nodes a question is answered from when no index is loaded: those that hold most of its
+// words first, then the rest, for as long as they fit. A small corpus fits whole, and that is what
+// answers "what is this about?", whose words name nothing in it.
+function groundByWords(question) {
+  const sources = [];
+  let room = GROUNDING_BYTES;
+  for (const { node } of rankByWords(question)) {
+    const facts = (node.properties ?? []).map((p) =>
+      `${p.name}: ${typeof p.value === 'object' ? JSON.stringify(p.value) : p.value}`);
+    const text = [(node.description ?? '').trim(), facts.join('; ')].filter(Boolean).join('\n');
+    const line = new TextEncoder().encode(`- ${node.label} (${node.class}): ${text}`);
+    // The best match is cut to fit rather than left out. `stream` drops a letter cut in half.
+    if (line.length > room && sources.length) continue;
+    sources.push({ path: pathOf(node), label: node.label,
+                   line: new TextDecoder().decode(line.subarray(0, room), { stream: true }) });
+    room -= Math.min(line.length, room);
+  }
+  const held = classCounts().map(([cls, count]) => `${count} ${cls}`).join(', ');
+  const some = sources.length < state.nodes.size ? ` ${sources.length} of them are below.` : '';
+  // Said to be a title, because a small model told "the corpus is X" answers about the letters X.
+  const about = `The corpus ${config.domain ? `is titled "${config.domain}" and ` : ''}holds ${state.nodes.size} nodes: ` +
+    `${held || 'none'}.${some} What it is about is what its nodes describe.\n\n`;
+  return { sources, about };
+}
+
 async function askQuestion(thread, question) {
   thread.append(el('div', 'turn user', question));
   const answer = el('div', 'turn assistant', '…');
   thread.append(answer);
 
-  // RAG: retrieve grounding nodes exactly the way search does.
-  let sources = [];
+  let sources;
+  let about = '';
   if (state.index && state.embedder) {
     const qv = await embedQuery(question);
     sources = state.index.rows
       .map((r) => {
         let score = 0;
         for (let i = 0; i < r.vector.length; i++) score += r.vector[i] * qv[i];
-        return { ...r, score };
+        return { ...r, score, line: `- ${r.label}: ${r.text}` };
       })
       .sort((a, b) => b.score - a.score)
       .slice(0, 5);
+  } else {
+    ({ sources, about } = groundByWords(question));
   }
 
-  const context = sources.map((s) => `- ${s.label}: ${s.text}`).join('\n');
+  const context = sources.map((s) => s.line).join('\n');
   const messages = [
     { role: 'system', content:
       'You answer questions about a specific knowledge corpus. Ground every answer in the ' +
       'provided corpus nodes; if they do not contain the answer, say so plainly.\n\n' +
-      `Corpus nodes:\n${context || '(no vector index available)'}` },
+      `${about}Corpus nodes:\n${context || '(none)'}` },
     { role: 'user', content: question },
   ];
 

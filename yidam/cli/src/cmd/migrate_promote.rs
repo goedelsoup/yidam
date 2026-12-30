@@ -15,14 +15,19 @@ use std::path::Path;
 
 use yidam_core::yaml::{Mapping, Value};
 
+use super::migrate::lost;
+use super::migrate::render_edits;
 use super::migrate::{
     check_class, instances_of, ont_path, property_level, property_owners, prose_mentions, rel,
-    requote, slug, MigrateReport, Requote, Violation,
+    requote, MigrateReport, Requote, Violation,
 };
 use super::migrate_blocks::{column, key_of, key_token};
+use super::migrate_op::{Counted, Kind, Migration, Site};
 use super::migrate_restructure::{block_end, cut, drop_if_empty, reads_as, token, FileChange};
 use super::rename::{join_lines, split_lines, Edit};
+use super::rename_filters::Change;
 use crate::corpus::{Class, ClassProperty};
+use crate::slug::{slug, Cap};
 
 /// `migrate promote`'s operands.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -44,7 +49,7 @@ pub struct Promote {
 
 impl Promote {
     /// Every class whose list is promoted, each once, in the order given.
-    fn sources(&self) -> Vec<&str> {
+    pub(crate) fn sources(&self) -> Vec<&str> {
         let mut seen = BTreeSet::new();
         std::iter::once(&self.class)
             .chain(&self.also)
@@ -538,8 +543,8 @@ fn name_text(field: &Field) -> Option<String> {
 /// The one line a field's scalar is on, and the scalar as written.
 fn written(field: &Field) -> Option<(usize, String)> {
     let at = field.lines.iter().position(|l| !l.starts_with('#'))?;
-    let key = key_token(&field.lines[at])?;
-    super::migrate::raw_scalar_on(&field.lines[at], key).map(|(_, _, w)| (at, w))
+    let key = key_of(&field.lines[at])?;
+    crate::yaml_text::raw_scalar_on(&field.lines[at], key).map(|(_, _, w)| (at, w))
 }
 
 fn node(
@@ -565,7 +570,7 @@ fn node(
         ));
         return None;
     };
-    let stem = slug(&spelled_out(&name));
+    let stem = slug(&spelled_out(&name), Cap::None, "");
     if stem.is_empty() {
         report.blocked.push(format!(
             "{at}: `{name}` leaves nothing to make a filename from — name another key with \
@@ -821,7 +826,7 @@ fn admit(p: &ClassProperty, f: &mut Field) -> Result<(), String> {
                 return Err(still);
             }
             if let Some((s, e, _)) =
-                key_token(&f.lines[at]).and_then(|k| super::migrate::raw_scalar_on(&f.lines[at], k))
+                key_of(&f.lines[at]).and_then(|k| crate::yaml_text::raw_scalar_on(&f.lines[at], k))
             {
                 f.lines[at].replace_range(s..e, &to);
             }
@@ -1026,6 +1031,52 @@ fn write_node(op: &Promote, node: &Node, report: &mut MigrateReport) {
     });
 }
 
+impl<'a> Migration<'a> for &'a Promote {
+    fn kind(&self) -> Kind {
+        Kind::Promote
+    }
+    fn summary(&self) -> String {
+        Promote::summary(self)
+    }
+    fn changes_a_class(&self) -> bool {
+        true
+    }
+    fn lifts(&self) -> &'static [&'static super::migrate_lifts::Lift] {
+        &[]
+    }
+    fn restructures(&self) -> bool {
+        true
+    }
+    fn plan(&self, at: Site<'_>, report: &mut MigrateReport) {
+        plan(at.root, at.corpus, self, report)
+    }
+    fn goal_changes(&self, _: Site<'_>, _: &MigrateReport) -> Vec<Change<'a>> {
+        let op: &'a Promote = self;
+        let what = format!("became `{}` nodes", op.to);
+        op.sources()
+            .into_iter()
+            .map(|class| lost(class, &op.property, what.clone()))
+            .collect()
+    }
+    fn renames_class(&self) -> Option<(&'a str, &'a str)> {
+        None
+    }
+    fn counted(&self, report: &MigrateReport) -> Counted {
+        // Its unit is a node written; the edits are the lists those came out of.
+        Counted {
+            count: promoted(report),
+            unit: "node",
+            files: report.changes.len(),
+        }
+    }
+    fn apply(&self, at: Site<'_>, report: &mut MigrateReport) -> anyhow::Result<()> {
+        super::migrate_restructure::apply(at.root, self.kind(), report)
+    }
+    fn render(report: &MigrateReport) -> String {
+        render_edits(report, "queries")
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1114,7 +1165,7 @@ mod tests {
 
     #[test]
     fn a_greek_symbol_is_spelled_out_in_a_filename() {
-        assert_eq!(slug(&spelled_out("θ_H,ref")), "theta-h-ref");
-        assert_eq!(slug(&spelled_out("ΔPSI")), "deltapsi");
+        assert_eq!(slug(&spelled_out("θ_H,ref"), Cap::None, ""), "theta-h-ref");
+        assert_eq!(slug(&spelled_out("ΔPSI"), Cap::None, ""), "deltapsi");
     }
 }

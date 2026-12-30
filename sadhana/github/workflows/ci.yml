@@ -52,6 +52,15 @@ concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
+# Declared, not inherited. With no `permissions:` every job here ran with the
+# repository's default token, and where that default is read and write, a pull
+# request's code and each action this file pulls could push. Nothing here writes:
+# the jobs check out, restore caches, fetch the watch ledger and run gates.
+# Declaring one permission sets every other to none, so a job you add that needs
+# more says so on the job.
+permissions:
+  contents: read
+
 env:
   CARGO_TERM_COLOR: always
 
@@ -108,6 +117,11 @@ jobs:
   privacy:
     name: privacy (private paths stay private)
     runs-on: ubuntu-latest
+    # On the job as well as at the top of the file. A re-vendor rewrites this
+    # region and not the lines above `jobs:`, so this is the copy an existing
+    # repository receives.
+    permissions:
+      contents: read
     steps:
       - uses: actions/checkout@v4
 
@@ -135,8 +149,8 @@ jobs:
         if: steps.declared.outputs.any == 'true'
         run: |
           set -euo pipefail
-          commit=$(sed -n 's/^ *commit *= *"\(.*\)"/\1/p' .yidam.toml)
-          origin=$(sed -n 's/^ *origin *= *"\(.*\)"/\1/p' .yidam.toml)
+          commit=$(sed -n 's/^ *commit *= *"\([^"]*\)".*/\1/p' .yidam.toml)
+          origin=$(sed -n 's/^ *origin *= *"\([^"]*\)".*/\1/p' .yidam.toml)
           if [ -z "$commit" ] || [ "$commit" = "unknown" ]; then
             echo "::error::.yidam.toml records no resolvable commit, and this repository has"
             echo "::error::declared private paths that need checking."
@@ -246,6 +260,9 @@ jobs:
   corpus:
     name: corpus (graph gate)
     runs-on: ubuntu-latest
+    # As on `privacy`: the copy a re-vendor delivers.
+    permissions:
+      contents: read
     steps:
       # Full history: the commit-vocabulary check needs origin/main to resolve a range
       # against, and a depth-1 checkout does not have it.
@@ -266,8 +283,8 @@ jobs:
             echo "::error::Recreate it with: mise run yidam-vendor-update"
             exit 1
           fi
-          commit=$(sed -n 's/^ *commit *= *"\(.*\)"/\1/p' .yidam.toml)
-          origin=$(sed -n 's/^ *origin *= *"\(.*\)"/\1/p' .yidam.toml)
+          commit=$(sed -n 's/^ *commit *= *"\([^"]*\)".*/\1/p' .yidam.toml)
+          origin=$(sed -n 's/^ *origin *= *"\([^"]*\)".*/\1/p' .yidam.toml)
           if [ -z "$commit" ] || [ "$commit" = "unknown" ]; then
             echo "::error::.yidam.toml records no resolvable commit (got '${commit:-empty}')."
             echo "::error::Repair it with: mise run yidam-vendor-update"
@@ -508,6 +525,26 @@ jobs:
       # keeps ten errors, ten warnings and ten notices from a step, and the step says when
       # there were more. `--format sarif` is the other route, for a repository with code
       # scanning, which not every private one has; see the CLI reference.
+      # A dependency's copy under `.yidam/tonpa/` is ignored, so this checkout has the
+      # declaration and the lock and no corpus to read. Without this step every `cites:`
+      # into a dependency fails lint here and passes on the machine that installed it
+      # (#3088). A fetched bundle is downloaded and held to the lock's hash. A pinned path
+      # has no sibling on a runner: it is fetched from the `remote` its declaration names,
+      # and one with no `remote` fails here, saying so.
+      #
+      # A private dependency needs the repository secret `YIDAM_TONPA_TOKEN`: a token that
+      # can read it (#3089). It is sent to the host of a bundle's `url`, to the GitHub API
+      # for an `org/repo` release, and to git for an `https://` remote, and to nothing
+      # they redirect to. Unset, it is empty here, which yidam reads as no token. A pull
+      # request from a fork is not given secrets, so there a private dependency fails.
+      #
+      # Not a gate: it makes what the gates read. Skipped where nothing is declared.
+      - name: Install declared dependencies
+        if: hashFiles('.yidam/tonpa.toml') != ''
+        env:
+          YIDAM_TONPA_TOKEN: ${{ secrets.YIDAM_TONPA_TOKEN }}
+        run: yidam tonpa install
+
       - name: graph-check
         run: yidam gates run graph-check --format github
 

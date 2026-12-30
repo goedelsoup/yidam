@@ -5,7 +5,7 @@ claims rest on one piece of evidence, and which rest on evidence nobody has look
 was written. Every document needed to answer is in the folder. The answer is in how many there
 are and how old each is, and a folder says neither.*
 
-**This is a sketch.** There is no `examples/` corpus for it. What is runnable is the seed set at
+**Design sketch.** There is no `examples/` corpus for it. What is runnable is the seed set at
 [`samudaya/examples/assurance-case/`](../../samudaya/examples/assurance-case/). The command
 output below was produced by running those commands against a scratch corpus built from the
 ontology on this page, eight nodes and four catalog entries, kept out of this repository. It is

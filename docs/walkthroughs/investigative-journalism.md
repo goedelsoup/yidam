@@ -7,11 +7,26 @@ The corpus is [`examples/journalism/`](../../examples/journalism/README.md) — 
 across four classes, and a two-vault configuration. Every transcript here is output from a run
 against it.
 
-[Browse this corpus as a page](https://goedelsoup.github.io/yidam/main/corpora/journalism/), with nothing installed.
+[Browse this corpus as a page](https://yidam.goedelsoup.io/docs/main/corpora/journalism/), with nothing installed.
 
 **Nothing in it is real.** Ostreza Freight Holdings, its officers, the regulator and every
 finding are invented. That line is drawn harder in this domain than anywhere else in yidam's
 examples, and [the corpus README says why](../../examples/journalism/README.md#nothing-here-is-real-and-in-this-domain-that-line-is-drawn-hard).
+
+<details>
+<summary>Runnable example · Set up journalism locally</summary>
+
+[Install the CLI](../installation.md). Start in a new, empty directory outside your projects. Use a shell with Git identity configured.
+
+```sh
+git init -q -b main journalism && cd journalism
+yidam init --example journalism
+(cd .. && git init -q -b main property && cd property && yidam init --example property)
+```
+
+The last command creates the property repository used by the cross-repository queries. Run the walkthrough commands from `journalism`.
+
+</details>
 
 ## The work, before a corpus
 

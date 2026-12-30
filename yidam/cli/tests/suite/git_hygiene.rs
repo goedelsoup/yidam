@@ -205,39 +205,151 @@ fn a_revision_that_looks_like_an_option_is_not_one() {
     );
 }
 
-/// The tests #1841 found, run again in a child of this test binary with an identity exported.
+// ── 4. a pathspec variable ────────────────────────────────────────────────────
+
+/// **`git check-ignore` refuses to run under any of these**, so each command that asks what is
+/// ignored failed or answered wrongly for a person who exports one (#2952). `init --example`
+/// asks before it writes, then stages and commits; `rename` asks which of its paths to name.
+#[test]
+fn an_exported_pathspec_variable_changes_nothing() {
+    let answers = |var: Option<&str>| {
+        let env: Vec<(&str, &str)> = var.iter().map(|v| (*v, "1")).collect();
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path();
+        common::git::init(root, "t@t.co", "T");
+        let (made, code) = run(root, &["init", "--example", "rulebook"], &env);
+        assert_eq!(code, 0, "{var:?}: {made}");
+        let committed = common::git::out(root, &["ls-tree", "-r", "HEAD"]);
+
+        let node = "class: concept\nlabel: A\n";
+        let two = tempfile::tempdir().unwrap();
+        corpus(two.path(), "genesis: seed", &[("a.yml", node)]);
+        std::fs::write(two.path().join(".gitignore"), "hidden.yml\n").unwrap();
+        std::fs::write(
+            two.path().join(".yidam/corpus/concept.ont.yml"),
+            "class: concept\n",
+        )
+        .unwrap();
+        let (moved, code) = run(two.path(), &["rename", "concept/a", "concept/hidden"], &env);
+        assert_eq!(code, 0, "{var:?}: {moved}");
+        (committed, moved)
+    };
+    let plain = answers(None);
+    assert!(plain.1.contains("git ignores these"), "{}", plain.1);
+    for var in [
+        "GIT_LITERAL_PATHSPECS",
+        "GIT_GLOB_PATHSPECS",
+        "GIT_NOGLOB_PATHSPECS",
+        "GIT_ICASE_PATHSPECS",
+    ] {
+        assert_eq!(answers(Some(var)), plain, "{var}");
+    }
+}
+
+/// Every setting git reads in a fixture is the repository's own.
+/// [`an_exported_identity_does_not_reach_a_fixture_or_the_binary`] runs it where the shell has
+/// more to give.
+#[test]
+fn a_fixture_reads_no_config_but_its_own() {
+    let tmp = tempfile::tempdir().unwrap();
+    common::git::init(tmp.path(), "t@t.co", "T");
+    let read = common::git::out(tmp.path(), &["config", "--list", "--show-scope"]);
+    assert!(read.contains("local\tuser.name=T"), "{read}");
+    let foreign: Vec<_> = read.lines().filter(|l| !l.starts_with("local\t")).collect();
+    assert!(foreign.is_empty(), "{foreign:?}");
+}
+
+/// The released binary still takes an identity a person injects as config: only the fixtures
+/// and a test build of the runner are shielded (#3133). One half from `GIT_CONFIG_COUNT` and
+/// one from a global file, so neither alone passes this.
+#[test]
+fn the_binary_honours_config_injected_on_purpose() {
+    let tmp = tempfile::tempdir().unwrap();
+    let global = tmp.path().join("gitconfig");
+    std::fs::write(&global, "[user]\n\temail = injected@env.invalid\n").unwrap();
+    let root = tmp.path().join("corpus");
+    std::fs::create_dir(&root).unwrap();
+    git(&root, &["init", "-q", "-b", "main"]);
+    let (said, code) = run(
+        &root,
+        &["init", "--example", "streamflow"],
+        &[
+            ("GIT_CONFIG_COUNT", "1"),
+            ("GIT_CONFIG_KEY_0", "user.name"),
+            ("GIT_CONFIG_VALUE_0", "Injected"),
+            ("GIT_CONFIG_GLOBAL", global.to_str().unwrap()),
+        ],
+    );
+    assert_eq!(code, 0, "{said}");
+    assert_eq!(
+        common::git::out(&root, &["log", "-1", "--format=%an <%ae>, %cn <%ce>"]),
+        "Injected <injected@env.invalid>, Injected <injected@env.invalid>"
+    );
+}
+
+/// The tests #1841 found, run again in a child of this test binary: with an identity exported,
+/// and with one in every kind of config that outranks or joins a fixture's own (#3133).
 ///
 /// A child process, because the condition is the *inherited* environment: set on this
 /// process it would race every other test thread, and set on one spawned command it would
 /// be a deliberate identity, which [`common::yidam`] lets win. Each of these reads who wrote
-/// or committed a commit, so the set fails when [`common::git::INHERITED_IDENTITY`] stops
-/// being removed from either the git fixtures or the binary.
+/// or committed a commit, or what config git read, so the set fails when
+/// [`common::git::INHERITED_IDENTITY`] stops being removed from either the git fixtures or the
+/// binary.
 #[test]
 fn an_exported_identity_does_not_reach_a_fixture_or_the_binary() {
     const TESTS: &[&str] = &[
         "catalog_fetch::a_file_location_is_followed_cached_recorded_and_committed",
+        "git_hygiene::a_fixture_reads_no_config_but_its_own",
         "mcp_act_tier::the_commit_a_tool_wrote_records_both_the_tool_and_the_person",
         "phase_record::settle_merge_writes_the_merge_under_the_phase_author",
         "propose::a_finding_becomes_a_reviewable_commit_and_the_question_it_opens_is_later_closed",
         "report_goldens::text_output_is_byte_identical_to_its_golden",
         "report_goldens::json_output_matches_its_golden",
     ];
+    let tmp = tempfile::tempdir().unwrap();
+    let file = tmp.path().join("gitconfig");
+    // A signer that cannot run: a commit that would be signed fails, rather than passing here
+    // with another hash.
+    std::fs::write(
+        &file,
+        "[user]\n\tname = Env Author\n[commit]\n\tgpgsign = true\n\
+         [gpg]\n\tprogram = /nonexistent/gpg\n",
+    )
+    .unwrap();
+    let file = file.to_str().unwrap();
+    let names = [
+        ("GIT_AUTHOR_NAME", "Env Author"),
+        ("GIT_AUTHOR_EMAIL", "author@env.invalid"),
+        ("GIT_COMMITTER_NAME", "Env Committer"),
+        ("GIT_COMMITTER_EMAIL", "committer@env.invalid"),
+    ];
+    let config = [
+        ("GIT_CONFIG_COUNT", "2"),
+        ("GIT_CONFIG_KEY_0", "user.name"),
+        ("GIT_CONFIG_VALUE_0", "Env Author"),
+        ("GIT_CONFIG_KEY_1", "include.path"),
+        ("GIT_CONFIG_VALUE_1", file),
+        ("GIT_CONFIG_PARAMETERS", "'user.email'='author@env.invalid'"),
+        ("GIT_CONFIG_GLOBAL", file),
+        ("GIT_CONFIG_NOSYSTEM", "0"),
+        ("GIT_CONFIG_SYSTEM", file),
+    ];
     let exe = std::env::current_exe().expect("this test binary");
-    let out = Command::new(exe)
-        .args(TESTS)
-        .arg("--exact")
-        .env("GIT_AUTHOR_NAME", "Env Author")
-        .env("GIT_AUTHOR_EMAIL", "author@env.invalid")
-        .env("GIT_COMMITTER_NAME", "Env Committer")
-        .env("GIT_COMMITTER_EMAIL", "committer@env.invalid")
-        .output()
-        .expect("running this test binary again");
-    let stdout = String::from_utf8_lossy(&out.stdout);
-    assert!(
-        out.status.success() && stdout.contains(&format!(" {} passed;", TESTS.len())),
-        "with an identity exported:\n{stdout}{}",
-        String::from_utf8_lossy(&out.stderr)
-    );
+    for (shell, env) in [("an identity", &names[..]), ("config", &config[..])] {
+        let out = Command::new(&exe)
+            .args(TESTS)
+            .arg("--exact")
+            .envs(env.iter().copied())
+            .output()
+            .expect("running this test binary again");
+        let stdout = String::from_utf8_lossy(&out.stdout);
+        assert!(
+            out.status.success() && stdout.contains(&format!(" {} passed;", TESTS.len())),
+            "with {shell} exported:\n{stdout}{}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+    }
 }
 
 // ── the environment the binary starts in (#1638) ───────────────────────────────────────

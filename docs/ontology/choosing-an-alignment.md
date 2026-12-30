@@ -93,18 +93,17 @@ Take a class whose name you are least sure about and ask:
    here have its own properties?** If yes, UFO is doing work.
 3. **Did neither question tell you anything you did not know?** Take `none`.
 
-Do not choose an alignment because it sounds more rigorous. An alignment you cannot apply
-consistently is a field that will be wrong on some classes and right on others, and nothing can
-tell those apart.
+Choose an alignment you can apply consistently across classes.
+If two classes use the same type in different ways, readers cannot tell which interpretation to trust.
 
 ## Deciding later
 
-An alignment is one field per class. Adding it later is an edit to each `.ont.yml`, not a
-migration — no instance moves and no edge changes.
+Each class records its alignment in one field. You can add the field later by editing each `.ont.yml` file.
+Instances stay in place and edges stay intact.
 
-The decision is recorded in `.yidam/decisions/ontology.yml` at genesis, including a `none`
-answer and the reasoning behind it. Revisiting it later means writing a new decision that
-supersedes that one, which is the same shape as any other change of mind in a corpus.
+At genesis, `.yidam/decisions/ontology.yml` records the choice and your reasoning, even if you chose `none`.
+If you change your mind, write a new decision that supersedes the original.
+Explain which classes prompted the change.
 
 What you cannot get back is the argument you did not have. The classes named before the question
 was asked keep whatever ambiguity they were born with until somebody re-opens them.

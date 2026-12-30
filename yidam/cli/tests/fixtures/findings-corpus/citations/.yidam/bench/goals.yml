@@ -1,0 +1,11 @@
+# Trips goal-node-missing: the second node it expects is not in the corpus.
+version: 1
+corpus: citations
+goals:
+  - id: goal-node-missing
+    question: Which concepts are cited?
+    anchored: concept
+    flat: cited concepts
+    expect:
+      - concept/cited
+      - concept/removed

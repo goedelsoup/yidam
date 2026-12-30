@@ -89,6 +89,57 @@ impl Drop for Server {
     }
 }
 
+impl Server {
+    /// End the server at once, as `SIGKILL` does: nothing it would do on the way out runs.
+    pub(crate) fn kill(&mut self) {
+        let _ = self.child.kill();
+        let _ = self.child.wait();
+    }
+
+    pub(crate) fn pid(&self) -> u32 {
+        self.child.id()
+    }
+}
+
+#[cfg(unix)]
+impl Server {
+    /// Send the server `signal`, as `kill` names it: `TERM`, `INT`.
+    pub(crate) fn signal(&self, signal: &str) {
+        let sent = Command::new("kill")
+            .arg(format!("-{signal}"))
+            .arg(self.child.id().to_string())
+            .status()
+            .expect("`kill` runs");
+        assert!(sent.success(), "SIG{signal} was not sent");
+    }
+
+    /// The server's exit code once it has ended, waiting `within` at most. `None` where it
+    /// is still running then, or was ended by a signal it did not handle.
+    ///
+    /// Once it has ended, [`Server::said`] holds its last line too: the thread reading its
+    /// stderr is joined here, and can otherwise be a moment behind the exit.
+    pub(crate) fn exit_code(&mut self, within: std::time::Duration) -> Option<i32> {
+        let until = std::time::Instant::now() + within;
+        loop {
+            if let Some(status) = self.child.try_wait().expect("the server can be waited for") {
+                if let Some(reading) = self.stderr.take() {
+                    let _ = reading.join();
+                }
+                return status.code();
+            }
+            if std::time::Instant::now() > until {
+                return None;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(20));
+        }
+    }
+
+    /// What the server has said on stderr since it announced its address.
+    pub(crate) fn said(&self) -> String {
+        self.said.lock().unwrap().clone()
+    }
+}
+
 fn start(repo: &Path, extra: &[&str]) -> Server {
     start_with_token(repo, extra, None)
 }
@@ -116,7 +167,7 @@ pub(crate) fn start_with_env(
 }
 
 /// [`start`], over a command that ends in the binary: `serve` and its flags are added here.
-fn start_command(mut command: Command, repo: &Path, extra: &[&str]) -> Server {
+pub(crate) fn start_command(mut command: Command, repo: &Path, extra: &[&str]) -> Server {
     let mut child = command
         .current_dir(repo)
         .args(["serve", "--mcp", "--http", "--port", "0"])
@@ -1327,6 +1378,41 @@ fn an_unreachable_key_set_refuses_to_start() {
     );
 }
 
+/// A key set address that redirects to another port refuses to start, and the refusal names the
+/// address asked and where the redirect points, without its path.
+#[test]
+fn a_key_set_redirected_to_another_origin_refuses_to_start() {
+    let repo = fixture_repo();
+    let conf = tempfile::TempDir::new().unwrap();
+    let to = jwks_server();
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let uri = format!("http://{}/jwks", listener.local_addr().unwrap());
+    let location = to.clone();
+    std::thread::spawn(move || {
+        for stream in listener.incoming() {
+            let Ok(mut stream) = stream else { continue };
+            let mut reader = BufReader::new(stream.try_clone().unwrap());
+            let mut line = String::new();
+            while reader.read_line(&mut line).unwrap_or(0) != 0 && line != "\r\n" {
+                line.clear();
+            }
+            let _ = write!(
+                stream,
+                "HTTP/1.1 302 Found\r\nlocation: {location}\r\ncontent-length: 0\r\n\
+                 connection: close\r\n\r\n"
+            );
+        }
+    });
+    let file = oauth_file(conf.path(), &uri);
+    let err = refuses_to_start(repo.path(), &["--oauth", file.to_str().unwrap()], None);
+    let origin = to.strip_suffix("/keys").unwrap();
+    assert!(err.contains(&uri), "{err}");
+    assert!(
+        err.contains(&format!("a redirect to {origin}, which is not followed")),
+        "{err}"
+    );
+}
+
 /// A key set behind a private CA is fetched when `SSL_CERT_FILE` names the CA, and refused when
 /// nothing does (#2212).
 ///
@@ -1452,6 +1538,75 @@ fn a_loopback_server_that_declares_act_proposes_and_the_branch_it_names_exists()
         checkout_email.trim(),
         "the commit on {branch} is not committed by the checkout's identity"
     );
+}
+
+/// Two `propose` calls sent at once are answered one after the other, and reads sent beside
+/// them are all answered (#2715).
+///
+/// The first writes the branch and the second is told it stands, which is what the second of
+/// two calls sent in turn is told. Run beside each other, both would plan against a commit
+/// with no branch on it.
+#[test]
+fn two_writes_at_once_take_turns_and_the_reads_beside_them_are_answered() {
+    let repo = crate::mcp_act_tier::stage_streamflow();
+    let server = start(repo.path(), &[]);
+    let call = |id: u64, name: &str, arguments: Value| {
+        let addr = server.addr.clone();
+        let body = json!({"jsonrpc":"2.0","id":id,"method":"tools/call",
+            "params":{"name":name,"arguments":arguments}});
+        std::thread::spawn(move || {
+            let (status, body) = rpc(&addr, body);
+            assert_eq!(status, 200, "{body}");
+            let v: Value = serde_json::from_str(&body).unwrap();
+            assert!(v.get("error").is_none(), "{v}");
+            v["result"].clone()
+        })
+    };
+
+    let writes: Vec<_> = (0..2).map(|i| call(i, "propose", json!({}))).collect();
+    let reads: Vec<_> = (2..10)
+        .map(|i| call(i, "list_nodes", json!({"limit": 1})))
+        .collect();
+    for read in reads {
+        let answer = read.join().unwrap();
+        assert_ne!(answer["isError"], true, "{answer}");
+        assert!(answer["structuredContent"]["total"].as_u64() > Some(0));
+    }
+    let answers: Vec<Value> = writes.into_iter().map(|w| w.join().unwrap()).collect();
+    let (wrote, refused): (Vec<&Value>, Vec<&Value>) =
+        answers.iter().partition(|a| a["isError"] != true);
+    assert_eq!((wrote.len(), refused.len()), (1, 1), "{answers:?}");
+    let branch = wrote[0]["structuredContent"]["branch"].as_str().unwrap();
+    let why = refused[0]["content"][0]["text"].as_str().unwrap();
+    assert!(
+        why.starts_with("propose-refused: ") && why.contains(branch),
+        "{why}"
+    );
+}
+
+/// `SIGTERM` and `SIGINT` each end a server with nothing in progress at once, with exit code 0
+/// and not by the signal's own action (#2780).
+#[cfg(unix)]
+#[test]
+fn a_signal_ends_an_idle_server_with_exit_code_0() {
+    let repo = fixture_repo();
+    for signal in ["TERM", "INT"] {
+        let mut server = start(repo.path(), &[]);
+        let (status, body) = rpc(
+            &server.addr,
+            json!({"jsonrpc":"2.0","id":1,"method":"ping"}),
+        );
+        assert_eq!(status, 200, "{body}");
+        server.signal(signal);
+        let code = server.exit_code(std::time::Duration::from_secs(20));
+        assert_eq!(code, Some(0), "SIG{signal}: {}", server.said());
+        let said = server.said();
+        assert!(
+            said.contains(&format!("SIG{signal}: taking no new call. 0 in progress"))
+                && said.contains("stopped, with every call in progress answered"),
+            "{said}"
+        );
+    }
 }
 
 /// A megabyte is the most a body may hold, declared or chunked, and the server answers the next

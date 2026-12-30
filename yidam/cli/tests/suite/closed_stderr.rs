@@ -156,3 +156,31 @@ fn lint_exits_with_its_verdict() {
         assert_eq!(said, heard.stdout, "yidam {args:?}");
     }
 }
+
+/// With no `--out` the pack is on stdout, and only the summary of it is on stderr (#2984).
+#[test]
+fn export_llms_exits_0_once_the_pack_is_out() {
+    let example = Example::materialize("incidents");
+    let args = ["export", "--format", "llms"];
+    let heard = common::run(&example.path(), &args);
+    assert_eq!(heard.code, 0, "{}", heard.said());
+    assert!(
+        heard.stderr.contains("llms.txt written"),
+        "{}",
+        heard.said()
+    );
+    let (code, said) = unheard(&example.path(), &args, "");
+    assert_eq!(code, Some(0), "{said}");
+    assert!(!said.is_empty());
+    assert_eq!(unstamped(&said), unstamped(&heard.stdout));
+}
+
+/// The pack less its `# Generated:` line, which is the clock to the second and so may differ
+/// between two runs.
+fn unstamped(pack: &str) -> String {
+    let (stamp, rest): (Vec<&str>, Vec<&str>) = pack
+        .split_inclusive('\n')
+        .partition(|line| line.starts_with("# Generated: "));
+    assert_eq!(stamp.len(), 1, "{pack}");
+    rest.concat()
+}

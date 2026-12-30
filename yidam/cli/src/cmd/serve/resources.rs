@@ -587,7 +587,7 @@ mod tests {
     #[test]
     fn the_methods_are_the_ones_the_contract_declares() {
         let source = include_str!("mod.rs").replace("\r\n", "\n");
-        let dispatch = source.split("\nfn handle_as(").nth(1).unwrap();
+        let dispatch = source.split("\nfn answered_as(").nth(1).unwrap();
         let dispatch = dispatch.split("\n}\n").next().unwrap();
         let mut ours: Vec<&str> = dispatch
             .split('"')

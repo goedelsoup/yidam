@@ -4,7 +4,7 @@
 custody record stops — because the catalogue entry renders as one paragraph and a paragraph has
 no holes in it.*
 
-**This is a sketch.** There is no `examples/provenance/` corpus and **no command output on this
+**Design sketch.** There is no `examples/provenance/` corpus and **no command output on this
 page** — every block below is illustrative YAML showing the *shape* a corpus would take, not a
 transcript. What is runnable is the seed set at
 [`samudaya/examples/museum-provenance/`](../../samudaya/examples/museum-provenance/).

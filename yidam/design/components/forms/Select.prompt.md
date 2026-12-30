@@ -1,8 +1,8 @@
 Styled native select. Pass options as strings or `{ value, label }` objects.
 
 ```jsx
-<Select label="Phase type" value={phase} onChange={e => setPhase(e.target.value)}
-  options={['Investigation', 'Extraction', 'Synthesis', 'Assessment']} />
+<Select label="Role" value={role} onChange={e => setRole(e.target.value)}
+  options={['Owner', 'Editor', 'Viewer']} />
 
 <Select label="Branch" placeholder="Select a branch…"
   options={branches.map(b => ({ value: b, label: b }))} />

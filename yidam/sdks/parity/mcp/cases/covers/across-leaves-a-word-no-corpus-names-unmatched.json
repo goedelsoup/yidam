@@ -1,0 +1,27 @@
+{
+  "tool": "covers",
+  "why": "`hospitals` is in no name of either corpus. Looking further does not find it: the row is unmatched with an empty `corpora`, the question is not covered, and `across.spans` is empty because it lists what the MATCHED words need and no word matched. A server that listed every corpus it read in `spans` would report a span for a question nothing can answer.",
+  "call": {
+    "question": "hospitals",
+    "across": true
+  },
+  "expect": {
+    "fields": [
+      "words",
+      "across"
+    ],
+    "equalsAt": {
+      "covered": false,
+      "matched": 0,
+      "unmatched": 1,
+      "words.0.matched": false,
+      "words.0.as": null,
+      "words.0.corpora": [],
+      "across.spans": []
+    },
+    "count": {
+      "words": 1,
+      "across.corpora": 2
+    }
+  }
+}

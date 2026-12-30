@@ -4,7 +4,8 @@
 - **Surface:** `check edge-cycle`
 - **Track:** I72
 - **Relates to:**
-  - #2302, which this answers, and its epic #2313 (uses outside research).
+  - #2302, which this answers.
+  - #2313 (parent epic, uses outside research).
   - RFC-0072 (an edge declares how many). This is the second structural bound an edge may
     carry. It is read beside `cardinality:`, published where that is published, and counted
     over the same links.

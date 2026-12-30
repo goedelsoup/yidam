@@ -1,6 +1,8 @@
 import { existsSync, readFileSync, statSync } from 'node:fs';
 import { dirname, relative, resolve, sep } from 'node:path';
 
+import { lineAnchor, resolveSymbol } from './symbol-citations.ts';
+
 /**
  * Relative links in `docs/` point at repository paths, because `docs/` is read on
  * GitHub as well as here. `[the constitution](../../yidam/prelude/CONSTITUTION.md)`
@@ -16,6 +18,11 @@ import { dirname, relative, resolve, sep } from 'node:path';
  *   - another published page  → its route on this site
  *   - anything else in the repo → the file on GitHub
  *   - nothing at all           → a build failure, because it is dead on GitHub too
+ *
+ * A link to a source file may name a symbol in it, `file.rs#symbol` (#2693). The symbol is
+ * resolved here to the lines it is on in this tree, so the link lands on the code and no
+ * line number is written in `docs/`. See symbol-citations.ts for what a symbol is. A symbol
+ * the file does not define is a build failure too.
  *
  * The last one is why this is a plugin and not a find-and-replace: a link that
  * resolves to no file is a defect wherever it is read, and the docs build is the
@@ -33,7 +40,7 @@ export const SOURCE_ID = '__yidamDocId';
  * page doing the linking is deployed; here it is pointed at this build's own copy, so a
  * reader stays in the version they are reading.
  */
-export const CORPORA_URL = 'https://goedelsoup.github.io/yidam/main/corpora/';
+export const CORPORA_URL = 'https://yidam.goedelsoup.io/docs/main/corpora/';
 
 /**
  * GitHub's line anchors (`#L27`, `#L107-L120`) address lines of a source file.
@@ -60,7 +67,7 @@ export interface RewriteOptions {
   docsDir: string;
   /** Page ids this site builds — see docs-source.ts. */
   published: Set<string>;
-  /** Astro's `base`, e.g. `/yidam`. */
+  /** Astro's `base`, e.g. `/docs`. */
   base: string;
   /** e.g. `https://github.com/goedelsoup/yidam` */
   repoUrl: string;
@@ -115,14 +122,26 @@ export function rewriteRepoLinks(opts: RewriteOptions) {
       const sourceId: string | undefined = file?.data?.astro?.frontmatter?.[SOURCE_ID];
       if (!sourceId) return;
 
+      // Our Markdown supplies the page title in place of Starlight's H1.
+      // Give Skip to content and Overview a visible keyboard target while
+      // preserving Astro's generated permalink on the heading itself.
+      const title = tree.children?.find(child => child.tagName === 'h1');
+      if (title) {
+        title.children = [{
+          type: 'element', tagName: 'span', properties: { id: '_top', tabIndex: -1 },
+          children: title.children,
+        }];
+      }
+
       // Landing pages start with a short list of tasks, also readable in plain Markdown.
-      if (['index', 'guides', 'reference'].includes(sourceId)) {
+      if (['index', 'guides', 'reference', 'rfcs/README', 'research/README'].includes(sourceId)) {
         const choices = tree.children?.find(child => child.tagName === 'ul');
         if (choices) choices.properties = { className: ['starting-points'] };
       }
 
       const sourceDir = dirname(resolve(opts.docsDir, `${sourceId}.md`));
       const dead: string[] = [];
+      const lost: string[] = [];
       const details = new Map<HastNode, HastNode>();
 
       walk(tree, (node) => {
@@ -178,7 +197,20 @@ export function rewriteRepoLinks(opts: RewriteOptions) {
 
         const kind = statSync(target).isDirectory() ? 'tree' : 'blob';
         const repoPath = relative(opts.repoRoot, target).split(sep).join('/');
-        node.properties!.href = `${opts.repoUrl}/${kind}/${opts.branch}/${repoPath}${fragment}`;
+        let anchor = fragment;
+        // A heading of a Markdown file is an anchor GitHub already resolves.
+        if (kind === 'blob' && fragment.length > 1 && !LINE_ANCHOR.test(fragment) && !target.endsWith('.md')) {
+          const symbol = decodePath(fragment.slice(1));
+          const lines = resolveSymbol(repoPath, readFileSync(target, 'utf8'), symbol);
+          if (!lines) {
+            lost.push(lines === null
+              ? `${href}: ${repoPath} defines no \`${symbol}\``
+              : `${href}: no symbol can be named in ${repoPath}`);
+            return;
+          }
+          anchor = lineAnchor(lines);
+        }
+        node.properties!.href = `${opts.repoUrl}/${kind}/${opts.branch}/${repoPath}${anchor}`;
       });
 
       if (details.size && tree.children) {
@@ -196,6 +228,13 @@ export function rewriteRepoLinks(opts: RewriteOptions) {
           `docs/${sourceId}.md links to ${dead.length} path(s) that do not exist:\n` +
             dead.map((d) => `  ${d}`).join('\n') +
             `\nThese are broken on GitHub too. Fix the link or delete it.`,
+        );
+      }
+      if (lost.length > 0) {
+        throw new Error(
+          `docs/${sourceId}.md cites ${lost.length} symbol(s) that cannot be resolved to lines:\n` +
+            lost.map((d) => `  ${d}`).join('\n') +
+            `\nName the symbol as it is now, and the file it is in now.`,
         );
       }
     };

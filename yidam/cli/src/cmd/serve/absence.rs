@@ -143,10 +143,8 @@ pub(crate) fn resolve_class(state: &ServerState, arg: &str) -> ClassArg {
     if folded.is_empty() {
         return ClassArg::Unknown;
     }
-    let owners: Vec<String> = state
-        .ontology
-        .iter()
-        .filter(|c| c.kept_aliases().iter().any(|a| a.folded == folded))
+    let owners: Vec<String> = crate::corpus::classes_aliased(&state.ontology, &folded)
+        .into_iter()
         .map(|c| c.name.clone())
         .collect();
     match owners.as_slice() {

@@ -85,11 +85,9 @@ const EXCLUDED_JOBS: &[(&str, &str)] = &[
 
 /// Tasks a pull-request job runs that the aggregate leaves out, inside a job it otherwise
 /// covers.
-const EXCLUDED_TASKS: &[(&str, &str)] = &[(
-    "mark-guard",
-    "needs `rsvg-convert`, a system package the `design` job installs with \
-     apt-install.sh; mise does not provision it",
-)];
+///
+/// None today. The one there was measured the logo, which rigpai/design now does (#3295).
+const EXCLUDED_TASKS: &[(&str, &str)] = &[];
 
 /// A task CI runs in place of a local one, and what holds the two equal.
 const COUNTERPARTS: &[(&str, &str, &str)] = &[(
@@ -103,11 +101,17 @@ const COUNTERPARTS: &[(&str, &str, &str)] = &[(
 ///
 /// Any other variable a workflow, job or step sets around a `mise run <task>` is part of what
 /// that task checks in CI, so the aggregate must set it on the way to the task.
-const RUNNER_ENV: &[(&str, &str)] = &[(
-    "CARGO_BUILD_JOBS",
-    "a runner memory cap that also keys rust-cache; it changes how many rustc processes run \
+const RUNNER_ENV: &[(&str, &str)] = &[
+    (
+        "LLVM_PROFILE_FILE_NAME",
+        "pools coverage counters across nextest processes without changing the tests",
+    ),
+    (
+        "CARGO_BUILD_JOBS",
+        "a runner memory cap that also keys rust-cache; it changes how many rustc processes run \
      at once, not what is built or tested",
-)];
+    ),
+];
 
 // ── the workflow side ────────────────────────────────────────────────────────
 

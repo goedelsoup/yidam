@@ -54,6 +54,14 @@ pub(crate) const METADATA_PATH: &str = "/.well-known/oauth-protected-resource";
 /// an outbound fetch.
 const REFETCH_INTERVAL: Duration = Duration::from_secs(60);
 
+/// The longest a key set is used before the server asks for it again (#3016), so the longest a key
+/// the issuer withdrew stays accepted while the issuer answers. It is the age of a set whose
+/// `Cache-Control` states none, and the ceiling for one that states a longer one.
+///
+/// An hour is what GitHub Actions and Buildkite publish. Of the other key sets read on 2026-12-28,
+/// some state between 5 hours and 7 days, which is a long time to accept a withdrawn key.
+const MAX_AGE: Duration = Duration::from_secs(60 * 60);
+
 /// The vendor's budget for a discovery or token endpoint is ten seconds; a key-set fetch that
 /// takes longer is an outage, and the request that caused it should hear 401, not hang.
 const FETCH_TIMEOUT: Duration = Duration::from_secs(10);
@@ -119,6 +127,10 @@ fn loopback_http(url: &str) -> bool {
         return false;
     };
     let authority = rest.split(['/', '?', '#']).next().unwrap_or("");
+    // The host is what follows an `@`, and no address here needs a username.
+    if authority.contains('@') {
+        return false;
+    }
     let host = match authority.strip_prefix('[') {
         Some(v6) => v6.split(']').next().unwrap_or(""),
         None => authority.rsplit_once(':').map_or(authority, |(h, _)| h),
@@ -140,11 +152,15 @@ fn origin(url: &str) -> Option<&str> {
 
 impl Settings {
     /// Read and check the file. Every refusal names the field, before the server binds.
-    pub(crate) fn load(path: &Path) -> Result<Self> {
+    ///
+    /// The file is the deployment's and has no pin of its own. `pin` is the served corpus's, whose
+    /// release is the one the deployment should run (#2749).
+    pub(crate) fn load(path: &Path, pin: &crate::newer::PinAt) -> Result<Self> {
         let raw = std::fs::read_to_string(path)
             .with_context(|| format!("cannot read `--oauth {}`", path.display()))?;
         let settings: Self = toml::from_str(&raw)
-            .with_context(|| format!("`--oauth {}` is not a valid OAuth file", path.display()))?;
+            .with_context(|| format!("`--oauth {}` is not a valid OAuth file", path.display()))
+            .map_err(|e| crate::newer::explain(e, pin))?;
         crate::tiers::warn_keys(crate::tiers::Kind::Oauth, &raw);
         settings
             .check()
@@ -313,15 +329,43 @@ fn header(token: &str) -> Option<Value> {
     serde_json::from_slice(&URL_SAFE_NO_PAD.decode(head).ok()?).ok()
 }
 
+/// Refuse a header with a `crit` in it, whatever the `crit` holds (#3017).
+///
+/// `crit` lists the extensions a recipient has to understand before it accepts the token (RFC 7515
+/// section 4.1.11). This server understands none, so a name in the list is always one it does not.
+/// The RFC lets no token carry an empty list, or anything but a list of names.
+fn no_crit(header: &Value) -> Result<(), Rejected> {
+    let Some(crit) = header.get("crit") else {
+        return Ok(());
+    };
+    let names: Option<Vec<&str>> = crit
+        .as_array()
+        .and_then(|list| list.iter().map(Value::as_str).collect());
+    match names.as_deref() {
+        None => reject("`crit` is not a list of header names"),
+        Some([]) => reject("`crit` is an empty list, which RFC 7515 forbids"),
+        Some([name, ..]) => reject(format!(
+            "`crit` names {}, and this server understands no extension",
+            quoted(name)
+        )),
+    }
+}
+
 /// The `kid` a token names, if its header can be read at all.
 pub(crate) fn kid(token: &str) -> Option<String> {
     header(token)?["kid"].as_str().map(str::to_string)
 }
 
-/// The issuer's keys and when they were last fetched. One per server, behind an `Rc`.
+/// The issuer's keys, how old they are, and when they were last asked for. One per server, behind
+/// an `Rc`.
 pub(crate) struct Verifier {
     settings: Settings,
     keys: RefCell<HashMap<String, Key>>,
+    /// When the keys held were fetched. A fetch that failed leaves it.
+    since: Cell<Instant>,
+    /// How old the keys held may get, from [`max_age`].
+    max_age: Cell<Duration>,
+    /// When a fetch last started, whether or not it brought keys.
     fetched: Cell<Instant>,
     client: reqwest::Client,
 }
@@ -335,53 +379,105 @@ impl std::fmt::Debug for Verifier {
     }
 }
 
-async fn fetch(client: &reqwest::Client, uri: &str) -> Result<HashMap<String, Key>> {
-    let doc: Value = client
+/// The client that fetches the key set.
+///
+/// It follows a redirect only on the scheme, host and port of `jwks_uri`, which is the address
+/// [`Settings::check`] read. [`fetch`] reports any other.
+fn client() -> Result<reqwest::Client> {
+    crate::outbound::client(crate::outbound::Options {
+        user_agent: Some(concat!("yidam-serve/", env!("CARGO_PKG_VERSION"))),
+        connect_timeout: FETCH_TIMEOUT,
+        limit: crate::outbound::Limit::Total(FETCH_TIMEOUT),
+        redirect: Some(crate::outbound::same_origin()),
+    })
+    .context("building HTTP client")
+}
+
+/// How long the issuer lets its key set be used, from the `Cache-Control` it came with.
+///
+/// Never over [`MAX_AGE`], which is also the answer where nothing is stated. Never under
+/// [`REFETCH_INTERVAL`]: `no-store` and `max-age=0` are common on a key set, and taken at their
+/// word every request would cost a fetch. A cache's `Age` is not subtracted.
+fn max_age(headers: &reqwest::header::HeaderMap) -> Duration {
+    let mut stated = None;
+    for directive in headers
+        .get_all(reqwest::header::CACHE_CONTROL)
+        .iter()
+        .filter_map(|v| v.to_str().ok())
+        .flat_map(|v| v.split(','))
+    {
+        let (name, value) = directive.split_once('=').unwrap_or((directive, ""));
+        match name.trim().to_ascii_lowercase().as_str() {
+            "no-store" | "no-cache" => return REFETCH_INTERVAL,
+            "max-age" => stated = stated.or(value.trim().trim_matches('"').parse().ok()),
+            _ => {}
+        }
+    }
+    stated.map_or(MAX_AGE, |secs| {
+        Duration::from_secs(secs).clamp(REFETCH_INTERVAL, MAX_AGE)
+    })
+}
+
+/// The keys at `uri`, and how old they may get.
+async fn fetch(client: &reqwest::Client, uri: &str) -> Result<(HashMap<String, Key>, Duration)> {
+    let resp = client
         .get(uri)
         .send()
         .await
-        .and_then(reqwest::Response::error_for_status)
-        .with_context(|| format!("fetching the key set at {uri}"))?
+        .with_context(|| format!("fetching the key set at {uri}"))?;
+    if let Some(said) = crate::outbound::unfollowed(&resp) {
+        bail!("fetching the key set at {uri}: {said}");
+    }
+    let resp = resp
+        .error_for_status()
+        .with_context(|| format!("fetching the key set at {uri}"))?;
+    let age = max_age(resp.headers());
+    let doc: Value = resp
         .json()
         .await
         .with_context(|| format!("the key set at {uri} is not JSON"))?;
-    Ok(parse_jwks(&doc))
+    Ok((parse_jwks(&doc), age))
+}
+
+/// Refuse a key set that no token could verify against: the rule for the first set and for each
+/// one after it (#3015).
+fn usable(settings: &Settings, keys: &HashMap<String, Key>) -> Result<()> {
+    if !keys
+        .values()
+        .any(|k| settings.algorithms.iter().any(|a| k.alg_matches(*a)))
+    {
+        bail!(
+            "the key set at {} holds no signing key for {:?}, so no token could verify",
+            settings.jwks_uri,
+            settings.algorithms
+        );
+    }
+    Ok(())
 }
 
 impl Verifier {
     /// Fetch the key set and refuse to start without one: a server that started with no keys
     /// would answer every caller 401, and look exactly like a server whose callers are wrong.
     pub(crate) fn start(settings: Settings) -> Result<Self> {
-        let client = crate::outbound::client(crate::outbound::Options {
-            user_agent: Some(concat!("yidam-serve/", env!("CARGO_PKG_VERSION"))),
-            connect_timeout: FETCH_TIMEOUT,
-            limit: crate::outbound::Limit::Total(FETCH_TIMEOUT),
-            redirect: None,
-        })
-        .context("building HTTP client")?;
-        let keys = crate::runtime::block_on(fetch(&client, &settings.jwks_uri))?;
-        Self::with_keys(settings, keys, client)
+        let client = client()?;
+        let (keys, age) = crate::runtime::block_on(fetch(&client, &settings.jwks_uri))?;
+        Self::with_keys(settings, keys, age, client)
     }
 
     fn with_keys(
         settings: Settings,
         keys: HashMap<String, Key>,
+        max_age: Duration,
         client: reqwest::Client,
     ) -> Result<Self> {
-        if !keys
-            .values()
-            .any(|k| settings.algorithms.iter().any(|a| k.alg_matches(*a)))
-        {
-            bail!(
-                "the key set at {} holds no signing key for {:?}, so no token could verify",
-                settings.jwks_uri,
-                settings.algorithms
-            );
-        }
+        usable(&settings, &keys)?;
+        let now = Instant::now();
         Ok(Self {
             settings,
             keys: RefCell::new(keys),
-            fetched: Cell::new(Instant::now()),
+            since: Cell::new(now),
+            max_age: Cell::new(max_age),
+            fetched: Cell::new(now),
             client,
         })
     }
@@ -394,26 +490,56 @@ impl Verifier {
         self.keys.borrow().len()
     }
 
-    /// Whether this token names a key not in hand, and the last fetch is old enough that
-    /// asking again is allowed. An issuer rotates by publishing the new key before signing
-    /// with it, so an unknown `kid` is how rotation looks from here.
+    /// Whether the keys held are older than the issuer, or [`MAX_AGE`], lets them get.
+    fn stale(&self) -> bool {
+        self.since.get().elapsed() >= self.max_age.get()
+    }
+
+    /// Whether this token is a reason to fetch the key set again, and the last fetch is old enough
+    /// that asking again is allowed.
+    ///
+    /// There are two reasons. The token names a key not in hand: an issuer rotates by publishing
+    /// the new key before signing with it, so an unknown `kid` is how rotation looks from here. Or
+    /// the set is [`stale`](Self::stale): a key taken out of the issuer's set is still in hand, so
+    /// no token that names it would ever be the first reason (#3016).
     pub(crate) fn wants_refresh(&self, token: &str) -> bool {
-        kid(token).is_some_and(|kid| !self.keys.borrow().contains_key(&kid))
+        kid(token).is_some_and(|kid| self.stale() || !self.keys.borrow().contains_key(&kid))
             && self.fetched.get().elapsed() >= REFETCH_INTERVAL
     }
 
-    /// Fetch the key set again. The time is stamped before the fetch, so concurrent requests
-    /// naming unknown keys cause one fetch and not one each. A failed fetch keeps the old set.
+    /// Fetch the key set again. One that cannot be fetched, or that [`usable`] refuses, changes
+    /// nothing, and stderr says why.
     pub(crate) async fn refresh(&self) {
-        self.fetched.set(Instant::now());
-        match fetch(&self.client, &self.settings.jwks_uri).await {
-            Ok(keys) if !keys.is_empty() => *self.keys.borrow_mut() = keys,
-            Ok(_) => log_line!(
-                "oauth: the key set at {} came back empty; keeping the keys already held",
-                self.settings.jwks_uri
-            ),
-            Err(e) => log_line!("oauth: {e:#}; keeping the keys already held"),
+        if let Err(e) = self.replace_keys().await {
+            log_line!("oauth: {e:#}; {}", self.keeping());
         }
+    }
+
+    /// What stderr says of the keys held after a fetch that brought none. A stale set is used all
+    /// the same: refusing every caller while the issuer is down would make its outage this
+    /// server's.
+    fn keeping(&self) -> String {
+        if !self.stale() {
+            return "keeping the keys already held".to_string();
+        }
+        format!(
+            "serving on a stale key set, fetched {} seconds ago and due again after {}. A key the \
+             issuer has withdrawn since is still accepted",
+            self.since.get().elapsed().as_secs(),
+            self.max_age.get().as_secs()
+        )
+    }
+
+    /// The time is stamped before the fetch, so concurrent requests with a reason to fetch cause
+    /// one fetch and not one each. The others are answered from the keys held meanwhile.
+    async fn replace_keys(&self) -> Result<()> {
+        self.fetched.set(Instant::now());
+        let (keys, age) = fetch(&self.client, &self.settings.jwks_uri).await?;
+        usable(&self.settings, &keys)?;
+        *self.keys.borrow_mut() = keys;
+        self.since.set(Instant::now());
+        self.max_age.set(age);
+        Ok(())
     }
 
     /// Verify a bearer token and return its subject.
@@ -452,6 +578,7 @@ fn verify(
     let Some(alg) = Alg::from_header(alg_name).filter(|a| settings.algorithms.contains(a)) else {
         return reject(format!("`alg` {} is not accepted", quoted(alg_name)));
     };
+    no_crit(&header)?;
     let Some(kid) = header["kid"].as_str() else {
         return reject("the header names no `kid`");
     };
@@ -535,6 +662,7 @@ pub(crate) fn fuzz_verify(token: &str) -> Option<String> {
 #[cfg(test)]
 pub(crate) mod tests {
     use super::*;
+    use crate::outbound::listening::{listen, ok, redirect};
     use ring::rand::SystemRandom;
     use ring::signature::{EcdsaKeyPair, KeyPair, ECDSA_P256_SHA256_FIXED_SIGNING};
 
@@ -612,7 +740,7 @@ pub(crate) mod tests {
 
     pub(crate) fn verifier(signer: &Signer) -> Verifier {
         let keys = parse_jwks(&json!({"keys": [signer.jwk()]}));
-        Verifier::with_keys(settings(), keys, unused_client()).unwrap()
+        Verifier::with_keys(settings(), keys, MAX_AGE, client().unwrap()).unwrap()
     }
 
     /// A verifier that panics when it is asked about a token, because its keys are borrowed for
@@ -621,17 +749,6 @@ pub(crate) mod tests {
         let v = verifier(&Signer::new("k1"));
         std::mem::forget(v.keys.borrow_mut());
         v
-    }
-
-    /// The client of a verifier whose test never fetches.
-    fn unused_client() -> reqwest::Client {
-        crate::outbound::client(crate::outbound::Options {
-            user_agent: None,
-            connect_timeout: FETCH_TIMEOUT,
-            limit: crate::outbound::Limit::Total(FETCH_TIMEOUT),
-            redirect: None,
-        })
-        .unwrap()
     }
 
     fn with(claims: &[(&str, Value)]) -> Value {
@@ -762,6 +879,47 @@ pub(crate) mod tests {
         assert!(verify(&rs_only, &keys, &s.sign(&good_claims()), NOW).is_err());
     }
 
+    /// RFC 7515 section 4.1.11 (#3017): a recipient refuses a `crit` that names an extension it does
+    /// not understand, and this server understands none. The RFC forbids an empty list and anything
+    /// but a list of names, so a token with one of those is refused too.
+    #[test]
+    fn a_token_with_a_crit_header_is_refused() {
+        let s = Signer::new("k1");
+        let v = verifier(&s);
+        let with_crit = |crit: Value| {
+            let header = json!({"alg": "ES256", "kid": "k1", "b64": false, "crit": crit});
+            v.verify(&s.sign_with(&header, &good_claims()), NOW)
+        };
+        for (crit, why) in [
+            (json!(["b64"]), "`crit` names \"b64\""),
+            (
+                json!(["https://ext.example/x", "b64"]),
+                "https://ext.example/x",
+            ),
+            (json!(["exp"]), "`crit` names \"exp\""),
+            (json!([]), "`crit` is an empty list"),
+            (json!("b64"), "`crit` is not a list"),
+            (json!({"b64": true}), "`crit` is not a list"),
+            (json!([1]), "`crit` is not a list"),
+            (json!(["b64", null]), "`crit` is not a list"),
+            (Value::Null, "`crit` is not a list"),
+        ] {
+            let said = with_crit(crit.clone()).map_err(|e| e.0);
+            assert!(
+                said.as_ref().is_err_and(|e| e.contains(why)),
+                "{crit}: {said:?}"
+            );
+        }
+        // The operator is told the start of a long name, as for `alg` and `kid`.
+        let long = with_crit(json!(["x".repeat(400_000)])).unwrap_err().0;
+        assert!(long.contains("400000 bytes in all") && long.len() < 300);
+
+        // The same header without `crit` verifies: an extension nobody marked critical is ignored.
+        let header = json!({"alg": "ES256", "kid": "k1", "b64": false});
+        let token = s.sign_with(&header, &good_claims());
+        assert_eq!(v.verify(&token, NOW), Ok("00u1".into()));
+    }
+
     /// The RSA path, against the lander's fixture key: RS256 is what most providers sign with.
     #[test]
     fn an_rs256_token_verifies_against_its_modulus_and_exponent() {
@@ -845,9 +1003,210 @@ pub(crate) mod tests {
         assert!(!v.wants_refresh(&s.sign(&good_claims())));
     }
 
+    /// `signer`'s key set, as an answer to any request.
+    fn key_set(signer: &Signer) -> String {
+        ok(&json!({"keys": [signer.jwk()]}).to_string())
+    }
+
+    /// [`settings`], with the key set at `/keys` on `origin`.
+    fn keys_at(origin: &str) -> Settings {
+        Settings {
+            jwks_uri: format!("{origin}/keys"),
+            ..settings()
+        }
+    }
+
+    #[test]
+    fn a_key_set_is_fetched_from_the_address_configured() {
+        let s = Signer::new("k1");
+        let answer = key_set(&s);
+        let issuer = listen(move |_| answer.clone());
+        let v = Verifier::start(keys_at(&issuer.origin)).unwrap();
+        assert_eq!(v.verify(&s.sign(&good_claims()), NOW), Ok("00u1".into()));
+        assert_eq!(issuer.seen().len(), 1);
+    }
+
+    #[test]
+    fn a_redirect_on_the_origin_of_the_key_set_is_followed() {
+        let s = Signer::new("k1");
+        let answer = key_set(&s);
+        let issuer = listen(move |request| {
+            if request.starts_with("GET /keys ") {
+                redirect(302, "/v2/keys")
+            } else {
+                answer.clone()
+            }
+        });
+        let v = Verifier::start(keys_at(&issuer.origin)).unwrap();
+        assert_eq!(v.verify(&s.sign(&good_claims()), NOW), Ok("00u1".into()));
+        assert_eq!(issuer.seen().len(), 2);
+    }
+
+    #[test]
+    fn a_key_set_redirected_to_another_origin_refuses_to_start() {
+        for status in [301, 302, 303, 307, 308] {
+            let answer = key_set(&Signer::new("k1"));
+            let other = listen(move |_| answer.clone());
+            let to = format!("{}/elsewhere?a=b", other.origin);
+            let issuer = listen(move |_| redirect(status, &to));
+            let started = Verifier::start(keys_at(&issuer.origin));
+            assert!(other.seen().is_empty(), "{status}: {:?}", other.seen());
+            let err = format!("{:#}", started.unwrap_err());
+            assert!(err.contains(&format!("{}/keys", issuer.origin)), "{err}");
+            assert!(
+                err.contains(&format!("a redirect to {}, which", other.origin)),
+                "{err}"
+            );
+            assert!(!err.contains("elsewhere") && !err.contains("a=b"), "{err}");
+        }
+    }
+
+    /// A refresh that is redirected elsewhere changes nothing: the keys held still verify, and
+    /// the other origin's do not.
+    #[test]
+    fn a_refresh_redirected_to_another_origin_keeps_the_keys_held() {
+        let (held, others) = (Signer::new("k1"), Signer::new("k2"));
+        let answer = key_set(&others);
+        let other = listen(move |_| answer.clone());
+        let to = format!("{}/keys", other.origin);
+        let first = Cell::new(Some(key_set(&held)));
+        let issuer = listen(move |_| first.take().unwrap_or_else(|| redirect(302, &to)));
+
+        let v = Verifier::start(keys_at(&issuer.origin)).unwrap();
+        crate::runtime::block_on_local(v.refresh());
+        assert_eq!(issuer.seen().len(), 2);
+        assert!(v.verify(&others.sign(&good_claims()), NOW).is_err());
+        assert_eq!(v.verify(&held.sign(&good_claims()), NOW), Ok("00u1".into()));
+        assert!(other.seen().is_empty(), "{:?}", other.seen());
+    }
+
+    /// A refreshed set is held to the rule the first one was (#3015). One with no key for
+    /// `algorithms` changes nothing, whatever else is in it.
+    #[test]
+    fn a_refreshed_key_set_with_no_key_for_the_algorithms_keeps_the_keys_held() {
+        let held = Signer::new("k1");
+        let rsa = json!({"kty": "RSA", "kid": "r1", "use": "sig", "n": "AQAB", "e": "AQAB"});
+        assert_eq!(parse_jwks(&json!({"keys": [rsa]})).len(), 1);
+        for unusable in [json!([rsa]), json!([])] {
+            let first = Cell::new(Some(key_set(&held)));
+            let next = ok(&json!({ "keys": unusable }).to_string());
+            let issuer = listen(move |_| first.take().unwrap_or_else(|| next.clone()));
+            let es_only = Settings {
+                algorithms: vec![Alg::ES256],
+                ..keys_at(&issuer.origin)
+            };
+            let v = Verifier::start(es_only).unwrap();
+            let token = held.sign(&good_claims());
+            assert_eq!(v.verify(&token, NOW), Ok("00u1".into()));
+            // What `refresh` writes to stderr, before it says the keys are kept.
+            let said = crate::runtime::block_on_local(v.replace_keys()).unwrap_err();
+            let expected = format!("{}/keys holds no signing key for [ES256]", issuer.origin);
+            assert!(said.to_string().contains(&expected), "{said}");
+            crate::runtime::block_on_local(v.refresh());
+            assert_eq!(issuer.seen().len(), 3);
+            assert_eq!(v.verify(&token, NOW), Ok("00u1".into()), "{unusable}");
+        }
+    }
+
+    /// [`key_set`], with a `Cache-Control` of `cache`.
+    fn key_set_cached(signer: &Signer, cache: &str) -> String {
+        let head = format!("HTTP/1.1 200 OK\r\ncache-control: {cache}\r\n");
+        key_set(signer).replacen("HTTP/1.1 200 OK\r\n", &head, 1)
+    }
+
+    /// Make the key set held, and the last fetch, as old as the shortest age a set may have. No
+    /// more than that: an `Instant` before the machine started is a panic on some platforms.
+    fn grow_old(v: &Verifier) {
+        let then = Instant::now() - REFETCH_INTERVAL;
+        v.fetched.set(then);
+        v.since.set(then);
+    }
+
+    /// A key the issuer withdrew is refused once the set is past its age, though every token names
+    /// a key the server holds (#3016).
+    #[test]
+    fn a_withdrawn_key_is_refused_once_the_set_is_past_its_age() {
+        let (old, new) = (Signer::new("k1"), Signer::new("k2"));
+        let first = Cell::new(Some(key_set_cached(&old, "max-age=60")));
+        let next = key_set_cached(&new, "max-age=60");
+        let issuer = listen(move |_| first.take().unwrap_or_else(|| next.clone()));
+        let v = Verifier::start(keys_at(&issuer.origin)).unwrap();
+        let token = old.sign(&good_claims());
+        assert!(!v.wants_refresh(&token), "just fetched");
+
+        grow_old(&v);
+        assert!(v.wants_refresh(&token), "past its age");
+        // What names no key verifies against none, so it causes no fetch.
+        assert!(!v.wants_refresh("not a token"));
+        crate::runtime::block_on_local(v.refresh());
+        assert!(v.verify(&token, NOW).is_err());
+        assert_eq!(v.verify(&new.sign(&good_claims()), NOW), Ok("00u1".into()));
+        assert!(!v.wants_refresh(&token), "just fetched again");
+    }
+
+    /// A fetch that fails at the age limit drops nothing, stderr says the set is stale, and the
+    /// next try waits its minute (#3016).
+    #[test]
+    fn a_stale_set_the_issuer_does_not_renew_is_still_used_and_stderr_says_so() {
+        let held = Signer::new("k1");
+        let first = Cell::new(Some(key_set_cached(&held, "max-age=60")));
+        let down = "HTTP/1.1 503 Down\r\ncontent-length: 0\r\nconnection: close\r\n\r\n";
+        let issuer = listen(move |_| first.take().unwrap_or_else(|| down.to_string()));
+        let v = Verifier::start(keys_at(&issuer.origin)).unwrap();
+        assert_eq!(v.keeping(), "keeping the keys already held");
+
+        let token = held.sign(&good_claims());
+        for asked in [2, 3] {
+            grow_old(&v);
+            assert!(v.wants_refresh(&token));
+            crate::runtime::block_on_local(v.refresh());
+            assert_eq!(issuer.seen().len(), asked);
+            assert_eq!(v.verify(&token, NOW), Ok("00u1".into()));
+            let said = v.keeping();
+            assert!(said.starts_with("serving on a stale key set"), "{said}");
+            assert!(said.contains("due again after 60."), "{said}");
+            assert!(!v.wants_refresh(&token), "asked within the minute");
+        }
+    }
+
+    /// The issuer's `Cache-Control` says how old its set may get, between a minute and an hour.
+    #[test]
+    fn a_key_set_may_get_as_old_as_its_cache_control_says_within_limits() {
+        let age = |values: &[&str]| {
+            let mut headers = reqwest::header::HeaderMap::new();
+            for v in values {
+                headers.append(reqwest::header::CACHE_CONTROL, v.parse().unwrap());
+            }
+            max_age(&headers).as_secs()
+        };
+        let hour = MAX_AGE.as_secs();
+        for (values, expected) in [
+            (&[][..], hour),
+            (&["public"], hour),
+            (&["max-age=600"], 600),
+            (&["public, Max-Age = \"600\", must-revalidate"], 600),
+            (&["public", "max-age=600"], 600),
+            (&["max-age=86400, private"], hour),
+            (&["s-maxage=600"], hour),
+            (&["max-age=99999999999999999999999"], hour),
+            (&["max-age=soon"], hour),
+            (&["public, max-age=15, stale-if-error=86400"], 60),
+            (&["max-age=0"], 60),
+            (&["no-store"], 60),
+            (&["max-age=3600, no-cache"], 60),
+        ] {
+            assert_eq!(age(values), expected, "{values:?}");
+        }
+        // And it is read from the answer the keys came in.
+        let answer = key_set_cached(&Signer::new("k1"), "max-age=600");
+        let issuer = listen(move |_| answer.clone());
+        let v = Verifier::start(keys_at(&issuer.origin)).unwrap();
+        assert_eq!(v.max_age.get().as_secs(), 600);
+    }
+
     #[test]
     fn a_key_set_with_no_usable_key_refuses_to_start() {
-        let err = Verifier::with_keys(settings(), HashMap::new(), unused_client())
+        let err = Verifier::with_keys(settings(), HashMap::new(), MAX_AGE, client().unwrap())
             .unwrap_err()
             .to_string();
         assert!(err.contains("no signing key"), "{err}");
@@ -877,7 +1236,7 @@ pub(crate) mod tests {
         assert!(loopback.check().is_ok());
 
         type Edit = fn(&mut Settings);
-        let bad: [(&str, Edit); 6] = [
+        let bad: [(&str, Edit); 8] = [
             ("resource", |s| s.resource = "corpus.example/mcp".into()),
             ("resource", |s| {
                 s.resource = "http://corpus.example/mcp".into()
@@ -886,6 +1245,12 @@ pub(crate) mod tests {
             ("issuer", |s| s.issuer = "https://elsewhere.example".into()),
             ("jwks_uri", |s| {
                 s.jwks_uri = "http://idp.example/keys".into()
+            }),
+            ("jwks_uri", |s| {
+                s.jwks_uri = "http://127.0.0.1:80@idp.example/keys".into()
+            }),
+            ("jwks_uri", |s| {
+                s.jwks_uri = "http://[::1]@idp.example/keys".into()
             }),
             ("algorithms", |s| s.algorithms.clear()),
         ];
@@ -906,7 +1271,7 @@ pub(crate) mod tests {
              issuer = \"{ISSUER}\"\njwks_uri = \"https://idp.example/keys\"\n"
         );
         std::fs::write(&path, &base).unwrap();
-        let s = Settings::load(&path).unwrap();
+        let s = Settings::load(&path, &crate::newer::PinAt::Nowhere).unwrap();
         assert_eq!(s.algorithms, default_algorithms());
         for extra in [
             "client_secret = \"x\"",
@@ -914,9 +1279,16 @@ pub(crate) mod tests {
             "algorithms = [\"none\"]",
         ] {
             std::fs::write(&path, format!("{base}{extra}\n")).unwrap();
-            assert!(Settings::load(&path).is_err(), "{extra}");
+            assert!(
+                Settings::load(&path, &crate::newer::PinAt::Nowhere).is_err(),
+                "{extra}"
+            );
         }
-        assert!(Settings::load(&dir.path().join("missing.toml")).is_err());
+        assert!(Settings::load(
+            &dir.path().join("missing.toml"),
+            &crate::newer::PinAt::Nowhere
+        )
+        .is_err());
     }
 }
 
@@ -944,7 +1316,7 @@ leeway_secs = 60
                 let tmp = tempfile::tempdir().unwrap();
                 let path = tmp.path().join("oauth.toml");
                 std::fs::write(&path, text).unwrap();
-                drop(Settings::load(&path).expect("it parses"));
+                drop(Settings::load(&path, &crate::newer::PinAt::Nowhere).expect("it parses"));
             },
         )
     }

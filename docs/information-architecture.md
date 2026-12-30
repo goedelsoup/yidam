@@ -1,6 +1,6 @@
 # Information architecture
 
-### Top-level directories (in a derived repo)
+## Top-level directories (in a derived repo)
 
 | Directory | Role | Lifecycle |
 |-----------|------|-----------|
@@ -18,22 +18,23 @@
 | `samudaya/` | Pre-bootstrap seed layer | Consumed at genesis |
 | `sadhana/` | Scaffold templates | Consumed at genesis |
 
-### Corpus node structure
+## Corpus node structure
 
-Each corpus node is a small, focused file:
+Keep one concept per file. Two to ten sentences usually suffice. If the class declares
+`max_lines:`, the limit applies to prose fields. There is no default limit.
 
-- 2–10 sentences is typically right; 40 lines is the hard ceiling
-- One concept per file; one file per concept
-- Kebab-case, descriptive, stable filenames (renaming severs edges)
-- Must have at least one outgoing link
-- Uncertainty is valid if labeled: prefix title with `?` or open a branch
+- Choose a stable, descriptive filename in kebab case. Moving the file alone breaks incoming edges.
+  [`yidam rename`](cli-reference.md#the-corpus-and-its-history) updates those edges and leaves the changes unstaged.
+- Add an outgoing link unless the class declares `outgoing: optional`.
+- For a question node, start the quoted label with `?`, as in `label: "? Which gage moved?"`.
+  For an unresolved claim within a node, use [`[open]`](vocabulary.md#claim-confidence-markers).
 
 **Authored nodes** — written through deliberate knowledge work. Permanent, non-regenerable.
 
 **Generated nodes** — produced by a pipeline from a primary source. Regenerable. Committed as
 operational events, not epistemic events.
 
-### Catalog node structure
+## Catalog node structure
 
 [Follow a link through a query](inside-a-query.md) or [trace a museum object’s custody](walkthroughs/museum-provenance.md).
 
@@ -42,7 +43,7 @@ operational events, not epistemic events.
 - Content: source name, type, location, one-sentence description, access constraints
 - No list of what cites it: `yidam catalog audit` derives that from the citations
 
-### Ontology class definitions
+## Ontology class definitions
 
 During bootstrap, the schema layer is written to `.yidam/corpus/<class>.ont.yml`.
 [What an ontology is](ontology/what-an-ontology-is.md) explains what a class declares and why. If
@@ -89,7 +90,7 @@ keys.
 **UFO type values**: `kind`, `subkind`, `role`, `phase`, `relator`, `mode`, `quality`,
 `event`, `situation`
 
-### Corpus instance objects
+## Corpus instance objects
 
 ```yaml
 class: <class-name>
@@ -105,7 +106,7 @@ links:
     relationship: instance-of
 ```
 
-### Decision records
+## Decision records
 
 `.yidam/decisions/<slug>.yml`:
 
@@ -136,7 +137,7 @@ record is for a person and for `decisions-log`. The bootstrap writes it at genes
 user adopts a profile. A repository with no such record holds no kuten, which is a supported
 state and is reported as one.
 
-### Resolution records
+## Resolution records
 
 `.yidam/sangha/resolutions/<evolution>.md`:
 

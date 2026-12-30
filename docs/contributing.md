@@ -74,9 +74,8 @@ prints a lot of green.
 
 Five jobs are left out because mise does not install what they need. `verify` needs Lean and
 Dafny, `semver` needs the published crate, `receipt-compat` needs the last release,
-`cross` needs a cross-linker and `quality` needs the other jobs' artifacts. `mark-guard` is
-left out of the design job because it needs `rsvg-convert`. The npm-backed tasks install their
-packages on first run, so nothing has to be installed by hand.
+`cross` needs a cross-linker and `quality` needs the other jobs' CI artifacts. The npm-backed tasks
+install their packages on first run, so nothing has to be installed by hand.
 
 `mise run ci` is the wrong size between two edits. `mise run ci-fast` is the smaller pass:
 format, lint and tests for the harness, the CLI and the domain crates. For the CLI suite alone,
@@ -114,8 +113,13 @@ the feature-gated code: `ci (cli · feature check)` runs the three clippy lines 
 runs: over the default set without `vector-read`, over `--all-features` and over
 `--no-default-features --features reports`.
 
-The same job then builds the test targets of the first two and runs the tests that only those
-builds run. Those are the tests behind a `#[cfg(feature ...)]`, or ignored by a
+In parallel, `ci (cli · individual features)` runs Clippy on each remaining feature
+in isolation. It reads the feature list from Cargo metadata. Run `mise run check-features`
+to reproduce both sets of Clippy checks locally. The same job then runs `test-lib-no-features`,
+the library's unit tests with no feature on.
+
+The feature check job also builds the test targets of the first two combinations and runs
+the tests that only those builds run. Those are the tests behind a `#[cfg(feature ...)]`, or ignored by a
 `cfg_attr(feature ...)`, on themselves or on a module they are in. The tasks are
 `test-features-without-vector-read` and `test-features-all-features`. Each runs a filter
 committed under `yidam/cli/tests/goldens/feature-tests/`, and a gate derives that filter from
@@ -127,7 +131,7 @@ UPDATE_GOLDENS=1 cargo test --manifest-path yidam/cli/Cargo.toml --test gates fe
 ```
 
 A test whose behaviour changes through a `cfg!` in its body is not selected. Neither is the
-`reports` build, whose tests fail on purpose. **The rest of the full-feature test run is on
+`reports` build, where some tests outside the library fail on purpose. **The rest of the full-feature test run is on
 `main` and weekly, not on PRs.** When a merge queue is on, each queue entry runs it too. A
 failure there does not hold the entry back, because those jobs are not required checks.
 
@@ -173,6 +177,7 @@ clause naming the actual defect or change, not a summary of the diff. `git log` 
 | `yidam/prelude/` | The inherited model — the only directory a derived repo vendors |
 | `yidam/cli/` | The `yidam` binary |
 | `yidam/editors/` | LSP notes and the VS Code extension |
+| `yidam/design/` | A copy of the design system, from [rigpai/design](https://github.com/rigpai/design) |
 | `yidam/tests/` | Bootstrap harness, scenarios, rubric, judge |
 | `yidam/web/docs/` | This site |
 | `sadhana/` | The scaffold copied into derived repos |
@@ -199,6 +204,45 @@ instead of a mystery.
 compiled into the binary is one repository's judgement arriving as a build failure in another
 that never agreed to it. Where a threshold is genuinely a corpus's own business, it belongs in
 [`.yidam/config.toml`](configuration.md) with the argument for it, absent-means-off.
+
+**Changing the design system** — a token, a component, a logo — happens in
+[rigpai/design](https://github.com/rigpai/design), not here. `yidam/design/`, the docs logo files and
+the VS Code icons are a copy of one of its releases. A gate fails when a copied file differs from
+`yidam/design.lock`. When your change is in a release, bring it here and commit the diff:
+
+```sh
+mise run design-update 0.1.0
+```
+
+## Adding a `migrate` operation
+
+An operation is a type that implements `Migration`, in `yidam/cli/src/cmd/migrate_op.rs`. The
+trait has no default for anything an operation can get wrong, so the compiler asks for each:
+
+| What | Where | Held by |
+|---|---|---|
+| A variant of `Operation` and of `MigrateCommand`, and the `From` arm between them | `cmd/migrate.rs` | The compiler |
+| The type that performs it | `Operation::op`, one match with every variant named | The compiler |
+| Its name | A variant of `Kind`, and `Kind::as_str` | The compiler |
+| `summary`, `changes_a_class`, `restructures`, `plan` | The `Migration` impl | The compiler |
+| `goal_changes`: what a goal's query may name of it | The impl. Answer `vec![]` only for one that changes nothing a query can ask for | The compiler |
+| `counted`: what the commit subject counts | The impl. `Counted::edits` only where the unit of work is an edit | The compiler |
+| `apply`: every write | The impl. `write_edits` only where each edit is `(file, line, from, to)` | The compiler |
+| `render`: the report as prose | The impl, and its arm in `render_migrate` | The compiler |
+| `lifts`: the one-time lifts it carries | The impl, and `LIFTS` in `cmd/migrate_lifts.rs` | The compiler, and the test `the_table_is_what_the_operations_say_they_carry` |
+| The module | `cmd/mod.rs` | The compiler |
+| The row in the command table | [`docs/cli-reference.md`](cli-reference.md) | `command_roster.rs`, for the parent `migrate` row |
+| Its usage and flags on that page | The `migrate` block. `UPDATE_GOLDENS=1 cargo test --test suite cli_reference::` writes it from clap | `cli_reference.rs` |
+| The row in the `migrate` subcommands table, and its paragraph | [`docs/cli-reference.md`](cli-reference.md#migrate-subcommands) | Nobody. Write it |
+| A sample of it | `sample` in `cmd/migrate_lifts.rs`'s tests | The compiler |
+
+`--dry-run` is "plan, and skip `apply`". Put every filesystem write in `apply` and it holds.
+
+**A one-time lift says so.** If the operation moves a corpus off a shape an old release wrote, add
+a `Lift` to `cmd/migrate_lifts.rs` with the release that will first carry it, and return it from
+`lifts`. It is removed twelve minor releases later. A test fails when that release arrives and the
+lift is still there, and its message says what to delete and what to record.
+[Versioning](versioning.md) states the rule.
 
 ## The SDKs and parity
 
@@ -254,7 +298,7 @@ This site is built from `docs/` at the repository root by an Astro/Starlight pro
 `yidam/web/docs/`.
 
 ```sh
-mise run docs-dev     # http://localhost:4321/yidam/
+mise run docs-dev     # http://localhost:4321/docs/
 mise run docs-build   # what CI runs
 ```
 
@@ -265,6 +309,20 @@ names the file and tells you which side is wrong.
 
 `docs/README.md` is deliberately not published — the sidebar is the site's contents table, and
 publishing the file would ship a second copy that goes stale the first time the two disagree.
+
+### Prepare an upgrade note
+
+Write a note when a working setup will behave differently after an upgrade.
+Name the affected version or configuration, describe the symptom and give the repair.
+A new feature needs a note only if it changes existing behavior.
+
+Save each note as `<issue>-<slug>.md` in [`.changes/upgrading/`](https://github.com/goedelsoup/yidam/tree/main/.changes/upgrading).
+Start with a `###` heading. Leave the release number out until the maintainer chooses the tag.
+
+At release time, run `mise run file-upgrade-notes <tag>` and review the diff.
+The task files pending notes under the tag in [Upgrade notes](upgrading.md), newest issue first.
+It archives older sections by version range. Commit the result before running `release.sh`, which refuses unfiled notes.
+The release workflow includes the new section in the published release.
 
 ## Secrets and variables the workflows read
 
@@ -289,14 +347,9 @@ every run has and nothing to configure.
 
 ## Reporting a problem
 
-[Issues](https://github.com/goedelsoup/yidam/issues). For anything about a specific repository's
-behaviour, `yidam doctor` and `yidam --version` between them answer most of the first round of
-questions — see [Troubleshooting](troubleshooting.md).
-
-A first run that did not work has its own issue template, which asks for the install channel
-and the output of `yidam --version` and `yidam doctor`. A vulnerability goes through GitHub's
-private vulnerability reporting, as [SECURITY.md](https://github.com/goedelsoup/yidam/blob/main/.github/SECURITY.md)
-says, not the tracker.
+Use [Troubleshooting](troubleshooting.md#still-stuck) to choose the issue template for a first run or a derived repository.
+Include the CLI version and relevant diagnostic rows. Remove private paths, credentials and corpus content.
+For security problems, follow the [private reporting instructions](https://github.com/goedelsoup/yidam/security/policy).
 
 Discussions are off. Issues and their templates are the one support surface a single
 maintainer can keep, so there is no second place to watch. A code of conduct and a support
