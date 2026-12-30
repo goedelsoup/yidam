@@ -300,7 +300,7 @@ fn write(root: &Path, plan: &mut Plan) -> Result<()> {
         let why = match std::fs::read_to_string(&path) {
             Ok(now) if now == f.before => {
                 if inside(root, file).with_context(|| format!("resolving {file}"))? {
-                    crate::cmd::migrate_write::write_whole(&path, &f.after)
+                    crate::whole_file::write_whole(&path, &f.after)
                         .with_context(|| format!("writing {file}"))?;
                     continue;
                 }

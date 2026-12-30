@@ -1,7 +1,7 @@
 use anyhow::{bail, Result};
 use std::path::Path;
 
-use super::config::{load_config, load_lock, save_config, save_lock};
+use super::config::{load_config, load_lock, refuse_unknown_keys, save_config, save_lock};
 
 pub fn cmd_remove(
     name: &str,
@@ -17,6 +17,10 @@ pub fn cmd_remove(
     }
     crate::deps::refuse_linked_config(config_path)?;
     super::install::refuse_links(tonpa_dir, name)?;
+    // A live path dependency has no entry, so removing one leaves the lock alone.
+    if lock.packages.iter().any(|p| p.name == name) {
+        refuse_unknown_keys(lock_path)?;
+    }
 
     config.dependencies.remove(name);
     lock.packages.retain(|p| p.name != name);

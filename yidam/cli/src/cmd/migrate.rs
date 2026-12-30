@@ -2596,10 +2596,10 @@ pub(super) fn write_record(
 ) -> Result<()> {
     let text = record_text(kind, report, files.clone(), None)?;
     let file = record_file(&report.stem);
-    super::migrate_write::write_whole(&root.join(&file), &text)?;
+    crate::whole_file::write_whole(&root.join(&file), &text)?;
     report.record = file;
     if let Some(draft) = super::migrate_restructure::drafted(report) {
-        super::migrate_write::write_whole(&root.join(&draft.file), &draft.text)?;
+        crate::whole_file::write_whole(&root.join(&draft.file), &draft.text)?;
     }
     report.finish(root, files);
     Ok(())

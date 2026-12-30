@@ -2,8 +2,8 @@ use anyhow::{bail, Result};
 use std::path::Path;
 
 use super::config::{
-    github_base, load_config, load_lock, resolve_url, save_lock, Dependency, LockFile,
-    LockedPackage,
+    github_base, load_config, load_lock, refuse_unknown_keys, resolve_url, save_lock, Dependency,
+    LockFile, LockedPackage,
 };
 use super::install::{
     corpus_nodes, install_package, latest_tag, no_bundle_on, refuse_links, verify_installed,
@@ -303,6 +303,16 @@ pub async fn cmd_install(tonpa_dir: &Path, config_path: &Path, lock_path: &Path)
         return Ok(());
     }
 
+    // Before anything is fetched. Where every entry is there, the rest is asked of `save_lock`: an
+    // install that changes none of them leaves the lock as it is.
+    if !config
+        .dependencies
+        .iter()
+        .all(|(n, d)| is_locked(n, d, &lock))
+    {
+        refuse_unknown_keys(lock_path)?;
+    }
+
     let mut changed = false;
     // A dependency that fails, pinned or fetched, is collected rather than `?`-ed: the rest are
     // still installed, the lock records every one that moved, and the command then exits
@@ -442,14 +452,25 @@ pub async fn cmd_install(tonpa_dir: &Path, config_path: &Path, lock_path: &Path)
         }
     }
 
-    if changed {
-        save_lock(&lock, lock_path)?;
+    if changed && save_lock(&lock, lock_path)? {
         println!("tonpa.lock updated.");
     }
     if !failed.is_empty() {
         bail!("could not install: {}", failed.join(", "));
     }
     Ok(())
+}
+
+/// Whether the lock already has the entry `dep` installs from. A live path dependency has none.
+fn is_locked(name: &str, dep: &Dependency, lock: &LockFile) -> bool {
+    if dep.is_live_path() {
+        return true;
+    }
+    let mut entries = lock.packages.iter().filter(|p| p.name == name);
+    match dep.pinned_path() {
+        Some((_, rev)) => entries.any(|p| p.rev.as_deref() == Some(rev) && p.export == dep.export),
+        None => entries.next().is_some(),
+    }
 }
 
 /// One fetched dependency installed: `true` when its lock entry changed. The entry is replaced
@@ -551,6 +572,8 @@ pub async fn cmd_update(
     }
 
     crate::deps::refuse_linked_config(config_path)?;
+    // Before anything is fetched: an update replaces each installed copy in place.
+    refuse_unknown_keys(lock_path)?;
     let mut changed = false;
     let mut config_changed = false;
     // A node count or a base corrected in the lock (#1960, #2568). It saves the lock, but it

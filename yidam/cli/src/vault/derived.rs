@@ -371,7 +371,8 @@ pub fn save_lock(root: &Path, lock: &DerivedLock) -> Result<()> {
         std::fs::create_dir_all(parent)?;
     }
     let text = toml::to_string_pretty(lock).context("serializing the lock file")?;
-    std::fs::write(&path, text).with_context(|| format!("writing {}", path.display()))
+    crate::whole_file::write_whole(&path, &text)
+        .with_context(|| format!("writing {}", path.display()))
 }
 
 /// The digest of a packed artifact, without keeping it in memory.
@@ -612,6 +613,13 @@ mod tests {
         let back = load_lock(tmp.path()).unwrap();
         assert_eq!(back, lock);
         assert_eq!(back.get(Derived::Index).unwrap().vault, "default");
+
+        // Replaced whole, so a second name for the old file still holds all of it (#3282).
+        let old = tmp.path().join("old");
+        std::fs::hard_link(lock_path(tmp.path()), &old).unwrap();
+        let before = std::fs::read_to_string(&old).unwrap();
+        save_lock(tmp.path(), &DerivedLock::default()).unwrap();
+        assert_eq!(std::fs::read_to_string(&old).unwrap(), before);
 
         std::fs::write(lock_path(tmp.path()), "format_version = 99\n").unwrap();
         let err = load_lock(tmp.path()).unwrap_err().to_string();

@@ -346,6 +346,40 @@ fn an_entry_git_merged_away_is_kept_while_it_occurs() {
     assert_eq!(entry(&read(root, BASELINE), "aaa"), before);
 }
 
+/// #3282: a key this yidam does not know is read past, and neither command that rewrites the file
+/// drops it. `--resolve` keeps the conflict, whichever side holds the key.
+#[test]
+fn a_key_this_yidam_does_not_know_stops_each_rewrite() {
+    let tmp = corpus();
+    let root = tmp.path();
+    let stops = |args: &[&str], key: &str| {
+        let before = read(root, BASELINE);
+        let r = run(root, args);
+        assert_eq!(r.code, 2, "{args:?}: {}{}", r.stdout, r.stderr);
+        let install = format!("install {}", crate::intersect::LATER);
+        for wanted in [key, BASELINE, install.as_str()] {
+            assert!(r.stderr.contains(wanted), "no {wanted}: {}", r.stderr);
+        }
+        assert_eq!(read(root, BASELINE), before);
+    };
+    crate::intersect::pin_release(root, crate::intersect::LATER);
+    commit(root, "scaffold: pin a later release", 2);
+
+    let plain = read(root, BASELINE);
+    write(root, BASELINE, &format!("{plain}ledger: 9\n"));
+    stops(&["lint", "--bless"], "`ledger`");
+    stops(&["lint", "--bless", "--format", "json"], "`ledger`");
+    run(root, &["lint"]).ok();
+    write(root, BASELINE, &plain);
+
+    branch(root, "a", "bbb", 3, |root| {
+        insert(root, "why bbb stands", "    mirror: m\n");
+    });
+    branch(root, "b", "ccc", 6, |_| ());
+    merge(root, "merge");
+    stops(&["lint", "--resolve"], "`violations.*.mirror`");
+}
+
 /// What cannot be merged is refused with the file as it was.
 #[test]
 fn a_refusal_leaves_the_file_as_it_was() {
