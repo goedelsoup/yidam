@@ -673,6 +673,30 @@ fn a_record_in_a_later_format_stops_the_run_and_is_left_as_it_is() {
     assert!(r.stderr.contains(&install), "{}", r.stderr);
 }
 
+/// #3281: a later step receipt stops the phase before its plan is recorded, so no commit lands.
+#[test]
+fn a_later_step_receipt_stops_the_phase_before_it_records_a_plan() {
+    let f = corpus();
+    put(
+        &f,
+        ".yidam/runs/second.yml",
+        "format_version: 4\ninput_state: x\n",
+    );
+    commit_all(&f, "compute: a receipt from a later yidam");
+    open_and_switch(&f);
+    let tip = git(&f.root(), &["rev-parse", "HEAD"]);
+
+    let r = f.outcome(&["phase", "run"]);
+    assert_eq!(r.code, 2, "{}", r.stderr);
+    assert!(
+        r.stderr.contains("second.yml is in format 4"),
+        "{}",
+        r.stderr
+    );
+    assert!(f.invocations().is_empty());
+    assert_eq!(git(&f.root(), &["rev-parse", "HEAD"]), tip);
+}
+
 /// **The resumability claim, counted rather than reported.**
 ///
 /// #473's definition of done: *"`phase run` is resumable: killing it mid-run and re-running

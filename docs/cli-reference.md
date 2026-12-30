@@ -3042,6 +3042,10 @@ that answer.
 `--dry-run` resolves the plan and reports what is stale. It invokes nothing and writes nothing: no
 commit, no ref, no receipt.
 
+A receipt that a later yidam wrote stops the run before any step, with exit code 2. The message
+names the receipt and its format. It also names the release to install, where `.yidam.toml` does.
+`--dry-run` stops the same way.
+
 [RFC-0026](rfcs/0026-orchestrator-layer.md) has the argument for what a run may author. Its §6
 has the argument for freshness.
 

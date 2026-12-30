@@ -83,6 +83,7 @@ use anyhow::{bail, Context, Result};
 
 use crate::capabilities::{self, Capability, Manifest, Route};
 use crate::cmd::propose::write::{commit_tree, current_branch, git, head, short_of, TempIndex};
+use crate::newer::{explain, PinAt};
 use crate::paths::require_yidam_repo;
 use receipt::{sha256, File, Input, Receipt};
 
@@ -113,8 +114,9 @@ pub enum Freshness {
     Fresh,
     /// Something it depends on moved, it has never run, or it aged past its declared rule.
     Stale,
-    /// Undecidable here: a step earlier in this plan would run first and write what this one
-    /// reads, so its input state does not exist yet. Only ever reached under `--dry-run`.
+    /// Undecidable here. Under `--dry-run`, a step earlier in this plan would run first and write
+    /// what this one reads, so its input state does not exist yet. To [`standing`], a later yidam
+    /// wrote the receipt (#3281).
     Unknown,
 }
 
@@ -379,6 +381,9 @@ pub fn plan_and_write(root: &Path, step: Option<&str>, dry_run: bool) -> Result<
         );
     }
 
+    // On a dry run too: it says what a run would do, and a run would stop here.
+    refuse_later_receipts(root, &m, &plan)?;
+
     let manifest_sha256 = digest_of(root, capabilities::MANIFEST);
     let config_sha256 = digest_of(root, ".yidam/config.toml");
     let today = crate::dates::today_days();
@@ -491,7 +496,7 @@ pub fn plan_and_write(root: &Path, step: Option<&str>, dry_run: bool) -> Result<
                 script_digest.as_deref(),
                 tables_digest.as_deref(),
             )?;
-            let verdict = freshness(root, cap, parent, &receipt_path, &input_state, today);
+            let verdict = freshness(root, cap, parent, &receipt_path, &input_state, today)?;
             Ok(Prepared {
                 inputs,
                 resolved_digest,
@@ -1067,6 +1072,8 @@ impl Batch {
 pub(crate) enum Verdict {
     Fresh(String),
     Stale(String),
+    /// This binary cannot tell. Only [`standing`] says so: a run stops instead.
+    Unknown(String),
 }
 
 impl Verdict {
@@ -1074,16 +1081,61 @@ impl Verdict {
         match self {
             Self::Fresh(_) => Freshness::Fresh,
             Self::Stale(_) => Freshness::Stale,
+            Self::Unknown(_) => Freshness::Unknown,
         }
     }
 
     pub(crate) fn because(&self) -> &str {
         match self {
-            Self::Fresh(why) | Self::Stale(why) => why,
+            Self::Fresh(why) | Self::Stale(why) | Self::Unknown(why) => why,
         }
     }
 }
 
+/// Stop where a later yidam wrote the receipt of a step in `plan` (#3281).
+///
+/// Over the whole plan, before any step is invoked, for the reason [`plan_and_write`] refuses an
+/// unrunnable step there: a run that met the receipt partway would have landed the steps ahead
+/// of it. An epistemic step's receipt can stand on this head's proposal too, and is written there.
+pub(crate) fn refuse_later_receipts(root: &Path, m: &Manifest, plan: &[&str]) -> Result<()> {
+    let (_, short) = head(root)?;
+    let proposal = crate::cmd::propose::write::branch_for(&short);
+    let mut names = Vec::new();
+    for step in plan {
+        let path = Receipt::path(step);
+        if m.get(step)?.route() == Route::Proposal {
+            names.push(format!("{proposal}:{path}"));
+        }
+        names.push(format!("HEAD:{path}"));
+    }
+    refuse_later(root, &names)
+}
+
+/// Stop where one of these `<rev>:<path>` names holds a receipt a later yidam wrote. One that
+/// holds nothing is a step that has not run.
+pub(crate) fn refuse_later(root: &Path, names: &[String]) -> Result<()> {
+    let held = crate::cmd::lint::history::files_at(root, names)?;
+    let mut later = names
+        .iter()
+        .filter_map(|name| Receipt::newer(name, held.get(name)?));
+    let Some(first) = later.next() else {
+        return Ok(());
+    };
+    let others: Vec<String> = later.map(|n| n.file).collect();
+    let error = anyhow::Error::from(first).context(match others.is_empty() {
+        true => "nothing was run".to_string(),
+        false => format!(
+            "nothing was run, and these are in a later format too: {}",
+            others.join(", ")
+        ),
+    });
+    Err(explain(error, &PinAt::Disk(root.to_path_buf())))
+}
+
+/// Whether the committed receipt still stands for `input_state`.
+///
+/// An error where a later yidam wrote it. [`refuse_later_receipts`] has already asked at the head
+/// the plan was resolved against, and an epistemic step's `parent` can be a later commit.
 pub(crate) fn freshness(
     root: &Path,
     cap: &Capability,
@@ -1091,19 +1143,20 @@ pub(crate) fn freshness(
     receipt_path: &str,
     input_state: &str,
     today: i64,
-) -> Verdict {
-    let Ok(landed) = git(
-        root,
-        None,
-        &["show", &format!("{parent}:{receipt_path}")],
-        None,
-    ) else {
-        return Verdict::Stale("it has never run against this corpus".to_string());
+) -> Result<Verdict> {
+    let name = format!("{parent}:{receipt_path}");
+    let Ok(landed) = git(root, None, &["show", &name], None) else {
+        return Ok(Verdict::Stale(
+            "it has never run against this corpus".to_string(),
+        ));
     };
+    if let Some(newer) = Receipt::newer(&name, &landed) {
+        return Err(explain(newer.into(), &PinAt::Disk(root.to_path_buf())));
+    }
     // Before the comparison, which cannot succeed against an input state hashed in another
     // format and would report the wrong reason (#991).
     if let Some(v) = Receipt::older_format(&landed) {
-        return Verdict::Stale(receipt::older_format_because(v));
+        return Ok(Verdict::Stale(receipt::older_format_because(v)));
     }
     let basis = if Receipt::committed_state(&landed).as_deref() == Some(input_state) {
         Basis::Receipt
@@ -1112,17 +1165,17 @@ pub(crate) fn freshness(
     {
         Basis::Note
     } else {
-        return Verdict::Stale(
+        return Ok(Verdict::Stale(
             "the input state moved — what it reads, or what it declares, is not what the \
              committed receipt was computed from"
                 .to_string(),
-        );
+        ));
     };
 
     // The conservative direction, which is `cmd/due.rs`'s rule for a clock it cannot read: a
     // corpus that asked to be told when this aged out and cannot be told is owed the run, not
     // reassured. Reporting it fresh would be the flattering direction to be wrong in.
-    aged(root, cap, parent, receipt_path, today, basis)
+    Ok(aged(root, cap, parent, receipt_path, today, basis))
 }
 
 /// Why the input state stands: it is the committed receipt's own, or it is one the note on that
@@ -1220,14 +1273,15 @@ pub(crate) fn standing(read: &crate::corpus::Corpus) -> Result<Vec<Standing>> {
     // tree as everything else in this function is (RFC-0059 §2.4).
     let declared = crate::table::declarations(read.sources());
 
+    let pin = PinAt::Disk(root.to_path_buf());
     let mut out = Vec::new();
     for name in m.plan(None)? {
         let cap = m.get(name)?;
         let receipt_path = Receipt::path(name);
-        let landed = git(root, None, &["show", &format!("HEAD:{receipt_path}")], None)
-            .ok()
-            .as_deref()
-            .and_then(Receipt::landed);
+        let at = format!("HEAD:{receipt_path}");
+        let text = git(root, None, &["show", &at], None).ok();
+        let newer = text.as_deref().and_then(|t| Receipt::newer(&at, t));
+        let landed = text.as_deref().and_then(Receipt::landed);
         let files = resolve_reads(root, cap, &tracked);
         // The same document the run would hand this step, built by the same function over the
         // working tree — see [`resolved::build`] for why it must be the same function and not a
@@ -1253,6 +1307,12 @@ pub(crate) fn standing(read: &crate::corpus::Corpus) -> Result<Vec<Standing>> {
         )?;
 
         let verdict = match &landed {
+            // Before every other reading of it, none of which this binary can make.
+            None if newer.is_some() => Verdict::Unknown(
+                newer
+                    .map(|n| format!("{:#}", explain(n.into(), &pin)))
+                    .unwrap_or_default(),
+            ),
             // Before "never run", which is true and sends its reader to run it (#1184).
             None if matches!(cap.run, capabilities::Run::Unbuilt) => Verdict::Stale(
                 "it is declared and not built — it has no `run`, so nothing can compute it"

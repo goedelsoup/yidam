@@ -33,6 +33,7 @@ use anyhow::{Context, Result};
 use serde::Serialize;
 
 use crate::capabilities::{Capability, Run};
+use crate::record_format::{self, Answer, Newer};
 
 /// The receipt record's version. Bumped when a consumer that understood the previous version
 /// would mis-read this one — see the module doc for why it exists before any consumer does.
@@ -292,10 +293,22 @@ impl Receipt {
     /// one taken here even when nothing the step reads has moved. Reporting that as moved inputs
     /// would be the wrong reason; this is the right one, and the run that follows re-records the
     /// receipt in the current format. A receipt with no `format_version` is older than any.
-    /// `None` for a current or later receipt, and for one that does not parse, which the
-    /// readers already treat as never run.
+    /// `None` for a current receipt, for a later one ([`Self::newer`]), and for one that does not
+    /// parse, which the readers already treat as never run.
     pub fn older_format(text: &str) -> Option<u32> {
         Self::landed(text)?.older_format()
+    }
+
+    /// The receipt at `file`, where a later yidam wrote it (#3281).
+    ///
+    /// Asked before anything else is read out of `text`. Its input state may be hashed another
+    /// way, so neither *fresh* nor *moved* can be said of it, and a run that recorded the step
+    /// again would drop what the later format added. So a command that would write it stops.
+    pub(crate) fn newer(file: &str, text: &str) -> Option<Newer> {
+        match record_format::yaml::<Landed>(file, text, FORMAT_VERSION) {
+            Answer::Newer(newer) => Some(newer),
+            Answer::Current(_) | Answer::Older(_) | Answer::Unreadable(_) => None,
+        }
     }
 
     /// The digest of a typed calculator's program, out of the inputs the step resolved to.
@@ -343,9 +356,13 @@ impl Receipt {
     /// whether the answer still stands, and the outputs, so it can say whether the files on
     /// disk are the bytes that were recorded.
     ///
-    /// `None` only where the text does not parse as YAML at all, which is the same
-    /// conservative answer [`Self::committed_state`] gives and for the same reason.
+    /// `None` where the text does not parse as YAML at all, which is the same conservative
+    /// answer [`Self::committed_state`] gives and for the same reason, and for a receipt in a
+    /// later format, whose fields may not mean what these do. [`Self::newer`] tells the two apart.
     pub fn landed(text: &str) -> Option<Landed> {
+        if Self::newer("", text).is_some() {
+            return None;
+        }
         yidam_core::yaml::from_str::<Landed>(text).ok()
     }
 
@@ -560,7 +577,8 @@ mod tests {
     }
 
     /// A receipt older than format 3 is named as such, and the readers say so rather than
-    /// comparing an input state they cannot recompute (#991).
+    /// comparing an input state they cannot recompute (#991). A later one is not older, and is
+    /// not current either (#3281).
     #[test]
     fn a_receipt_before_format_3_is_an_older_format() {
         let current = receipt().to_yaml().unwrap();
@@ -574,6 +592,17 @@ mod tests {
         assert_eq!(Receipt::older_format(&none), Some(0));
         let later = current.replacen("format_version: 3\n", "format_version: 4\n", 1);
         assert_eq!(Receipt::older_format(&later), None);
+        let newer = Receipt::newer("r", &later).unwrap();
+        assert_eq!((newer.found, newer.reads), (4, FORMAT_VERSION));
+        assert!(Receipt::landed(&later).is_none());
+        // Whatever else the later format changed.
+        let changed = later.replacen("outputs:", "outputs: none\nonce:", 1);
+        assert_ne!(changed, later);
+        assert!(Receipt::newer("r", &changed).is_some());
+        for held in [&current, &v2, &none] {
+            assert!(Receipt::newer("r", held).is_none(), "{held}");
+            assert!(Receipt::landed(held).is_some(), "{held}");
+        }
         assert_eq!(Receipt::older_format("[: not yaml"), None);
         assert!(older_format_because(2).contains("receipt format 2"));
     }

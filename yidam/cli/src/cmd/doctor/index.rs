@@ -224,6 +224,23 @@ pub(super) fn check_computed(read: &crate::corpus::Corpus) -> Answer {
         );
     }
 
+    // Ahead of the stale steps, whose remedy it stops. No command here repairs it: `because` names
+    // the release to install, where the pin does.
+    let later: Vec<String> = steps
+        .iter()
+        .filter(|s| s.freshness == crate::cmd::run::Freshness::Unknown)
+        .map(|s| format!("{} ({})", s.step, s.because))
+        .collect();
+    if !later.is_empty() {
+        return Answer::warn(
+            format!(
+                "{} not read, and `yidam run` stops until it can be",
+                enumerate(&later, "receipt")
+            ),
+            None,
+        );
+    }
+
     let stale: Vec<String> = steps
         .iter()
         .filter(|s| s.freshness == crate::cmd::run::Freshness::Stale)
