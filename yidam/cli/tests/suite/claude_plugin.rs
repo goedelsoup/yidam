@@ -39,7 +39,7 @@ fn json(rel: &str) -> serde_json::Value {
 }
 
 /// The marketplace manifest at the repository root — the file `/plugin marketplace add
-/// goedelsoup/yidam` reads.
+/// rigpai/yidam` reads.
 const MARKETPLACE: &str = ".claude-plugin/marketplace.json";
 
 /// The page that carries the `/plugin marketplace add` instruction, and so the one a reader

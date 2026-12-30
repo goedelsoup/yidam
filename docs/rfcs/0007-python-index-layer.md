@@ -18,7 +18,7 @@
 > **Ask 1, the runtime-verifiable embed contract, shipped and is good.**
 > [`embed_config.rs`](../../yidam/cli/src/embed_config.rs) and `yidam index-verify`
 > ([`cmd/index_verify.rs`](../../yidam/cli/src/cmd/index_verify.rs)) exist, the `verification`
-> block exists, and the silent-drift failure [#129](https://github.com/goedelsoup/yidam/issues/129)
+> block exists, and the silent-drift failure [#129](https://github.com/rigpai/yidam/issues/129)
 > described is now detectable — #536 later exercised exactly that path.
 >
 > **Ask 2, one canonical text assembly, shipped — in a different shape than the Proposal

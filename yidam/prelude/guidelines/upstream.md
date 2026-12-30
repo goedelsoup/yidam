@@ -54,7 +54,7 @@ what makes a report actionable. What it does not distinguish is the shape of wha
 | What it is | A prelude rule that is wrong everywhere — it contradicts itself, contradicts the tooling, or costs every derivation something | A prelude rule that is right in general and wrong *here*, because it collides with a fact about this domain |
 | What proves it | One repository is enough. A rule that contradicts its own tooling does so on every corpus | One repository is a case, not yet an argument. What generalises the finding is the domain fact, not the count |
 | What it asks for | A fix upstream, carried down by re-vendor | One of three answers below — and the report says which it is asking for |
-| Where it goes | `gh issue create --repo goedelsoup/yidam --label "from:derived-repo"` | The same channel, `scope:prelude` as well, and the misfit template |
+| Where it goes | `gh issue create --repo rigpai/yidam --label "from:derived-repo"` | The same channel, `scope:prelude` as well, and the misfit template |
 
 The distinction is worth making because the two have different repairs and only one of them is
 well-served today. Defects have a form, a template and a track record. A misfit filed as a defect

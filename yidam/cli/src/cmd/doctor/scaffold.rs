@@ -74,7 +74,7 @@ const HARNESS_DIR: &str = ".claude";
 
 /// The settings a new repository gets, which hold the loop's two hooks and nothing else.
 const HOOKS_URL: &str =
-    "https://github.com/goedelsoup/yidam/blob/main/sadhana/root/claude-settings.json";
+    "https://github.com/rigpai/yidam/blob/main/sadhana/root/claude-settings.json";
 
 /// The region tokens, as the scaffold and `yidam-vendor-update` spell them.
 const CI_OPEN: &str = "<!-- YIDAM:CI -->";

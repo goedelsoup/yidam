@@ -409,7 +409,7 @@ list — and that is the one this gate reads.
 `act` — one tier, and two tools when it was added: `propose` and `cycle`. A third, `doubt`, joined
 at 0.50.0 and has its own section below. RFC-0005 froze thirteen names and every one
 of them reads, so this is a change to a frozen contract rather than an addition, and
-[RFC-0029](https://github.com/goedelsoup/yidam/blob/main/docs/rfcs/0029-write-tier.md) is the
+[RFC-0029](https://github.com/rigpai/yidam/blob/main/docs/rfcs/0029-write-tier.md) is the
 argument.
 
 **It is the one capability here that is permission rather than ability.** Every other key is

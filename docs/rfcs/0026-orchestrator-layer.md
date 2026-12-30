@@ -149,10 +149,10 @@
 
 ## Summary
 
-The *"verb determines the commit's type"* ([`GRAPH.md:700-773`](https://github.com/goedelsoup/yidam/blob/e814108b78b35a489c2e2549a2f0262ab9484575/yidam/prelude/GRAPH.md#L700-L773)): that section closes the commit vocabulary, and seven of its operational verbs name
+The *"verb determines the commit's type"* ([`GRAPH.md:700-773`](https://github.com/rigpai/yidam/blob/e814108b78b35a489c2e2549a2f0262ab9484575/yidam/prelude/GRAPH.md#L700-L773)): that section closes the commit vocabulary, and seven of its operational verbs name
 acts a *pipeline* performs rather than acts a person performs. Four of them —
-[`extract`](https://github.com/goedelsoup/yidam/blob/e814108b78b35a489c2e2549a2f0262ab9484575/yidam/prelude/GRAPH.md#L759), [`refresh`](https://github.com/goedelsoup/yidam/blob/e814108b78b35a489c2e2549a2f0262ab9484575/yidam/prelude/GRAPH.md#L760),
-[`compute`](https://github.com/goedelsoup/yidam/blob/e814108b78b35a489c2e2549a2f0262ab9484575/yidam/prelude/GRAPH.md#L761), [`reconcile`](https://github.com/goedelsoup/yidam/blob/e814108b78b35a489c2e2549a2f0262ab9484575/yidam/prelude/GRAPH.md#L764) —
+[`extract`](https://github.com/rigpai/yidam/blob/e814108b78b35a489c2e2549a2f0262ab9484575/yidam/prelude/GRAPH.md#L759), [`refresh`](https://github.com/rigpai/yidam/blob/e814108b78b35a489c2e2549a2f0262ab9484575/yidam/prelude/GRAPH.md#L760),
+[`compute`](https://github.com/rigpai/yidam/blob/e814108b78b35a489c2e2549a2f0262ab9484575/yidam/prelude/GRAPH.md#L761), [`reconcile`](https://github.com/rigpai/yidam/blob/e814108b78b35a489c2e2549a2f0262ab9484575/yidam/prelude/GRAPH.md#L764) —
 name capabilities that exist nowhere in this repository. The other three have a command that
 produces an artifact and stops.
 

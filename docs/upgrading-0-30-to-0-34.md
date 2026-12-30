@@ -73,7 +73,7 @@ server, from a marketplace at the repository root. See [the plugin's README][cod
 Nothing changes unless you install it. It runs `YIDAM_BIN` or `yidam` on `PATH`, never a
 binary from the folder you open, and wires no hook.
 
-[codex-plugin]: https://github.com/goedelsoup/yidam/blob/main/yidam/plugin/README.md#chatgpt-and-codex
+[codex-plugin]: https://github.com/rigpai/yidam/blob/main/yidam/plugin/README.md#chatgpt-and-codex
 
 ### `yidam migrate scaffold` can wire Antigravity's session-start hook
 
@@ -99,7 +99,7 @@ Nothing changes unless you install it. It runs `YIDAM_BIN` or `yidam` on `PATH`.
 a binary from the folder you open. A repository with its own Antigravity hook keeps it, and gets
 one brief.
 
-[antigravity-plugin]: https://github.com/goedelsoup/yidam/blob/main/yidam/plugin/README.md#antigravity
+[antigravity-plugin]: https://github.com/rigpai/yidam/blob/main/yidam/plugin/README.md#antigravity
 
 ### `doctor` reports a migration that stopped partway
 

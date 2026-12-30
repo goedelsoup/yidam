@@ -439,7 +439,7 @@ about its own ancestry, which is Article III's business and not Article II's.
 agents is not. If `shared-configuration` is the honest label for N instances of one setup, then N
 is a cost with no return, and *how few positions can legitimately resolve this* becomes a question
 with a second, independent reason to be answered well. That is
-[RFC-0011](https://github.com/goedelsoup/yidam/blob/main/docs/rfcs/0011-partial-sangha.md)'s
+[RFC-0011](https://github.com/rigpai/yidam/blob/main/docs/rfcs/0011-partial-sangha.md)'s
 partial sangha, which stops being a convenience for when people are unavailable and becomes the
 ordinary case.
 
@@ -514,8 +514,8 @@ lands on the baseline branch, so merging `main` picks it up along with everythin
 since; merging `rigpa/<evolution>` picks up that evolution and nothing after it.
 
 Three consequences, none of them yet decided — see
-[RFC-0010](https://github.com/goedelsoup/yidam/blob/main/docs/rfcs/0010-evolution-lineage.md) and
-[RFC-0011](https://github.com/goedelsoup/yidam/blob/main/docs/rfcs/0011-partial-sangha.md), which
+[RFC-0010](https://github.com/rigpai/yidam/blob/main/docs/rfcs/0010-evolution-lineage.md) and
+[RFC-0011](https://github.com/rigpai/yidam/blob/main/docs/rfcs/0011-partial-sangha.md), which
 is where the decision belongs rather than here:
 
 1. **Merge-base cannot tell you which evolution a branch is measured against.** Asked, it returns
@@ -587,7 +587,7 @@ git commit --amend --no-edit --trailer "Baseline: rigpa/<evolution>@<short-hash>
 
 The merge is not an adoption and wants no verb of its own; the trailer is the adoption, and it is
 what a later reader can check. See
-[RFC-0011](https://github.com/goedelsoup/yidam/blob/main/docs/rfcs/0011-partial-sangha.md).
+[RFC-0011](https://github.com/rigpai/yidam/blob/main/docs/rfcs/0011-partial-sangha.md).
 
 Until a branch declares one, `elector-baseline-undeclared` reports at Info **and names the
 evolution the branch holds through** — which is derivable from the settlements, and is what to

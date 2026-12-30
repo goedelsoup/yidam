@@ -1,10 +1,10 @@
 {
   "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
-  "name": "io.github.goedelsoup/yidam",
+  "name": "io.github.rigpai/yidam",
   "title": "Yidam",
   "description": "Search, read and walk the graph of a git-backed yidam knowledge corpus over stdio.",
   "repository": {
-    "url": "https://github.com/goedelsoup/yidam",
+    "url": "https://github.com/rigpai/yidam",
     "source": "github",
     "subfolder": "yidam/cli"
   },

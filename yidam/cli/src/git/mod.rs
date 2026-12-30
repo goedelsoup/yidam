@@ -245,7 +245,7 @@ pub fn genesis_message(root: &Path) -> String {
 /// at all. Two of those errors cancel into a plausible-looking number, which is why this is
 /// typed rather than left to a prefix test at each call site.
 ///
-/// [`PHASES.md`]: https://github.com/goedelsoup/yidam/blob/main/yidam/prelude/PHASES.md
+/// [`PHASES.md`]: https://github.com/rigpai/yidam/blob/main/yidam/prelude/PHASES.md
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
 #[serde(rename_all = "lowercase")]
 pub enum RefKind {

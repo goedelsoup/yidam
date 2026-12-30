@@ -30,13 +30,13 @@ synthesizer's conduct through the *standing* — a closed vocabulary — rather 
 
 ## Problem
 
-The governing text ([`CONSTITUTION.md:55-57`](https://github.com/goedelsoup/yidam/blob/e814108b78b35a489c2e2549a2f0262ab9484575/yidam/prelude/CONSTITUTION.md#L55-L57)):
+The governing text ([`CONSTITUTION.md:55-57`](https://github.com/rigpai/yidam/blob/e814108b78b35a489c2e2549a2f0262ab9484575/yidam/prelude/CONSTITUTION.md#L55-L57)):
 
 > Resolution may only synthesize knowledge present in the participating `ma/*` positions. It may
 > not introduce nodes, edges, or claims that were not held by at least one elector. Resolution is
 > synthesis, not generation.
 
-The protocol repeats it ([`PROTOCOL.md:257-258`](https://github.com/goedelsoup/yidam/blob/e814108b78b35a489c2e2549a2f0262ab9484575/sadhana/sangha/PROTOCOL.md#L257-L258)):
+The protocol repeats it ([`PROTOCOL.md:257-258`](https://github.com/rigpai/yidam/blob/e814108b78b35a489c2e2549a2f0262ab9484575/sadhana/sangha/PROTOCOL.md#L257-L258)):
 "introduce only nodes and edges present in at least one elector's position." Both sentences quantify
 over things that are *held*. Neither says whether a claim that is not held but *follows* from held
 claims counts as present, and neither says when two statements are the same claim.
@@ -56,7 +56,7 @@ empowered to introduce entailed claims is empowered to introduce a great deal �
 is unbounded, and *which* consequences look "obviously entailed" is model-dependent and unauditable.
 Under the permissive reading a rigpa can carry claims that appear in no elector's history, defeating
 Article III's promise that "resolution must preserve the ancestry of synthesized knowledge"
-([`CONSTITUTION.md:37`](https://github.com/goedelsoup/yidam/blob/e814108b78b35a489c2e2549a2f0262ab9484575/yidam/prelude/CONSTITUTION.md#L37)).
+([`CONSTITUTION.md:37`](https://github.com/rigpai/yidam/blob/e814108b78b35a489c2e2549a2f0262ab9484575/yidam/prelude/CONSTITUTION.md#L37)).
 
 ### Identity
 
@@ -64,7 +64,7 @@ Entailment can be settled by argument. Identity cannot, because it is a question
 *given two commits, is this the same claim?* The first draft assumed the synthesizer would judge it
 and noted that "a stricter syntactic rule may be wanted if claim-matching is ever mechanized."
 
-That deferral is exactly what blocks a check. [#273](https://github.com/goedelsoup/yidam/issues/273)
+That deferral is exactly what blocks a check. [#273](https://github.com/rigpai/yidam/issues/273)
 proposes to trace every claim in a resolution to a participating tip and cites this RFC as having
 already decided what *present in* means. It has not. Nothing can be built on the deferral, so the
 question is settled below rather than left to be rediscovered inside an implementation.
@@ -84,11 +84,11 @@ This is deliberately the more constraining reading, and the constraint is the po
 - **Attribution survives.** The round-trip forces the derivation to be authored, tagged, and
   traceable. `[inference]` is exactly the marker the conduct norms already reserve for "a reasonable
   conclusion drawn from verified facts; not directly witnessed"
-  ([`agent-conduct.md:53`](https://github.com/goedelsoup/yidam/blob/e814108b78b35a489c2e2549a2f0262ab9484575/yidam/prelude/guidelines/agent-conduct.md#L53)). An entailed claim
+  ([`agent-conduct.md:53`](https://github.com/rigpai/yidam/blob/e814108b78b35a489c2e2549a2f0262ab9484575/yidam/prelude/guidelines/agent-conduct.md#L53)). An entailed claim
   is an inference; it should wear the inference tag and carry an author.
 - **No new generation surface at the one privileged moment.** The synthesizer's added power stays
   minimal (Article VI), and a contested entailment becomes an open-question node
-  ([`CONSTITUTION.md:40-41`](https://github.com/goedelsoup/yidam/blob/e814108b78b35a489c2e2549a2f0262ab9484575/yidam/prelude/CONSTITUTION.md#L40-L41)) rather than a silently
+  ([`CONSTITUTION.md:40-41`](https://github.com/rigpai/yidam/blob/e814108b78b35a489c2e2549a2f0262ab9484575/yidam/prelude/CONSTITUTION.md#L40-L41)) rather than a silently
   asserted one.
 - **The elegant reading is also the honest one.** "Synthesis, not generation" already leans strict;
   this commentary states what the sentence implies instead of leaving it to the pen-holder.
@@ -151,7 +151,7 @@ wrapping*, which no author is choosing and no rule should turn on. Schematically
 ```
 
 One claim. Two extractions. (`statement_around`'s newline boundary was a defect in its own right,
-filed as [#562](https://github.com/goedelsoup/yidam/issues/562) and since fixed: it is documented as
+filed as [#562](https://github.com/rigpai/yidam/issues/562) and since fixed: it is documented as
 returning "the sentence a marker sits in" and did not, for any corpus that hard-wraps. **Nothing in
 this finding turns on that fix.** A statement bounded by blocks rather than by line breaks is a
 whole sentence, which is a better answer to *what does this node assert* and still not an identity —
@@ -193,7 +193,7 @@ Template-layer change to [`CONSTITUTION.md`](../../yidam/prelude/CONSTITUTION.md
 commentary appended beneath the article, whose own three sentences are untouched. Derived repos
 adopt it by re-vendoring. No SDK or parity change — this is a rule about resolution conduct, not a
 parser. Because the constitution "may not be overridden by `PROTOCOL.md` or by any resolution
-decision" ([`CONSTITUTION.md:14`](https://github.com/goedelsoup/yidam/blob/e814108b78b35a489c2e2549a2f0262ab9484575/yidam/prelude/CONSTITUTION.md#L14)), ratifying this as
+decision" ([`CONSTITUTION.md:14`](https://github.com/rigpai/yidam/blob/e814108b78b35a489c2e2549a2f0262ab9484575/yidam/prelude/CONSTITUTION.md#L14)), ratifying this as
 commentary — not as domain protocol — makes it invariant across derived repos.
 
 **Bump size is genuinely ambiguous and the ambiguity is named here rather than resolved quietly.**
@@ -207,7 +207,7 @@ so before the next template tag, not after.
 [RFC-0024](0024-policy-as-code.md#composition-and-the-one-decision-this-rfc-defers) fixed the policy
 layer's direction as *authoritative* for disclosure and deferred the constitutional family's,
 naming **tighten-only** as what it would need and leaving open "where that gets declared — in the
-policy itself, or in the Rust that owns the family." [#253](https://github.com/goedelsoup/yidam/issues/253)
+policy itself, or in the Rust that owns the family." [#253](https://github.com/rigpai/yidam/issues/253)
 asked for the direction to be settled before any constitutional decision was written rather than
 discovered inside one, so it is settled here and in the third place neither considered: **in the
 article**. The commentary states it in the form an extension has to obey — an augmentation may add
@@ -246,6 +246,6 @@ genesis event has no resolutions to check — the line would have had nothing to
   sufficient, or should the protocol *require* the synthesizer to open a `ma/*` position so the
   entailment is carried as a real, resolvable voice rather than a note? Left open pending RFC-0009's
   decision on who executes a resolution. *Decided 2026-12-23
-  ([#2608](https://github.com/goedelsoup/yidam/issues/2608)): permitted, not required. Step 4 of
+  ([#2608](https://github.com/rigpai/yidam/issues/2608)): permitted, not required. Step 4 of
   `PROTOCOL.md` says a synthesizer "may open a `ma/*` position carrying it", and that recording it
   as an open question "is enough".*

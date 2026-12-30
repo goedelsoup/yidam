@@ -33,7 +33,7 @@ use crate::vault::read_private_paths;
 
 /// Where the two-repository answer is written down.
 const TWO_REPOSITORIES: &str =
-    "https://github.com/goedelsoup/yidam/blob/main/docs/sharing-derivations.md#two-audiences-are-two-repositories";
+    "https://github.com/rigpai/yidam/blob/main/docs/sharing-derivations.md#two-audiences-are-two-repositories";
 
 /// What a server answers from. Its own list and not a bundle's: no tool serves a role, and two
 /// of these are read by a tool and carried by no bundle.

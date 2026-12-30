@@ -22,7 +22,7 @@ set -euo pipefail
 
 root=$(cd "$(dirname "$0")/.." && pwd)
 file="$root/.github/repository.json"
-repo=goedelsoup/yidam
+repo=rigpai/yidam
 
 check=0
 case "${1:-}" in

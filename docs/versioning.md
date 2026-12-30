@@ -20,7 +20,7 @@ template. Any code asking "which tag?" must name the layer it means.
 
 **There is a second versioning document, and the split is deliberate.** This page is what a
 reader consults: what the four layers are, how a derived repository pins and adopts one, and
-how a release is cut. [`VERSIONING.md`](https://github.com/goedelsoup/yidam/blob/main/VERSIONING.md)
+how a release is cut. [`VERSIONING.md`](https://github.com/rigpai/yidam/blob/main/VERSIONING.md)
 at the repository root is the maintainer's reference — the semver table for every layer, the
 release history behind each protocol bump, and the decision records for what is *not* a layer.
 It stays at the root rather than moving here for two reasons that are not style: it is part of
@@ -46,7 +46,7 @@ Every derived repository carries a `.yidam.toml` at its root, written by `clone`
 
 ```toml
 [yidam]
-origin    = "git@github.com:goedelsoup/yidam.git"
+origin    = "git@github.com:rigpai/yidam.git"
 commit    = "88edd17f4c2a1b09e3d5f7a8c6b4e2d1a9f0c3b5"
 committed = "2026-08-27"
 release   = "cli/v0.16.0"
@@ -158,7 +158,7 @@ Error: the installed copy of `<name>` does not record the yidam release it was w
 ```
 
 **Workflows are the repository's, and a re-vendor reaches only one region of one of them.**
-Genesis installs them from [`sadhana/github/workflows/`](https://github.com/goedelsoup/yidam/tree/main/sadhana/github/workflows):
+Genesis installs them from [`sadhana/github/workflows/`](https://github.com/rigpai/yidam/tree/main/sadhana/github/workflows):
 
 | Workflow | On re-vendor |
 |---|---|
@@ -301,7 +301,7 @@ is experimental as a whole. A stable command that prints the same path still pro
 These rules bind the releases after `cli/v1.0.0`. That release may itself drop a stable name that was
 never deprecated, and so may each minor before it. Every removal, before that release or after it, is
 named in an [upgrade note](upgrading.md) and recorded in
-[the removals ledger](https://github.com/goedelsoup/yidam/blob/main/yidam/cli/surface/removals.toml).
+[the removals ledger](https://github.com/rigpai/yidam/blob/main/yidam/cli/surface/removals.toml).
 
 ### The MCP contract has a version of its own
 
@@ -337,7 +337,7 @@ rule yet, and links its issue.
 |---|---|---|---|
 | `.yidam/runs/**/*.yml` | 3 | `run`, `gather`, `dispatch`, `phase`, `cluster` and `lint` | A command that would write over the receipt stops. `lint` says it was not compared. |
 | `.yidam/phases/*.yml` | 1 | `phase` | `phase` stops, and leaves the record as it is. |
-| `.yidam/runs/intersect/**/*.json` | 1 | `derive check` | `derive check` does not read the version. `intersect --land` replaces the record. Open: [#3301](https://github.com/goedelsoup/yidam/issues/3301). |
+| `.yidam/runs/intersect/**/*.json` | 1 | `derive check` | `derive check` does not read the version. `intersect --land` replaces the record. Open: [#3301](https://github.com/rigpai/yidam/issues/3301). |
 | `.yidam/index.lock` | 1 | `vault` | It is refused. A key this yidam does not know stops a push that would change the file. |
 | `.yidam/tonpa/tonpa.lock` | none | `tonpa`, and each command that reads a dependency | It is read. A key this yidam does not know stops a command that would change the file. |
 | `.yidam/lint-baseline.yml` | none | `lint` | It is read. A key this yidam does not know stops a command that would change the file. |
@@ -432,7 +432,7 @@ not part of it. `yidam/sdks/conformance/README.md` says how to run one.
 A pin that names its release fetches:
 
 ```text
-https://github.com/goedelsoup/yidam/releases/download/cli/v<release>/yidam-spec-<release>.tar.gz
+https://github.com/rigpai/yidam/releases/download/cli/v<release>/yidam-spec-<release>.tar.gz
 ```
 
 It checks the `.sha256`, and can check the attestation with `gh attestation verify`. A pin with
@@ -455,7 +455,7 @@ landed.
    fails on a missing `yidam-core`. `release.sh` enforces that ordering, which is the reason it
    exists: the ordering was documented in a workflow comment and then not followed by the person
    who had written it hours earlier.
-7. **Watch the [Release](https://github.com/goedelsoup/yidam/actions/workflows/release.yml) run**
+7. **Watch the [Release](https://github.com/rigpai/yidam/actions/workflows/release.yml) run**
    on a `cli/v*` tag. It builds every target and publishes the GitHub release. The tap, the
    cluster image, the crate and the Claude Code plugin's branch follow, and then the install channels are checked. A target that
    does not build blocks the crate, because `cargo publish` cannot be undone. *Re-run failed jobs*
@@ -477,5 +477,5 @@ change anything.
 
 The semver table for each layer, the release history behind every protocol bump, and the
 arguments for what is deliberately *not* a layer are in
-[VERSIONING.md](https://github.com/goedelsoup/yidam/blob/main/VERSIONING.md) at the repository
+[VERSIONING.md](https://github.com/rigpai/yidam/blob/main/VERSIONING.md) at the repository
 root — see the note under the layer table above for why it lives there rather than here.

@@ -139,8 +139,8 @@ const CHANNELS: &[Channel] = &[
     // only a `.vsix`, and a bare `@0.6.0` 404s. Both verified against mise 2026.7.0.
     Channel {
         opener: "mise use",
-        marker: "github:goedelsoup/yidam[version_prefix=cli/v]",
-        probe: "github:goedelsoup/yidam[version_prefix=cli/v]",
+        marker: "github:rigpai/yidam[version_prefix=cli/v]",
+        probe: "github:rigpai/yidam[version_prefix=cli/v]",
         version_probe: CLI_VERSION,
     },
     // ── the bundle, which is a channel with no install command at all ──────────────────
@@ -1151,8 +1151,8 @@ fn nothing_resolves_a_layer_release_through_the_repository_latest() {
 /// mise prints two lines on every install of this binary:
 ///
 /// ```text
-/// mise github:goedelsoup/yidam@0.6.0 [2/3] verify GitHub artifact attestations
-/// mise github:goedelsoup/yidam@0.6.0 [2/3] verify SLSA provenance
+/// mise github:rigpai/yidam@0.6.0 [2/3] verify GitHub artifact attestations
+/// mise github:rigpai/yidam@0.6.0 [2/3] verify SLSA provenance
 /// ```
 ///
 /// and `release.yml` declared `contents: write`, had no attest step anywhere, and so gave

@@ -83,7 +83,7 @@ fn each_platform_gets_its_own_url_and_its_own_checksum() {
     let f = formula("1.2.3");
     for (n, t) in TARGETS.iter().enumerate() {
         let url = format!(
-            "https://github.com/goedelsoup/yidam/releases/download/cli/v1.2.3/yidam-1.2.3-{t}.tar.gz"
+            "https://github.com/rigpai/yidam/releases/download/cli/v1.2.3/yidam-1.2.3-{t}.tar.gz"
         );
         assert!(f.contains(&url), "no url for {t}:\n{f}");
         let hash = format!("{}", n + 1).repeat(64);

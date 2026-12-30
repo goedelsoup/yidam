@@ -391,7 +391,7 @@ export default defineConfig({
         {
           icon: 'github',
           label: 'GitHub',
-          href: 'https://github.com/goedelsoup/yidam',
+          href: 'https://github.com/rigpai/yidam',
         },
       ],
       // The Markdown H1 supplies the page title. The title slot links related pages.

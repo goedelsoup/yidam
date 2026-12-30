@@ -17,8 +17,8 @@
   - RFC-0077 (`covers`)
   - RFC-0076 (other names). §3 reads both across the dependency set.
   - The RFC-0092 draft leaves the choice of corpora to the session host. §3.4 keeps that answer.
-  - The [RFC-0083 draft](https://github.com/goedelsoup/yidam/blob/510400335a377dfba8284d486b9fbd55b6f69bcb/docs/rfcs/0083-tonpa-has-no-registry.md)
-    argued against a registry for dependency names. [PR #2331](https://github.com/goedelsoup/yidam/pull/2331)
+  - The [RFC-0083 draft](https://github.com/rigpai/yidam/blob/510400335a377dfba8284d486b9fbd55b6f69bcb/docs/rfcs/0083-tonpa-has-no-registry.md)
+    argued against a registry for dependency names. [PR #2331](https://github.com/rigpai/yidam/pull/2331)
     closed without merging.
   - RFC-0098 (`answer`). Its router reads what §3.1 reports. Nothing there is changed.
   - #476 (`gather`)

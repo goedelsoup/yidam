@@ -117,7 +117,7 @@ jobs:
         run: |
           set -euo pipefail
           for _ in $(seq 1 20); do
-            if curl -fsS -m 10 -H 'User-Agent: yidam-release (github.com/goedelsoup/yidam)' \
+            if curl -fsS -m 10 -H 'User-Agent: yidam-release (github.com/rigpai/yidam)' \
                  https://index.crates.io/yi/da/yidam > index.txt \
                && grep -qF "\"vers\":\"$VERSION\"" index.txt; then
               echo "the index lists yidam $VERSION"
@@ -451,9 +451,9 @@ jobs:
   # than installing something stale — the editor release ships only a `.vsix`,
   # so there is no asset for mise to fall back to. Verified against 2026.7.0:
   #
-  #   github:goedelsoup/yidam@latest  → resolves editor/v*, "No matching asset
+  #   github:rigpai/yidam@latest  → resolves editor/v*, "No matching asset
   #                                     found for platform"
-  #   github:goedelsoup/yidam@0.6.0   → 404 on releases/tags/goedelsoup/yidam@0.6.0
+  #   github:rigpai/yidam@0.6.0   → 404 on releases/tags/rigpai/yidam@0.6.0
   #
   # So `[version_prefix=cli/v]` is what the check is really checking, and it is
   # the marker install_channels.rs matches on: a job that dropped it would be
@@ -472,7 +472,7 @@ jobs:
   #
   # Pinning still exercises the prefix: without it the pinned form 404s.
   mise:
-    name: mise use github:goedelsoup/yidam
+    name: mise use github:rigpai/yidam
     needs: released
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -492,7 +492,7 @@ jobs:
       - name: The line the docs document, with the release pinned
         run: |
           set -euo pipefail
-          mise use -g "github:goedelsoup/yidam[version_prefix=cli/v]@${{ needs.released.outputs.version }}"
+          mise use -g "github:rigpai/yidam[version_prefix=cli/v]@${{ needs.released.outputs.version }}"
           out=$(mise exec -- yidam --version)
           echo "$out"
           case "$out" in

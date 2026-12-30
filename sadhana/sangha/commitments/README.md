@@ -105,7 +105,7 @@ going absent.
 
 ### What is deliberately not checked
 
-**Whether the seat engaged the argument it reversed.** [#294](https://github.com/goedelsoup/yidam/issues/294)
+**Whether the seat engaged the argument it reversed.** [#294](https://github.com/rigpai/yidam/issues/294)
 asks for a check that catches a position reversing a commitment *without engaging the argument
 that established it*, and engagement is a judgement of exactly the kind Article V's commentary
 refuses to delegate to a checker. A seat can name a position under `withdrawn` and write one

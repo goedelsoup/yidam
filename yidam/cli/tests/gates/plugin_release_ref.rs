@@ -49,7 +49,7 @@ fn the_marketplace_entry_installs_from_the_branch_a_release_moves() {
         "a relative path installs the plugin from the default branch, ahead of any binary"
     );
     assert_eq!(
-        source["url"], "https://github.com/goedelsoup/yidam.git",
+        source["url"], "https://github.com/rigpai/yidam.git",
         "Claude Code may clone the `owner/repo` shorthand over SSH, and an install from `/plugin` \
          then fails for a person with no GitHub SSH key"
     );
@@ -119,7 +119,7 @@ fn the_antigravity_clone_line_names_the_branch_the_entry_names() {
     assert_eq!(
         clones,
         [format!(
-            "git clone --branch {named} https://github.com/goedelsoup/yidam"
+            "git clone --branch {named} https://github.com/rigpai/yidam"
         )],
         "the Antigravity section of {PLUGIN_README} installs from a clone of `{named}`"
     );

@@ -21,7 +21,7 @@ As an alternative on macOS and Linux, the install script verifies the release ch
 On Linux with glibc 2.35–2.38, it selects the keyword build.
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/goedelsoup/yidam/main/install.sh | sh
+curl -fsSL https://raw.githubusercontent.com/rigpai/yidam/main/install.sh | sh
 ```
 
 On Windows, [install the CLI from the ZIP](https://yidam.rigp.ai/docs/installation/#windows).
@@ -71,7 +71,7 @@ explains how to replace the placeholders with your own material.
 Install the CLI first. Open your graph in Claude Code and install the plugin.
 
 ```
-/plugin marketplace add goedelsoup/yidam
+/plugin marketplace add rigpai/yidam
 /plugin install yidam@yidam
 ```
 
@@ -81,7 +81,7 @@ run `claude mcp add yidam -- yidam serve --mcp` from your repository.
 You can also install the plugin in [Antigravity](yidam/plugin/README.md#antigravity) and
 [ChatGPT and Codex](yidam/plugin/README.md#chatgpt-and-codex).
 
-MCP Registry name: `mcp-name: io.github.goedelsoup/yidam`
+MCP Registry name: `mcp-name: io.github.rigpai/yidam`
 
 This example uses a repository that [allows agent drafts](https://yidam.rigp.ai/docs/mcp-server/).
 The agent calls MCP tools (`~`). A person runs Git commands (`$`). Ellipses mark omitted output.
@@ -175,7 +175,7 @@ The full template adds inherited guidance, automated checks and a record of the 
 Start outside your example repositories. Get a fresh checkout of the template.
 
 ```sh
-git clone https://github.com/goedelsoup/yidam && cd yidam
+git clone https://github.com/rigpai/yidam && cd yidam
 ```
 
 From that checkout, choose **one** command. Use an unused path for a new repository.
@@ -273,12 +273,12 @@ what they inherited in their own `.yidam.toml`.
 
 [MIT](LICENSE).
 
-[ci-badge]: https://github.com/goedelsoup/yidam/actions/workflows/ci.yml/badge.svg?branch=main
-[ci-link]: https://github.com/goedelsoup/yidam/actions/workflows/ci.yml?query=branch%3Amain
-[docs-build-badge]: https://github.com/goedelsoup/yidam/actions/workflows/docs.yml/badge.svg?branch=main
-[docs-build-link]: https://github.com/goedelsoup/yidam/actions/workflows/docs.yml?query=branch%3Amain
-[cli-release-badge]: https://img.shields.io/github/v/release/goedelsoup/yidam?filter=cli%2Fv*&label=CLI&color=2254a4
-[cli-release-link]: https://github.com/goedelsoup/yidam/releases
+[ci-badge]: https://github.com/rigpai/yidam/actions/workflows/ci.yml/badge.svg?branch=main
+[ci-link]: https://github.com/rigpai/yidam/actions/workflows/ci.yml?query=branch%3Amain
+[docs-build-badge]: https://github.com/rigpai/yidam/actions/workflows/docs.yml/badge.svg?branch=main
+[docs-build-link]: https://github.com/rigpai/yidam/actions/workflows/docs.yml?query=branch%3Amain
+[cli-release-badge]: https://img.shields.io/github/v/release/rigpai/yidam?filter=cli%2Fv*&label=CLI&color=2254a4
+[cli-release-link]: https://github.com/rigpai/yidam/releases
 [crate-badge]: https://img.shields.io/crates/v/yidam
 [crate-link]: https://crates.io/crates/yidam
 [coverage-badge]: https://img.shields.io/endpoint?url=https%3A%2F%2Fyidam.rigp.ai%2Fdocs%2Fmain%2Fquality%2Fcoverage.json

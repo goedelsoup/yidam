@@ -156,7 +156,7 @@ No other file has a symbol to name. Link such a file without a fragment.
 permalink, with the full commit id:
 
 ```markdown
-([`regen.rs:152-164`](https://github.com/goedelsoup/yidam/blob/<commit>/yidam/cli/src/cmd/regen.rs#L152-L164))
+([`regen.rs:152-164`](https://github.com/rigpai/yidam/blob/<commit>/yidam/cli/src/cmd/regen.rs#L152-L164))
 ```
 
 It shows the code as it was, and it stays true. Pin the commit at which the cited lines say

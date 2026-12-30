@@ -1106,7 +1106,7 @@ fn settle_asks_about_files_added_outside_the_laid_out_directories() {
         report["ready"], true,
         "the question is not a gate: {report}"
     );
-    assert_eq!(up["repository"], "goedelsoup/yidam", "{up}");
+    assert_eq!(up["repository"], "rigpai/yidam", "{up}");
     assert_eq!(
         up["unlaid"],
         serde_json::json!([
@@ -1122,7 +1122,7 @@ fn settle_asks_about_files_added_outside_the_laid_out_directories() {
     let text = f.ok(&["phase", "settle"]);
     assert!(text.contains("nothing was filed"), "{text}");
     assert!(
-        text.contains("gh issue create --repo goedelsoup/yidam --label \"from:derived-repo\""),
+        text.contains("gh issue create --repo rigpai/yidam --label \"from:derived-repo\""),
         "{text}"
     );
     let refs_after = git(
@@ -1151,7 +1151,7 @@ fn settle_asks_nothing_of_a_phase_that_cites_the_templates_tracker() {
     commit_on_phase(
         &f,
         &["tools/fetch.sh"],
-        "scaffold: fetch around goedelsoup/yidam#1466",
+        "scaffold: fetch around rigpai/yidam#1466",
     );
     let report = f.json(&["phase", "settle"]);
     assert_eq!(report["upstream"]["repository"], "someone/fork");
@@ -1504,7 +1504,7 @@ fn every_phase_report_carries_what_the_contract_declares() {
     f.resync();
     commit_on_phase(&f, &["mirror/a.yml"], "scaffold: a mirror");
     let asked = f.json(&["phase", "settle"]);
-    commit_on_phase(&f, &["mirror/b.yml"], "scaffold: until goedelsoup/yidam#7");
+    commit_on_phase(&f, &["mirror/b.yml"], "scaffold: until rigpai/yidam#7");
 
     // A block that is stale over a checkout that is not the commit, then over one that is, then
     // one nothing writes.

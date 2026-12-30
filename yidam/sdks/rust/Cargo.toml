@@ -4,7 +4,7 @@ version = "0.27.0"
 edition = "2021"
 description = "Yidam corpus types and parity surface — Rust reference implementation"
 license = "MIT"
-repository = "https://github.com/goedelsoup/yidam"
+repository = "https://github.com/rigpai/yidam"
 # The CLI depends on this crate, so a `yidam-core` requiring newer would make the CLI's own
 # floor a fiction. Both are the root rust-toolchain.toml's, and `toolchain_pins.rs` asserts it.
 #

@@ -198,7 +198,7 @@ fixture passes either way.
 **Floats are compared exactly unless a domain declares otherwise.** No fixture in this
 suite carries a float. The domain suite does, and its rule — bit-identical by default, a
 tolerance only when declared with its unit and its reason — is in
-[`domains/parity/README.md`](https://github.com/goedelsoup/yidam/blob/main/yidam/domains/parity/README.md#comparing-floats).
+[`domains/parity/README.md`](https://github.com/rigpai/yidam/blob/main/yidam/domains/parity/README.md#comparing-floats).
 
 **`classify_commit` reads its first line by the rule `parse_markers` does (#1666).** The first
 line ends at the first `\n`, with one `\r` directly before it dropped, and the line, the verb
