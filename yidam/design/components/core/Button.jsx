@@ -35,6 +35,7 @@ export function Button({
   size = 'md',
   disabled = false,
   type = 'button',
+  href,
   children,
   onClick,
   style: styleProp,
@@ -43,11 +44,16 @@ export function Button({
   const [hovered, setHovered] = useState(false);
   const [pressed, setPressed] = useState(false);
 
+  // With an address it is a link, for an action that goes to another page. A link cannot be disabled, so a
+  // disabled one has no address, and says so to a screen reader.
+  const link = href !== undefined;
+  const Element = link ? 'a' : 'button';
+  const own = !link ? { type, disabled } : disabled ? { role: 'link', 'aria-disabled': true } : { href };
+
   return (
-    <button
-      type={type}
-      disabled={disabled}
-      onClick={onClick}
+    <Element
+      {...own}
+      onClick={link && disabled ? undefined : onClick}
       onMouseEnter={() => !disabled && setHovered(true)}
       onMouseLeave={() => { setHovered(false); setPressed(false); }}
       onMouseDown={() => !disabled && setPressed(true)}
@@ -59,6 +65,8 @@ export function Button({
         border: '1px solid transparent', cursor: disabled ? 'not-allowed' : 'pointer',
         opacity: disabled ? 0.45 : 1, transition: 'var(--transition-colors)',
         whiteSpace: 'nowrap', lineHeight: 1, userSelect: 'none',
+        // A button has these two already.
+        ...(link && { textDecoration: 'none', boxSizing: 'border-box' }),
         ...SIZES[size],
         ...getVariantStyle(variant, hovered && !disabled, pressed && !disabled),
         ...styleProp,
@@ -66,6 +74,6 @@ export function Button({
       {...rest}
     >
       {children}
-    </button>
+    </Element>
   );
 }

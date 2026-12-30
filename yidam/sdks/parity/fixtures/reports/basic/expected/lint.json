@@ -1142,7 +1142,7 @@
     {
       "id": "goal-node-missing",
       "title": "Benchmark goal expecting a node that does not exist",
-      "severity": "warn",
+      "severity": "error",
       "rationale": "<RATIONALE>",
       "escalation_eligible": false,
       "violations": []

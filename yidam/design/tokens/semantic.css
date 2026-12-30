@@ -141,6 +141,15 @@
   --avatar-agent-bg:     var(--tone-rigpa-bg);
   --avatar-agent-fg:     var(--tone-rigpa-fg);
   --avatar-agent-border: var(--tone-rigpa-border);
+  /* The parent's two tones are gold and rigpa here. `ma` is this tool's own third. */
+  --tone-1-bg:           var(--tone-gold-bg);
+  --tone-1-fg:           var(--tone-gold-fg);
+  --tone-1-border:       var(--tone-gold-border);
+  --tone-2-bg:           var(--tone-rigpa-bg);
+  --tone-2-fg:           var(--tone-rigpa-fg);
+  --tone-2-border:       var(--tone-rigpa-border);
+  /* What `Dialog` dims the page with: ink-950 at 48%, on both grounds. */
+  --surface-scrim:       rgba(13, 12, 11, 0.48);
 }
 
 /* ═══════════════════════════════════════════════════════════════════
@@ -356,6 +365,13 @@
     --avatar-agent-bg:     var(--tone-rigpa-bg);
     --avatar-agent-fg:     var(--tone-rigpa-fg);
     --avatar-agent-border: var(--tone-rigpa-border);
+    --tone-1-bg:           var(--tone-gold-bg);
+    --tone-1-fg:           var(--tone-gold-fg);
+    --tone-1-border:       var(--tone-gold-border);
+    --tone-2-bg:           var(--tone-rigpa-bg);
+    --tone-2-fg:           var(--tone-rigpa-fg);
+    --tone-2-border:       var(--tone-rigpa-border);
+    --surface-scrim:       rgba(13, 12, 11, 0.48);
   }
 }
 
@@ -461,4 +477,11 @@
   --avatar-agent-bg:     var(--tone-rigpa-bg);
   --avatar-agent-fg:     var(--tone-rigpa-fg);
   --avatar-agent-border: var(--tone-rigpa-border);
+  --tone-1-bg:           var(--tone-gold-bg);
+  --tone-1-fg:           var(--tone-gold-fg);
+  --tone-1-border:       var(--tone-gold-border);
+  --tone-2-bg:           var(--tone-rigpa-bg);
+  --tone-2-fg:           var(--tone-rigpa-fg);
+  --tone-2-border:       var(--tone-rigpa-border);
+  --surface-scrim:       rgba(13, 12, 11, 0.48);
 }

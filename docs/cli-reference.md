@@ -4646,7 +4646,7 @@ not have to run `bench` to learn that a goal is stale.
 
 | Check | Level | What it reports |
 |---|---|---|
-| `goal-node-missing` | Warn, and Error from `cli/v0.39.0` | A goal expects a node that does not exist |
+| `goal-node-missing` | Error | A goal expects a node that does not exist |
 
 The finding gives the goal, the node and its line. Correct the id, or remove the goal.
 

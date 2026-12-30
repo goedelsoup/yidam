@@ -489,7 +489,7 @@
   },
   {
     "id": "goal-node-missing",
-    "rationale": "A goal's `expect` is every node a correct answer returns. Where one of them was renamed or removed, no arm of `bench` can return it, so every arm's recall falls for a reason that is the goal's and not the arm's. Correct the id, or remove the goal. Where the node was deleted and the others still answer the goal, take out its entry. A goal set that cannot be read is reported here too, because none of its goals was held to the corpus. A warning for one release, so that a corpus with a stale goal can correct it before the upgrade, and an error from cli/v0.39.0."
+    "rationale": "A goal's `expect` is every node a correct answer returns. Where one of them was renamed or removed, no arm of `bench` can return it, so every arm's recall falls for a reason that is the goal's and not the arm's. Correct the id, or remove the goal. Where the node was deleted and the others still answer the goal, take out its entry. A goal set that cannot be read is reported here too, because none of its goals was held to the corpus."
   },
   {
     "id": "calculator-script",
