@@ -71,6 +71,7 @@ use std::path::{Path, PathBuf};
 use anyhow::Result;
 
 use crate::cmd::replay::ReplayRow;
+use crate::git::subjects::Subject;
 use crate::kuten::{measure, Measurement, Verdict, Vintage};
 use crate::paths::resolve_root;
 
@@ -313,17 +314,17 @@ fn said(args: &[&str], stderr: &[u8]) -> anyhow::Error {
     anyhow::anyhow!("`git {call}` failed: {why}")
 }
 
-/// Whether the history of `root` can be counted, and the reason where it cannot.
+/// Every commit of `root`, or the reason its history cannot be counted.
 ///
 /// The whole log and not `HEAD` alone. Every count beside a member comes from this read, and
 /// one that stops at a commit git has lost used to count as a repository with no commits.
-fn history_unread(root: &Path) -> Option<String> {
+fn history(root: &Path) -> Result<Vec<Subject>, String> {
     let head = ["rev-parse", "--verify", "--quiet", "HEAD"];
     let whole = || {
         let out = crate::git::Git::new(root).args(head).output()?;
         match out.status.code() {
-            Some(0) => crate::git::subjects::try_read_subjects(root)
-                .map(|_| None)
+            Some(0) => crate::git::subjects::read_subjects(root, &[])
+                .map(Ok)
                 .map_err(|why| {
                     // The runner's error names the whole call first, over git's own words.
                     let why = why.root_cause().to_string();
@@ -331,13 +332,11 @@ fn history_unread(root: &Path) -> Option<String> {
                     said(&["log"], words.as_bytes())
                 }),
             // `--quiet` exits 1 where `HEAD` names no commit, and that is an answer.
-            Some(1) => Ok(Some(
-                "no commits, so there is no history to read".to_string(),
-            )),
+            Some(1) => Ok(Err("no commits, so there is no history to read".to_string())),
             _ => Err(said(&head, &out.stderr)),
         }
     };
-    whole().unwrap_or_else(|why: anyhow::Error| Some(format!("its history was not read — {why}")))
+    whole().unwrap_or_else(|why: anyhow::Error| Err(format!("its history was not read — {why}")))
 }
 
 /// `text` with every path in it replaced, for a report that names nobody.
@@ -433,7 +432,7 @@ struct ClassChanges {
 ///
 /// No rate is normalised by age. A member with one class change it argued and a member with
 /// ninety it did not are both reported as what they are.
-fn class_changes(subjects: &[crate::git::subjects::Subject]) -> ClassChanges {
+fn class_changes(subjects: &[Subject]) -> ClassChanges {
     let mut out = ClassChanges::default();
     for s in subjects {
         if s.parents != 1
@@ -521,7 +520,7 @@ fn class_expectations(series: &[ReplayRow]) -> Option<(usize, usize)> {
     (!declaring.is_empty()).then(|| (declaring.iter().filter(|m| **m).count(), declaring.len()))
 }
 
-fn read_one(root: &Path, m: &Measurement, vintage: &Vintage) -> Vec<Reading> {
+fn read_one(root: &Path, subjects: &[Subject], m: &Measurement, vintage: &Vintage) -> Vec<Reading> {
     let mut out = Vec::new();
 
     // Vintage-gated: a repository whose vendored GRAPH.md does not declare the list closed
@@ -588,7 +587,7 @@ fn read_one(root: &Path, m: &Measurement, vintage: &Vintage) -> Vec<Reading> {
         }
     });
 
-    let c = class_changes(&crate::git::subjects::read_subjects(root, None));
+    let c = class_changes(subjects);
     out.push(class_change_reading(
         root,
         "class-change-argued",
@@ -624,11 +623,11 @@ fn read_one(root: &Path, m: &Measurement, vintage: &Vintage) -> Vec<Reading> {
 /// the series above it describe one walk. Both read `git log` in the same order, and the index
 /// is a commit's position among the authored commits of that log rather than a count of its
 /// ancestors, because the replay applies diffs in that order too.
-fn trajectory(root: &Path, rows: &[ReplayRow], authored: usize) -> Vec<accretion::Point> {
-    use crate::git::subjects::{is_merge, read_subjects};
+fn trajectory(subjects: &[Subject], rows: &[ReplayRow], authored: usize) -> Vec<accretion::Point> {
+    use crate::git::subjects::is_merge;
     let mut index = std::collections::HashMap::new();
     let mut k = 0usize;
-    for s in read_subjects(root, None).iter().rev() {
+    for s in subjects.iter().rev() {
         k += usize::from(!is_merge(&s.text, s.parents));
         // The replay abbreviates its commit to seven characters, so the index is keyed at that
         // width. A collision would need two commits of one repository to share seven hex
@@ -741,43 +740,55 @@ pub fn collect(roots: &[PathBuf], show_paths: bool) -> CohortReport {
                 continue;
             }
         };
-        if let Some(reason) = history_unread(&root) {
-            skipped.push(Skipped {
+        match history(&root) {
+            Ok(subjects) => read.push((root, subjects)),
+            Err(reason) => skipped.push(Skipped {
                 path: named(&root),
                 reason: match show_paths {
                     true => reason,
                     false => unnamed(&root, &reason),
                 },
-            });
-            continue;
+            }),
         }
-        read.push(root);
     }
 
     // Ordered by history length, and by path within a tie so two runs over one cohort letter
     // it the same way. `kuten.yml`'s member table is ordered the same way, for the same
     // reason: maturity is the first thing a reader has to hold constant.
-    let mut measured: Vec<(PathBuf, Measurement)> = read
+    let mut measured: Vec<(PathBuf, Vec<Subject>, Measurement)> = read
         .into_iter()
-        .map(|r| (measure(&r).whole(), r))
-        .map(|(m, r)| (r, m))
+        .map(|(r, subjects)| {
+            let m = measure(&r, &subjects).whole();
+            (r, subjects, m)
+        })
         .collect();
-    measured.sort_by(|a, b| (a.1.commits, &a.0).cmp(&(b.1.commits, &b.0)));
+    measured.sort_by(|a, b| (a.2.commits, &a.0).cmp(&(b.2.commits, &b.0)));
 
     let mut members = Vec::new();
     let mut trajectories = Vec::new();
     let mut out_of_vintage = Vec::new();
-    for (i, (root, m)) in measured.into_iter().enumerate() {
+    for (i, (root, subjects, m)) in measured.into_iter().enumerate() {
         let vintage = Vintage::of_repo(&root);
-        let rows = crate::cmd::replay::collect(&root);
+        // The log was read above, and a tree or a node under it may still be lost. The member
+        // keeps every count that does not rest on the replay (#3138).
+        let (rows, unread) = match crate::cmd::replay::collect(&root) {
+            Ok(rows) => (rows, None),
+            Err(why) if show_paths => (Vec::new(), Some(why.to_string())),
+            Err(why) => (Vec::new(), Some(unnamed(&root, &why.to_string()))),
+        };
         // The vintage control, applied to the population rather than per metric. Accretion
         // has no vintage-gated verb, but `inquiry` was fitted over repositories whose vendored
         // prelude has the `phase` verb and a closed vocabulary, and a band fitted over the
         // template's earlier derivations would be fitted over a different population.
-        if vintage.has_phase_verb && vintage.vocabulary_is_closed {
+        if let Some(why) = unread {
+            out_of_vintage.push(accretion::Excluded {
+                letter: letter(i),
+                reason: format!("its corpus was not replayed, so it has no series: {why}"),
+            });
+        } else if vintage.has_phase_verb && vintage.vocabulary_is_closed {
             trajectories.push(accretion::Trajectory {
                 letter: letter(i),
-                points: trajectory(&root, &rows, m.commits),
+                points: trajectory(&subjects, &rows, m.commits),
             });
         } else {
             out_of_vintage.push(accretion::Excluded {
@@ -787,7 +798,7 @@ pub fn collect(roots: &[PathBuf], show_paths: bool) -> CohortReport {
                     .into(),
             });
         }
-        let mut readings = read_one(&root, &m, &vintage);
+        let mut readings = read_one(&root, &subjects, &m, &vintage);
         if !show_paths {
             for why in readings.iter_mut().filter_map(|r| r.unread.as_mut()) {
                 *why = unnamed(&root, why);

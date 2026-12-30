@@ -5,7 +5,7 @@
 //! and the available crates require a newer toolchain than the repo pins.
 //!
 //! All reads come from the already-built corpus and index on disk via
-//! [`load_domain_model`] — no live git operations. If HEAD has advanced past
+//! [`crate::model::load_domain_model`] — no live git operations. If HEAD has advanced past
 //! the indexed commit the startup banner warns but the server keeps serving.
 //!
 //! # What the `index` feature does and does not gate
@@ -54,7 +54,7 @@ use serde_json::{json, Value};
 use std::io::{BufRead, Write};
 use std::path::Path;
 
-use crate::model::{corpus_nodes, file_stem as stem, load_domain_model};
+use crate::model::file_stem as stem;
 use crate::paths::resolve_root;
 use crate::stderr::log_line;
 
@@ -382,7 +382,7 @@ impl ServerState {
     /// per call and never asks. Empty outside a repository or where history is partial.
     pub(crate) fn reviews(&self) -> &crate::cmd::review::Reviews {
         self.reviews
-            .get_or_init(|| crate::cmd::review::reviews(&self.root, &self.ontology))
+            .get_or_init(|| crate::cmd::review::reviews(&self.root, &self.ontology).warned())
     }
 
     /// Rebuild this snapshot from disk — RFC-0029, and a change to a published promise.
@@ -465,7 +465,7 @@ impl ServerState {
     /// It was measured before it was fixed (#549). In an ordinary git repository with no
     /// `.yidam/`, `serve` exited 0 and answered `initialize` with a handshake identical in
     /// shape to a corpus bootstrapped an hour ago — `nodes: 0, skills: 0, decisions: 0` in
-    /// both — differing only in `domain`, which [`load_domain_model`] had **fabricated from
+    /// both — differing only in `domain`, which [`crate::model::load_domain_model`] had **fabricated from
     /// the directory basename**. So the server did not merely fail to notice it was outside a
     /// corpus; it presented a plausible one, named after whatever folder the client started
     /// in, and the warning saying so went to stderr where an HTTP client cannot read it.
@@ -504,9 +504,13 @@ impl ServerState {
         // call.
         let record = record::Record::open(root, &config)?;
 
-        let model = load_domain_model(root)?;
-
-        let nodes = corpus_nodes(&model);
+        let (model, read) = crate::model::load_with_corpus(root)?;
+        let nodes: Vec<_> = model
+            .instances
+            .iter()
+            .zip(read.nodes())
+            .map(|(file, node)| crate::model::loaded_view(file, node))
+            .collect();
         let dep_nodes = crate::model::all_dependency_nodes(root)?;
         let dep_bases = crate::deps::public_bases(root)?;
 
@@ -536,7 +540,6 @@ impl ServerState {
         let index_source = retrieval.index_source(&model);
         let index_dir = model.index.as_ref().map(|i| i.dir.clone());
 
-        let claim_fields = crate::claims::ClaimFields::load(&crate::paths::yidam_corpus_dir(root));
         let pin = crate::newer::PinAt::Disk(root.to_path_buf());
         let ontology: Vec<crate::corpus::Class> = model
             .classes
@@ -549,6 +552,7 @@ impl ServerState {
                 .explained(&pin)
             })
             .collect();
+        let claim_fields = crate::claims::ClaimFields::from_classes(&ontology);
         let classes = ontology
             .iter()
             .map(|class| (class.name.clone(), class.contract()))
@@ -568,7 +572,7 @@ impl ServerState {
                 .map(|r| r.corpora.clone())
                 .unwrap_or_default(),
         )?;
-        let graph = crate::cmd::query::Graph::load(root);
+        let graph = crate::cmd::query::Graph::from_corpus(read);
         // The dependency set `tonpa.toml` and `tonpa.lock` name decides whether the second corpus
         // load happens at all, so a repository with no dependencies pays for none of this. Either
         // file failing to load is a startup failure, on `corpus_aliases`' reasoning (#1995, #2003).

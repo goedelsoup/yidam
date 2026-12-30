@@ -16,8 +16,12 @@
 # below. openssl-sys — reqwest's default TLS — would instead need an aarch64
 # libssl installed on the runner, which is why Cargo.toml pins rustls.
 #
-# `--features full` is deliberately NOT built here. It needs SQLite from source and the
-# gluon calculators, and the common case must not wait on them.
+# `--features full` is deliberately NOT built here. It needs SQLite and tree-sitter's grammars
+# compiled from C, and the common case must not wait on them.
+#
+# The gluon calculators and source-pack transforms ARE built here, since #2834 took both into
+# the default set. They are pure Rust and need nothing provisioned. Measured on every row of
+# this matrix before the decision: 6.5 to 8.0 MB a binary (RFC-0048 §6 has the table).
 #
 # `vector-read` IS built here, because it is in the default set. #442 asked whether to
 # publish it, #1287 left that open, and it was decided by taking it into the default rather

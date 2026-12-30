@@ -71,6 +71,12 @@ concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
+# Declared, not inherited (#3115). Every job checks out and none writes, except the two that
+# carry their own block: `quality` reads the jobs API and `series` pushes its branch. Caches and
+# artifacts use the runner's own token, not this one.
+permissions:
+  contents: read
+
 jobs:
   # Every job carries a `timeout-minutes` (#1641), so a hang costs minutes rather than GitHub's
   # six-hour default. Each is about twice the job's slowest successful run across ~250 runs
@@ -101,7 +107,13 @@ jobs:
             task: ci-cli-cov
     name: ci (${{ matrix.workspace }})
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    # 25, from 20, since #2834 put the typed arm in the default set. Measured on that pull
+    # request: 16m and 19m31s, against 12m44s on `main` in the same hour as the first. The suite
+    # itself took 540s and 702s against 408s to 474s, since 106 tests that were compiled out now
+    # run and the source and intersect tests evaluate what they used to decline (#3225). Both
+    # runs also built gluon three times on a cache `main` had saved without it, which ends once
+    # `main` saves one with it. 25 is the slowest run seen plus a quarter.
+    timeout-minutes: 25
     steps:
       # Full history: the summary's diff-coverage step needs the merge base, and a shallow
       # clone has no commit to diff against.
@@ -172,7 +184,7 @@ jobs:
           # is what keeps this list and `[features] default` in step — it reads this line
           # and the manifest and requires them equal. (It used to say `light_build.rs`,
           # which never read this file.)
-          features: ${{ matrix.workspace == 'cli' && 'reports,tonpa,vault-s3,s3-vectors,export-graph,serve-http,catalog-fetch,pdf-text,github-app,vector-read' || '' }}
+          features: ${{ matrix.workspace == 'cli' && 'reports,tonpa,vault-s3,s3-vectors,export-graph,serve-http,catalog-fetch,pdf-text,github-app,vector-read,calculators-gluon,source-transforms' || '' }}
           # No `list-features`: both rows ran their suite under the default set, and that is
           # what an unqualified listing resolves. The `cli` row's run is the instrumented one
           # (`ci-cli-cov`), so its listing is taken against `llvm-cov-target` rather than
@@ -769,7 +781,7 @@ jobs:
           artifact: test-results-cli-without-vector-read
           json: "true"
           # The last nextest `ci-cli-full` runs; `bench-example` runs none.
-          list-features: --no-default-features --features reports,tonpa,vault-s3,s3-vectors,export-graph,serve-http,catalog-fetch,pdf-text,github-app
+          list-features: --no-default-features --features reports,tonpa,vault-s3,s3-vectors,export-graph,serve-http,catalog-fetch,pdf-text,github-app,calculators-gluon,source-transforms
 
   cli-full-coverage:
     # The `--all-features` suite, run once and instrumented (#1013), on a runner of its own

@@ -15,6 +15,15 @@ model evaluation never runs there. There is also no domain owner agent yet (step
 Q1 cannot be measured. Treat a result here as a sample, not as evidence the bootstrap is
 unchanged. The harness becomes a gate when it runs on a schedule over more than one scenario.
 
+**The run of 2026-08-21 is not comparable with a run made after #3031.** That agent worked in a
+tree that held `docs/`, `examples/`, `.github/` and the rest of what `yidam clone` withholds.
+`docs/quality-rubric.md` is a copy of the rubric, so the tree held the criteria it was scored by.
+A run made now is given none of that. A difference between the two may be the model, or may be
+what the agent could read, and nothing in either snapshot says which. `harness diff` does not
+refuse the pair: both are at protocol 0.4.0, and the protocol version covers the checks and the
+rubric, not what the worktree holds. Record a new baseline before reading any comparison. That
+is a paid run, and nobody has made it yet.
+
 Four more scenario scripts once sat in `yidam/tests/fixtures/` (`manufacturing-technology`,
 `ohio-geology`, `ohio-statutory-law`, `watershed-management`), each a `SCRIPT.md` and a
 `GOAL.md`. They were input for the domain owner step, which was never built, and nothing read
@@ -22,7 +31,12 @@ them. They were removed in #1668. They remain in git history at commit `cae3be7a
 builds that step.
 
 Everything in `yidam/tests/` is held out from the worktree the bootstrap agent runs in, and
-`the_scoring_layer_does_not_reach_the_worktree` asserts it over the real tree. That sentence
+`the_scoring_layer_does_not_reach_the_worktree` asserts it over the real tree. So is every
+top-level path `yidam clone` does not copy (#3031). The harness reads the list `clone` reads,
+`INHERITED` in `yidam/cli/src/cmd/payload.rs`, and keeps none of its own.
+`no_file_in_the_worktree_states_the_rubric` then reads every file the agent is given and fails
+on one that states a criterion, under any name. A rule about directories missed
+`docs/quality-rubric.md` for as long as it was the only rule. That sentence
 above was true only as an intention until protocol 0.2.0: `prepare_worktree` copied the whole
 template, so the agent under evaluation ran in a directory holding the rubric, the judge's
 criteria, and its scenario's `good_bootstrap_looks_like` — the reference description of a
@@ -53,7 +67,7 @@ assert the same, so a malformed scenario is found before anyone pays for a run.
 
 ## Execution
 
-1. The Rust harness CLI copies the files git tracks into a temporary directory, less
+1. The Rust harness CLI copies the files `yidam clone` copies into a temporary directory, less
    `yidam/tests/` and symlinks, and makes a new git repository there
 2. The bootstrap agent is invoked in that worktree with `BOOTSTRAP.md` as its entry prompt
 3. The bootstrap's interrogation turns are routed to the domain owner agent
@@ -121,6 +135,9 @@ what a run produced, failures included — and a check that starts *passing* is 
 is not committed is the raw event stream: everything read from it is parsed once into
 `structural.json`, and the stream is a couple of megabytes of mostly this repository's own
 prelude echoed back through tool results.
+
+The one baseline here, `causal-inference` on 2026-08-21, was run in a worktree that held the
+rubric. [Status](#status) says what that means for a comparison.
 
 Re-recording is a judgement, not a refresh. A baseline updated without a stated reason is a
 baseline that follows the code rather than holding it to anything.

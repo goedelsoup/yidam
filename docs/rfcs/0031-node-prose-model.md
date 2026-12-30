@@ -86,7 +86,7 @@ dropped by every consumer of the parsed node.
 That is not a tidiness complaint, because two families of check disagree as a result.
 [`node_too_long`](../../yidam/cli/src/cmd/lint/checks/properties.rs#L170) reads the parsed field — the
 comment in its body ([`node_too_long`](../../yidam/cli/src/cmd/lint/checks/properties.rs#L170-L191)) is explicit
-that this is the intent — while [`count_in_node`](../../yidam/cli/src/claims.rs#L208) takes the
+that this is the intent — while [`count_in_node`](../../yidam/cli/src/claims.rs#L210) takes the
 file's whole text. Two definitions of *the node's prose* inside one binary, and #674 measures the
 gap on a real corpus: median 118 lines read as the file, 21 read as `description`, 34 read as
 `summary` + `description` + `findings`. The band that judges it was fitted on the first and the

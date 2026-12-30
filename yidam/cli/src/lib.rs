@@ -76,7 +76,7 @@ pub mod git;
 /// The typed calculator arm (RFC-0042) — its vocabulary always, its engine behind a feature.
 ///
 /// **Not gated, since #1099.** The engine — the VM, the budget, the marshalling and the typecheck
-/// — is behind `calculators-gluon` and outside the default set, and the module declares which of
+/// — is behind `calculators-gluon`, which a build can leave out, and the module declares which of
 /// its items are which. What is left in every build is the *vocabulary*: the closed prelude, the
 /// excluded modules and the macro refusal, which are text and need no gluon. `yidam lint` reads
 /// them, so the light binary refuses a calculator script that invokes a macro exactly as the full
@@ -222,9 +222,12 @@ pub use cmd::TonpaArgs;
 /// than from a list of names that stops covering a fourth built-in without going red.
 #[doc(hidden)]
 pub use cmd::CLUSTER_BUILTINS;
-/// Top-level paths `yidam clone` leaves behind. Public so the guard that holds the template
-/// root to the bootstrap protocol can ask the copy what it excludes, rather than restating
-/// the list a third time.
+/// Top-level paths `yidam clone` copies. Public so the guard that holds the template root to
+/// the bootstrap protocol reads the list the copy reads.
+#[doc(hidden)]
+pub use cmd::INHERITED;
+/// Top-level paths `yidam clone` is known to leave behind. Public for the same reason: the
+/// guard holds every top-level path to one of the two lists.
 #[doc(hidden)]
 pub use cmd::NOT_INHERITED;
 /// The seed kinds `yidam samudaya-audit` accepts. See [`samudaya_seed_kind`].

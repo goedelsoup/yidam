@@ -191,6 +191,11 @@ Three changes to `prelude_rules_and_evidence.rs`, each measured per item and nev
    check that finds the *next* `.yidam/authorship.yml` — a section that exists, is vendored into
    every derivation, and is read by no one on any occasion.
 
+**Amended by #2694.** The ceilings are no longer the exact count. Each is the measured count
+rounded up to a step, 250 words for the bootstrap path and about a twentieth of the read for an
+occasion, and the gate fails a ceiling that is anything else. An edit inside a step moves no
+constant.
+
 ### What "near 3,000" becomes
 
 The target changes kind. It was a route figure and it becomes a per-occasion figure with a

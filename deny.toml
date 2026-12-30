@@ -37,6 +37,15 @@ ignore = [
   # for its temporal types, so no feature flag sheds it. At expiry, check whether an arrow
   # release has moved to `jiff` or `time` before re-dating.
   { id = "RUSTSEC-2026-0543", reason = "chrono is unmaintained; reached only via arrow-array 60 under arrow-ipc (vector-read), which requires it unconditionally, and no arrow release drops it; expires 2027-01-31" },
+  # Unmaintained, not vulnerable, and no safe upgrade exists. `instant` arrives through
+  # `gluon` 0.18.4 → `gluon-salsa` 0.15.2 → `parking_lot` 0.11.2 and its `parking_lot_core` 0.8,
+  # which require it unconditionally, and so entered the default build with `calculators-gluon`
+  # (#2834). `parking_lot` 0.12 dropped it, and `gluon-salsa` requires `^0.11.0`; its last
+  # release is 2020-08-10, and gluon's `master` still names it. A `[patch]` would not reach an
+  # install of the published crate. Accepted by the owner on 2026-12-29. At expiry, check for a
+  # `gluon-salsa` release on `parking_lot` 0.12, or a gluon release off its salsa fork, before
+  # re-dating; with neither, the question is whether the typed arm stays in the default set.
+  { id = "RUSTSEC-2024-0384", reason = "instant is unmaintained; reached only via gluon 0.18.4 -> gluon-salsa 0.15.2 -> parking_lot 0.11.2 (calculators-gluon), which requires it unconditionally, and no gluon-salsa release moves to parking_lot 0.12 (#2834); expires 2027-01-31" },
 ]
 
 # ── licenses ─────────────────────────────────────────────────────────────────

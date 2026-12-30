@@ -74,7 +74,7 @@ pub(crate) const CONTRACT: &str = "yidam/sdks/parity/mcp/tools.json";
 /// `git log -- CONTRACT` alone starts at the move and `show <commit>:CONTRACT` finds nothing
 /// before it. Named rather than `--follow`ed, because `--follow` decides a rename by
 /// similarity and takes only one path.
-const FORMERLY: &[&str] = &["yidam/prelude/sdks/parity/mcp/tools.json"];
+pub(crate) const FORMERLY: &[&str] = &["yidam/prelude/sdks/parity/mcp/tools.json"];
 
 /// The ledger, beside it.
 const LEDGER: &str = "yidam/sdks/parity/mcp/CONTRACT_SHA";

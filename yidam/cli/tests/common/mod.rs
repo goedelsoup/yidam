@@ -1178,6 +1178,23 @@ impl Example {
     /// same distinction the CLI's own `Run` deserializer draws. Deserializing that type instead
     /// would skip exactly the declarations it got wrong, and it is `pub(crate)` to `yidam` anyway.
     pub fn materialize_runnable(name: &str) -> Self {
+        Self::without_typed_steps(name, !cfg!(feature = "calculators-gluon"))
+    }
+
+    /// [`Example::materialize`], with every typed step struck from the manifest whatever this
+    /// build can invoke.
+    ///
+    /// **For a plan a second binary runs too.** `receipt_compat` hands one corpus to this build
+    /// and to a released CLI, and a release before `cli/v0.38.0` has no typed arm: it refuses a
+    /// whole plan that holds a typed step. Since #2834 this build has the arm, so
+    /// [`Example::materialize_runnable`] strikes nothing, and the plan must be cut to what the
+    /// other binary can run.
+    pub fn materialize_argv_only(name: &str) -> Self {
+        Self::without_typed_steps(name, true)
+    }
+
+    /// [`Example::materialize`], with the typed steps struck and that committed where `strike`.
+    fn without_typed_steps(name: &str, strike: bool) -> Self {
         #[derive(serde::Deserialize, Default)]
         struct Manifest {
             #[serde(default)]
@@ -1200,7 +1217,7 @@ impl Example {
         let mut kept = text.clone();
         for (step, d) in &caps {
             let typed = matches!(d.run, toml::Value::Table(_));
-            if !typed || cfg!(feature = "calculators-gluon") {
+            if !typed || !strike {
                 continue;
             }
             let header = format!("[capability.{step}]");

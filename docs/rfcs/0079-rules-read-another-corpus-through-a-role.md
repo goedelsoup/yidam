@@ -125,7 +125,7 @@ gluon file is in no archive and under no hash.
 A rule that names `compute-instance` is a rule about one inventory. The conduct norms say why
 matching strings is not a way round that:
 *"A shared class name is not agreement."*
-([`agent-conduct.md:307`](../../yidam/prelude/guidelines/agent-conduct.md#L307)).
+([`agent-conduct.md:311`](../../yidam/prelude/guidelines/agent-conduct.md#L311)).
 
 Class names are the visible half. A rule that can read a node's id, its label or its prose
 can single out one subject's node, and then its answer depends on what that subject called
@@ -794,7 +794,7 @@ layer's rows, and no verdict is merged with another.
 Two layers will sometimes judge one node differently. This RFC does not settle that, and the
 conduct norms say why it should not:
 *"Two corpora may contradict each other permanently, and both records stand"*
-([`agent-conduct.md:351-352`](../../yidam/prelude/guidelines/agent-conduct.md#L351-L352)). What
+([`agent-conduct.md:355-356`](../../yidam/prelude/guidelines/agent-conduct.md#L355-L356)). What
 the host can do is say which one it follows, in its own name:
 
 ```toml
@@ -865,7 +865,7 @@ before it wrote one, and none of them is decided here.
 
 **Whose assertion a row is.** `.yidam/computed/` is committed because
 *"a computed quantity is an assertion this repository is making"*
-([`directories.md:901`](../../yidam/prelude/guidelines/directories.md#L901)). A quantity from
+([`directories.md:904`](../../yidam/prelude/guidelines/directories.md#L904)). A quantity from
 `holdings.glu` was computed by a rule the host did not write. When the subject is a
 dependency, the row is also about a node the host does not own, and `computed.rs` already
 turns away a signal that names another corpus. When the subject is the host, the row is about

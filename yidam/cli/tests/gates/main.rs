@@ -21,6 +21,7 @@
 #[path = "../common/mod.rs"]
 mod common;
 
+mod agent_addresses;
 mod answer_questions;
 mod bootstrap_kuten;
 mod bootstrap_skill;
@@ -68,6 +69,7 @@ mod mcp_contract_bump;
 mod mcp_contract_digest;
 mod mutation_residue;
 mod outbound_client;
+mod owned_protocols;
 mod packaging;
 mod parity_implementations;
 mod path_separators;
@@ -94,6 +96,7 @@ mod symbol_pins;
 mod template_pin;
 mod test_binaries;
 mod threat_model;
+mod token_permissions;
 mod toolchain_pins;
 mod versioning_layers;
 mod web_export_graph;

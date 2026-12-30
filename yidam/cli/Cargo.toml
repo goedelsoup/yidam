@@ -460,7 +460,7 @@ ort = { version = "2.0.0-rc.13", optional = true, default-features = false, feat
 # `unrecognized subcommand`, which is not "this feature is unavailable" but "a
 # documented workflow is impossible". Every other gated feature degrades to a
 # missing capability; this one degraded to a broken instruction.
-default = ["reports", "tonpa", "vault-s3", "s3-vectors", "export-graph", "serve-http", "catalog-fetch", "pdf-text", "github-app", "vector-read"]
+default = ["reports", "tonpa", "vault-s3", "s3-vectors", "export-graph", "serve-http", "catalog-fetch", "pdf-text", "github-app", "vector-read", "calculators-gluon", "source-transforms"]
 # The name of the base build — and **not a supported feature set on its own.**
 #
 # It gates nothing. `reports = []` enables no dependency, and there is no
@@ -545,26 +545,21 @@ export-sqlite = [
 # that predicate. A capability that has to be added back by every consumer that needs it
 # is one the default set was choosing wrongly about.
 export-graph = ["dep:oxrdf", "dep:oxttl"]
-# The typed calculator arm (RFC-0042). **Outside the default set, deliberately**, and it is
-# the first feature here whose note argues for exclusion rather than inclusion.
+# The typed calculator arm (RFC-0042). **In the default set since #2834**, by name, beside
+# `source-transforms` which implies it.
 #
-# The reason `vault-s3`, `export-graph`, `serve-http` and `catalog-fetch` each give — anything
-# outside `default` ships code no pull request compiled — applies and is outweighed. Those four
-# cost between 0 and 9 packages; this costs **71 and +6.8 MB** on a 15 MB binary that
-# `install.sh` downloads and release.yml cross-compiles. RFC-0042 makes the exclusion its own
-# kill criterion: *"71 marginal packages and +6.8 MB are acceptable only outside the default
-# set … if anything in the default build ends up linking it, the proposal fails on the first row
-# of the table."* `tests/gates/gluon_arm.rs` is that row, asserted.
-#
-# What the argument's force is spent on instead: `--all-features` is on every pull request
-# through `mise run check-features`, so this is compiled and clippy-clean per PR even though it
-# is not linked into the release. The gap the four notes describe is a gap in *compilation*, and
-# that is the half this closes.
+# It was outside until then, and RFC-0042 made that its own kill criterion: 71 packages and
+# +6.8 MB on what was a 15 MB binary. The owner set the criterion aside on 2026-12-29, because
+# every shipped source pack declares transforms that run in this arm and the released binary ran
+# none. Measured again first, on every release row: 69 to 76 packages and 6.5 to 8.0 MB. RFC-0048
+# §6 has the table and RFC-0042's amendment the decision. `tests/gates/gluon_arm.rs` holds that
+# `default` names it and that both dependencies stay optional, so `--no-default-features` can
+# still build without the engine.
 calculators-gluon = ["dep:gluon", "dep:gluon_codegen"]
-# A source pack's `describe`/`extract` transforms (RFC-0048 §6, #1318). Outside the default set
-# for the reason `calculators-gluon` is, which it implies: without it `source add` writes a draft
-# from the pack's templates alone and names the fields it could not fill, and `catalog extract`
-# names the readings it skipped. See the dependency note for the measurement.
+# A source pack's `describe`/`extract` transforms (RFC-0048 §6, #1318). In the default set since
+# #2834, with `calculators-gluon`, which it implies. A build without it writes `source add`'s
+# draft from the pack's templates alone and names the fields it could not fill, and `catalog
+# extract` names the readings it skipped. See the dependency note for the measurement.
 source-transforms = ["calculators-gluon", "dep:quick-xml"]
 # Symbol-grained staleness of a pinned read (RFC-0051 §4.1, #1524): a pin naming a `symbol`
 # in a Rust, Python or TypeScript file is due when that item changes, not when its file does.

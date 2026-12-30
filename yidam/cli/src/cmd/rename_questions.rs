@@ -442,6 +442,11 @@ impl Set {
         scan.found
     }
 
+    /// [`Self::citations`] without the queries, in the order of the file.
+    pub(crate) fn cited_ids(&self, text: &str) -> impl Iterator<Item = Citation> {
+        self.citations(text).into_iter().filter(|c| !c.query)
+    }
+
     fn holds(&self, key: &str) -> Option<Holds> {
         let key = key.trim_matches(['"', '\'']);
         if self.ids.contains(&key) {

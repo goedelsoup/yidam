@@ -198,7 +198,15 @@ impl Round {
         let Some(last) = last else { return };
         for u in &mut self.unread {
             match u.half {
-                Half::InFlight => self.in_flight.clone_from(&last.in_flight),
+                Half::InFlight => {
+                    self.in_flight.clone_from(&last.in_flight);
+                    // The clock over the same rows, which had nothing to measure either.
+                    let phases = crate::cmd::due::Clock::PHASES;
+                    self.due.retain(|c| c != phases);
+                    self.due
+                        .extend(last.due.iter().filter(|c| *c == phases).cloned());
+                    self.due.sort();
+                }
                 Half::Findings => self.findings.clone_from(&last.findings),
                 Half::Due => self.due.clone_from(&last.due),
                 Half::StaleSteps => self.stale_steps.clone_from(&last.stale_steps),

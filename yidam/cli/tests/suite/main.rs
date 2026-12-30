@@ -62,6 +62,8 @@ mod conformance_cases;
 mod count;
 mod coverage_matrix;
 mod covers_cli;
+#[cfg(unix)]
+mod crate_pin;
 mod crates_index;
 mod cycle_acts;
 mod cycle_ledger;
@@ -94,6 +96,7 @@ mod fleet_check;
 mod gather;
 mod git_hygiene;
 mod git_spawns;
+mod git_unread;
 mod graph_and_count_readers_args;
 mod graph_declarations;
 mod graph_dotted_root;

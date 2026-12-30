@@ -147,8 +147,8 @@ defect in #255's derivation rather than in this RFC's scope, and is filed as **#
 people what good looks like, and that has to be said here.
 
 **(c) `orphan-in` is the only check that carries an age.** `Violation::age` is `None` for every
-finding except those `orphan_in_dated` decorates
-([`orphan_in_dated`](../../yidam/cli/src/cmd/lint/mod.rs#L1151-L1175),
+finding except those `date_orphans` decorates
+([`date_orphans`](../../yidam/cli/src/cmd/lint/mod.rs#L1201-L1237),
 [`Violation::age`](../../yidam/cli/src/cmd/lint/model.rs#L100)). "Past its residence threshold" is
 therefore well-defined for exactly one check today. That is not a problem to fix here — it is a
 bound on how much of the corpus `propose` can speak about, and the command should say so rather
@@ -528,6 +528,25 @@ the kuten measurement still read nodes. Listing it there is a contract change an
   words. Where the two no longer agree, a person wrote or edited it, and it stays. Where the block
   holds anything `propose` would not have written, such as a comment, it stays too. The report says
   so in both cases.
+
+### A record in a decision record
+
+*Added 2026-12-29 (#2963).* A lint finding can be on a decision record: a link in its `summary:` that
+lands nowhere is one. A question went into the file, and nothing closed it. A lander refused the draft.
+`cli/v0.37.0` stopped asking there. A decision record may hold a question again, and both halves now
+read it. A decision record here is a `.yml` file directly in `.yidam/decisions/`, which is what every
+other reader takes for one.
+
+- **When it is closed is a node's rule.** A question is about one finding, and it closes when that
+  finding stops failing the gate. Another finding of the same check in the file is then asked about.
+- **What may be removed is a class file's rule.** A record a person settled, reworded or wrote a
+  comment beside stays, and the report says so.
+- **What may be written is stricter than either.** A decision record is what somebody decided. A
+  question that would change anything but the records in its `yidam:` block is not drafted, and the
+  finding is listed as skipped.
+- **The lander holds a draft to the same.** `cluster land --drafts` takes a commit on a decision
+  record that adds one question or removes one, and refuses it where anything else in the file
+  differs. It never takes a `withdraw:` or a `revise:` there.
 
 ## What a reviewer does
 

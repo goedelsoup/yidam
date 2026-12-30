@@ -125,7 +125,12 @@ pub struct Foreign {
 
 impl Graph {
     pub fn load(root: &std::path::Path) -> Self {
-        let read = crate::corpus::Corpus::open(root);
+        Self::from_corpus(crate::corpus::Corpus::open(root))
+    }
+
+    pub(crate) fn from_corpus(read: crate::corpus::Corpus) -> Self {
+        let root_buf = read.root().to_path_buf();
+        let root = root_buf.as_path();
         let corpus_dir = read.dir().to_path_buf();
         let (nodes, classes, edges) = read.into_parts();
         let rel = crate::paths::slash(corpus_dir.strip_prefix(root).unwrap_or(&corpus_dir));
@@ -349,12 +354,17 @@ fn run_scoped(
         true => Graph::across(root)?,
         false => Graph::load(root),
     };
+    run_graph(&graph, text, opts)
+}
+
+pub(crate) fn run_graph(graph: &Graph, text: &str, opts: &Options) -> Result<QueryReport> {
+    let root = &graph.root;
     let anchored = lang::parse(text).is_ok_and(|q| q.steps.iter().any(|s| s.anchor.is_some()));
     if !anchored {
-        return Ok(run_on(&Context::now(&graph, None)?, text, opts));
+        return Ok(run_on(&Context::now(graph, None)?, text, opts));
     }
     Ok(match load_index(root) {
-        Ok(retrieval) => run_on(&Context::now(&graph, Some(&retrieval))?, text, opts),
+        Ok(retrieval) => run_on(&Context::now(graph, Some(&retrieval))?, text, opts),
         // Not a degraded anchor: a degraded one loaded fine and will answer badly. This is an
         // index that could not be read at all, and answering the class scan instead would be
         // answering a different question under the query the caller typed.

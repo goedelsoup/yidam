@@ -130,6 +130,67 @@ fn what_was_staged_before_a_move_is_left_staged() {
     assert!(!c.dirty());
 }
 
+/// The shells a printed line may be pasted into, each as the command that runs `line` as typed.
+#[cfg(not(windows))]
+fn pasted(line: &str) -> Vec<(&'static str, std::process::Command)> {
+    let mut sh = common::cleared("sh");
+    sh.args(["-c", line]);
+    vec![("sh", sh)]
+}
+
+/// `cmd` reads its command line itself, so the line is given to it raw: `arg` would escape the
+/// quotes under test. Git Bash is asked by its full path, because `bash` may be WSL's.
+#[cfg(windows)]
+fn pasted(line: &str) -> Vec<(&'static str, std::process::Command)> {
+    use std::os::windows::process::CommandExt;
+    let mut cmd = common::cleared("cmd");
+    cmd.raw_arg("/D /C ").raw_arg(line);
+    let mut powershell = common::cleared("powershell");
+    powershell.args(["-NoProfile", "-NonInteractive", "-Command", line]);
+    let mut shells = vec![("cmd", cmd), ("PowerShell", powershell)];
+    let bash = r"C:\Program Files\Git\bin\bash.exe";
+    if std::path::Path::new(bash).is_file() {
+        let mut git_bash = common::cleared(bash);
+        git_bash.args(["-c", line]);
+        shells.push(("Git Bash", git_bash));
+    }
+    shells
+}
+
+/// #2888: the line is run by the shells it is printed for, from the top of the repository and from
+/// below it. A smoke journey because those are what the Windows job runs on a pull request.
+#[test]
+fn journey_smoke_a_pasted_stage_line_stages_a_name_with_a_space() {
+    let mut j = common::journey::Journey::example("streamflow");
+    let below = j.root().join(".yidam/corpus");
+    for (dir, from, to) in [
+        (j.root(), "concept/low-flow", "concept/low flow"),
+        (below, "concept/low flow", "concept/low flow [1]"),
+    ] {
+        let moved = j.yidam_in(&dir, &["rename", from, to]);
+        j.expect(moved.code == 0, "the node is renamed");
+        let line = moved.stdout.lines().find_map(|l| l.strip_prefix("stage: "));
+        let line = line.unwrap_or_default().to_string();
+        j.expect(line.contains(to), "the new name is in the `stage:` line");
+        if cfg!(windows) {
+            // What was printed there before, which is why the quotes changed.
+            let (_, mut cmd) = pasted(&line.replace('"', "'")).remove(0);
+            let run = common::Run::of(cmd.current_dir(&dir));
+            j.expect(run.code != 0, "`cmd` does not read a single quote as one");
+        }
+        for (shell, mut run) in pasted(&line) {
+            let run = common::Run::of(run.current_dir(&dir));
+            let said = format!("{shell} ran `{line}`: {}{}", run.stdout, run.stderr);
+            j.expect(run.code == 0, &said);
+            let left = j.git(&["ls-files", "--others", "--modified", "--exclude-standard"]);
+            j.expect(left.stdout.trim().is_empty(), &format!("{said}, whole"));
+            j.git(&["reset", "-q"]);
+        }
+        j.git(&["add", "-A"]);
+        j.git(&["commit", "-qm", "migrate: a node"]);
+    }
+}
+
 /// `git add` refuses its whole command over a path git has never seen, so the old path of an
 /// untracked node is not in it.
 #[test]

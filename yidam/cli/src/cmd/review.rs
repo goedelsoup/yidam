@@ -6,7 +6,8 @@
 //! (`rev-list --parents HEAD -- <file>`), passing the declaration to the first rewritten
 //! parent that holds it with the same key and equal content. The writer's author, trailers and
 //! signature then give one of three words: [`ReviewState::Drafted`], [`ReviewState::Attested`]
-//! or [`ReviewState::Unattested`].
+//! or [`ReviewState::Unattested`]. Beside it, [`Review::agents`] holds the co-author lines of
+//! that commit that name an agent (§8). The two are separate facts, and neither is a review.
 //!
 //! Nothing here is stored. The answer is recomputed from history on every read, so no commit
 //! can set it by editing a file. Where history cannot answer, the review is absent: the corpus
@@ -22,6 +23,7 @@ use std::path::Path;
 
 use yidam_core::yaml::Value;
 
+use crate::cmd::lint::unread::{asked, said};
 use crate::corpus::Class;
 
 /// The three words a writer commit reads as. Serialized lowercase.
@@ -38,6 +40,13 @@ pub(crate) enum ReviewState {
     Unattested,
 }
 
+/// The addresses an agent harness writes in a `Co-Authored-By:` trailer (RFC-0078 §8).
+///
+/// The one copy in the code. The gate `agent_addresses` holds `docs/configuration.md`'s table to
+/// it, and every example co-author line the prelude, the scaffold and the plugin show. An address
+/// joins when a real commit or the vendor's documentation shows it, never by guess.
+const AGENT_ADDRESSES: &[&str] = &["noreply@anthropic.com", "noreply@openai.com"];
+
 /// A declaration's review: the word, and the commit that wrote its present content.
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub(crate) struct Review {
@@ -45,6 +54,10 @@ pub(crate) struct Review {
     /// The writer's full object name. Never abbreviated: an abbreviation's length varies by
     /// clone.
     pub commit: String,
+    /// The writer's `Co-Authored-By:` values that name an agent, as written and in order
+    /// (RFC-0078 §8). Omitted when there are none, which means unknown and not "a person".
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub agents: Vec<String>,
 }
 
 /// An edge declaration's key: `relationship`, `target` and `direction`, an absent one read as
@@ -111,9 +124,31 @@ impl ClassReview {
 #[derive(Debug, Default, Clone)]
 pub(crate) struct Reviews {
     by_class: HashMap<String, ClassReview>,
+    /// Why git could not read the history the reviews come from (#3138). There are none then,
+    /// as in a thin clone: with one revision lost, a later commit reads as the writer of what
+    /// that revision held.
+    unread: Option<String>,
 }
 
 impl Reviews {
+    fn unread(why: impl Into<String>) -> Self {
+        Self {
+            by_class: HashMap::new(),
+            unread: Some(crate::yaml_text::one_line(&why.into())),
+        }
+    }
+
+    /// These reviews, after saying on stderr that there are none because git failed.
+    pub(crate) fn warned(self) -> Self {
+        if let Some(why) = &self.unread {
+            crate::stderr::log_line!(
+                "warning: git could not be asked who wrote the ontology, so no declaration has a \
+                 `review`: {why}"
+            );
+        }
+        self
+    }
+
     /// The reviews of one class's declarations. `None` when history speaks for none of them.
     pub(crate) fn of(&self, class: &str) -> Option<&ClassReview> {
         self.by_class.get(class)
@@ -148,7 +183,11 @@ pub(crate) fn reviews(root: &Path, classes: &[Class]) -> Reviews {
         // `.lines()`, not `.try_run()`: a directory name may start with a space.
         .lines()
     else {
-        return out;
+        let head = crate::git::names_commit(root, "HEAD").map_err(|why| said("rev-parse", &why));
+        return match asked(root, head) {
+            Ok(_) => out,
+            Err(why) => Reviews::unread(why.to_string()),
+        };
     };
     let prefix = prefix.into_iter().next().unwrap_or_default();
     // A shallow or partial clone would name the wrong commit as the writer of everything.
@@ -160,17 +199,19 @@ pub(crate) fn reviews(root: &Path, classes: &[Class]) -> Reviews {
     let mut histories: Vec<(&Class, History)> = Vec::new();
     for class in classes {
         let rel = format!(".yidam/corpus/{}.ont.yml", class.name);
-        let Some(lines) = crate::git::Git::new(root)
+        let read = crate::git::Git::new(root)
             .args(["rev-list", "--parents", "--topo-order"])
             .rev("HEAD")
             .paths([&rel])
-            .lines()
-        else {
-            continue;
+            .run()
+            .map_err(|why| said("rev-list", &why));
+        let listed = match asked(root, read) {
+            Ok(listed) => listed,
+            Err(why) => return Reviews::unread(why.to_string()),
         };
         let mut order: Vec<String> = Vec::new();
         let mut parents: HashMap<String, Vec<String>> = HashMap::new();
-        for line in lines {
+        for line in listed.lines() {
             let mut f = line.split_whitespace().map(str::to_string);
             let Some(sha) = f.next() else {
                 continue;
@@ -202,7 +243,10 @@ pub(crate) fn reviews(root: &Path, classes: &[Class]) -> Reviews {
         .iter()
         .flat_map(|(_, h)| h.order.iter().map(|c| format!("{c}:{}", h.path)))
         .collect();
-    let blobs = super::lint::history::read_blobs(root, &specs);
+    let blobs = match super::lint::history::files_at(root, &specs) {
+        Ok(blobs) => blobs,
+        Err(why) => return Reviews::unread(why.to_string()),
+    };
     for (_, h) in &mut histories {
         for c in &h.order {
             let text = blobs.get(&format!("{c}:{}", h.path));
@@ -240,14 +284,21 @@ pub(crate) fn reviews(root: &Path, classes: &[Class]) -> Reviews {
             .filter(|c| seen.insert(*c))
             .collect()
     };
-    let states = states(root, &unique);
+    let states = match states(root, &unique) {
+        Some(states) => states,
+        None => return Reviews::unread("`git log` failed on the commits that wrote it"),
+    };
 
     for (class, key, commit) in writers {
         // A writer `git log` could not describe is a writer history does not speak for.
-        let Some(state) = states.get(&commit).copied() else {
+        let Some((state, agents)) = states.get(&commit).cloned() else {
             continue;
         };
-        let review = Review { state, commit };
+        let review = Review {
+            state,
+            commit,
+            agents,
+        };
         let entry = out.by_class.entry(class).or_default();
         match key {
             DeclKey::Class => entry.class = Some(review),
@@ -360,6 +411,21 @@ struct Writer {
     verified: String,
     /// The `Proposed-from:` trailer values, as git reads trailers.
     proposed_from: String,
+    /// The `Co-authored-by:` trailer values, one a line, as git reads trailers.
+    co_authors: String,
+}
+
+/// Whether a co-author line names an agent: the address in its angle brackets is one of
+/// [`AGENT_ADDRESSES`], in any case. The name is not read, since a person may be called Claude.
+fn names_an_agent(co_author: &str) -> bool {
+    co_author
+        .rsplit_once('<')
+        .and_then(|(_, rest)| rest.split_once('>'))
+        .is_some_and(|(address, _)| {
+            AGENT_ADDRESSES
+                .iter()
+                .any(|known| known.eq_ignore_ascii_case(address.trim()))
+        })
 }
 
 impl Writer {
@@ -371,26 +437,37 @@ impl Writer {
             .is_some_and(|(_, domain)| domain == "yidam")
             || !self.proposed_from.trim().is_empty()
     }
+
+    /// RFC-0078 §8: every co-author line that names an agent, in the order of the message.
+    fn agents(&self) -> Vec<String> {
+        self.co_authors
+            .lines()
+            .filter(|line| names_an_agent(line))
+            .map(str::to_string)
+            .collect()
+    }
 }
 
-/// Each writer commit's state: one `git log` over all of them, and a second over the ones that
+/// Each writer commit's state and the agents it names: one `git log` over all of them, and a second over the ones that
 /// verify as good when `electors.md` binds a key.
-fn states(root: &Path, commits: &[&str]) -> HashMap<String, ReviewState> {
+fn states(root: &Path, commits: &[&str]) -> Option<HashMap<String, (ReviewState, Vec<String>)>> {
     let mut out = HashMap::new();
     if commits.is_empty() {
-        return out;
+        return Some(out);
     }
-    let Some(text) = log_no_walk(
+    // git reads the trailers, so what counts as the trailer block is git's rule and a co-author
+    // line quoted in the body is text. The key matches in any case. `unfold` puts a value folded
+    // over several lines on one, so a line here is one trailer.
+    let text = log_no_walk(
         crate::git::Git::new(root),
-        "%H%x00%ae%x00%G?%x00%(trailers:key=Proposed-from,valueonly)",
+        "%H%x00%ae%x00%G?%x00%(trailers:key=Proposed-from,valueonly)\
+         %x00%(trailers:key=Co-authored-by,valueonly,unfold)",
         commits,
-    ) else {
-        return out;
-    };
+    )?;
     let mut writers: HashMap<String, Writer> = HashMap::new();
     for record in records(&text) {
         let f: Vec<&str> = record.split('\0').collect();
-        let [sha, email, verified, proposed_from] = f[..] else {
+        let [sha, email, verified, proposed_from, co_authors] = f[..] else {
             continue;
         };
         writers.insert(
@@ -399,6 +476,7 @@ fn states(root: &Path, commits: &[&str]) -> HashMap<String, ReviewState> {
                 email: email.to_string(),
                 verified: verified.to_string(),
                 proposed_from: proposed_from.to_string(),
+                co_authors: co_authors.to_string(),
             },
         );
     }
@@ -418,9 +496,9 @@ fn states(root: &Path, commits: &[&str]) -> HashMap<String, ReviewState> {
         } else {
             ReviewState::Unattested
         };
-        out.insert(sha.clone(), state);
+        out.insert(sha.clone(), (state, w.agents()));
     }
-    out
+    Some(out)
 }
 
 /// Of `good` — commits that verify under the clone's own configuration — those a key some
@@ -576,6 +654,7 @@ mod tests {
         Some(Review {
             state,
             commit: commit.to_string(),
+            agents: Vec::new(),
         })
     }
 
@@ -954,6 +1033,7 @@ mod tests {
         let r = Review {
             state: ReviewState::Drafted,
             commit: "8d35441c0a6b4d0e9d5c2f1a7b3e6c9d0f4a2b18".into(),
+            agents: Vec::new(),
         };
         assert_eq!(
             serde_json::to_string(&r).unwrap(),
@@ -1014,6 +1094,11 @@ mod tests {
 
     /// Commit the class, signed with `key`, under `author` when one is given.
     fn signed(root: &Path, key: &Key, author: Option<&str>) -> String {
+        signed_saying(root, key, author, "a signed edit")
+    }
+
+    /// [`signed`], under the message `msg`.
+    fn signed_saying(root: &Path, key: &Key, author: Option<&str>, msg: &str) -> String {
         // `-S<keyid>`: for SSH signing the key id is the private key's path.
         let signing = format!("-S{}", key.private.display());
         let mut extra = vec![signing.as_str()];
@@ -1021,7 +1106,7 @@ mod tests {
             extra.extend(["--author", a]);
         }
         write(root, FILE, &class_file("Signed.", ""));
-        let sha = commit_with(root, "a signed edit", &extra);
+        let sha = commit_with(root, msg, &extra);
         assert_ne!(
             git_out(root, &["log", "-1", "--format=%G?"]),
             "N",
@@ -1117,6 +1202,159 @@ mod tests {
         assert_eq!(
             review(&root).property("a").cloned(),
             of(ReviewState::Attested, &mine)
+        );
+    }
+
+    // ── §8: the agents a writer commit names ───────────────────────────────────────────────
+
+    const CLAUDE: &str = "Claude Opus 5.6 <noreply@anthropic.com>";
+    const CODEX: &str = "Codex <noreply@openai.com>";
+    const ADA: &str = "Ada <ada@example.com>";
+
+    /// The review of property `a` as a consumer reads it, so an absent key is seen as absent.
+    fn a_as_json(root: &Path) -> serde_json::Value {
+        serde_json::to_value(review(root).property("a")).unwrap()
+    }
+
+    /// Commit a wording of `a` no commit has held, under `msg`, and read its review.
+    fn worded(root: &Path, wording: &str, msg: &str) -> (String, serde_json::Value) {
+        write(root, FILE, &class_file(wording, ""));
+        let sha = person(root, msg);
+        (sha, a_as_json(root))
+    }
+
+    #[test]
+    fn an_agent_co_author_is_named_beside_a_state_that_does_not_move() {
+        let (_tmp, root) = repo();
+        let (sha, got) = worded(
+            &root,
+            "First.",
+            &format!("edit\n\nCo-Authored-By: {CLAUDE}"),
+        );
+        assert_eq!(
+            got,
+            serde_json::json!({"state": "unattested", "commit": sha, "agents": [CLAUDE]})
+        );
+    }
+
+    /// The case §6 describes: a machine that signs every commit, and an agent working through it.
+    #[test]
+    fn a_signed_commit_that_names_an_agent_is_attested_and_says_so() {
+        let keys = tempfile::tempdir().unwrap();
+        let k = keygen(keys.path(), "person");
+        let (_tmp, root) = repo();
+        trust(&root, keys.path(), &k);
+        let msg = format!("a signed edit\n\nCo-Authored-By: {CLAUDE}");
+        let sha = signed_saying(&root, &k, None, &msg);
+        assert_eq!(
+            a_as_json(&root),
+            serde_json::json!({"state": "attested", "commit": sha, "agents": [CLAUDE]})
+        );
+    }
+
+    #[test]
+    fn a_tools_commit_that_names_an_agent_is_drafted_and_says_so() {
+        let (_tmp, root) = repo();
+        write(&root, FILE, &class_file("First.", ""));
+        let sha = tool(&root, &format!("propose: a\n\nCo-Authored-By: {CLAUDE}"));
+        assert_eq!(
+            a_as_json(&root),
+            serde_json::json!({"state": "drafted", "commit": sha, "agents": [CLAUDE]})
+        );
+    }
+
+    /// A person is never listed: not by an address, not by an agent's name, not by an address
+    /// that only holds a known one, and not beside an agent.
+    #[test]
+    fn a_human_co_author_is_not_an_agent() {
+        let (_tmp, root) = repo();
+        let people = [
+            ADA,
+            "Claude Opus <claude@example.com>",
+            "Claude <xnoreply@anthropic.com>",
+            "Claude <noreply@anthropic.com.example.com>",
+            "noreply@anthropic.com <ada@example.com>",
+            "Claude noreply@anthropic.com",
+        ];
+        let lines: String = people
+            .iter()
+            .flat_map(|p| ["\nCo-Authored-By: ", p])
+            .collect();
+        let (sha, alone) = worded(&root, "First.", &format!("edit\n{lines}"));
+        assert_eq!(
+            alone,
+            serde_json::json!({"state": "unattested", "commit": sha}),
+            "absent, never null or empty"
+        );
+        let (_, beside) = worded(
+            &root,
+            "Second.",
+            &format!("edit\n{lines}\nCo-Authored-By: {CLAUDE}"),
+        );
+        assert_eq!(beside["agents"], serde_json::json!([CLAUDE]));
+    }
+
+    #[test]
+    fn two_agents_are_both_named_in_the_order_written() {
+        let (_tmp, root) = repo();
+        let (_, got) = worded(
+            &root,
+            "First.",
+            &format!(
+                "edit\n\nCo-Authored-By: {CODEX}\nCo-Authored-By: {ADA}\nCo-Authored-By: {CLAUDE}"
+            ),
+        );
+        assert_eq!(got["agents"], serde_json::json!([CODEX, CLAUDE]));
+    }
+
+    #[test]
+    fn the_key_and_the_address_match_in_any_case_and_the_line_is_kept_as_written() {
+        let (_tmp, root) = repo();
+        let shouted = "Some Model 9 <NoReply@Anthropic.COM>";
+        let (_, got) = worded(
+            &root,
+            "First.",
+            &format!("edit\n\nco-authored-by: {shouted}"),
+        );
+        assert_eq!(got["agents"], serde_json::json!([shouted]));
+    }
+
+    /// git says where the trailer block is. A co-author line above the last paragraph is text.
+    #[test]
+    fn a_co_author_line_in_the_body_is_not_a_trailer() {
+        let (_tmp, root) = repo();
+        let quoted = format!("edit\n\nCo-Authored-By: {CLAUDE}\n\nThe line above is quoted.");
+        let (sha, body) = worded(&root, "First.", &quoted);
+        assert_eq!(
+            body,
+            serde_json::json!({"state": "unattested", "commit": sha})
+        );
+        let (_, both) = worded(
+            &root,
+            "Second.",
+            &format!("{quoted}\n\nCo-Authored-By: {CODEX}"),
+        );
+        assert_eq!(both["agents"], serde_json::json!([CODEX]));
+    }
+
+    /// The field speaks for the writer alone (§2): a person who rewords an agent's declaration
+    /// is its writer, and the declaration they left keeps the agent's commit.
+    #[test]
+    fn a_person_who_rewords_an_agents_declaration_is_its_writer() {
+        let (_tmp, root) = repo();
+        let (agent, _) = worded(
+            &root,
+            "First.",
+            &format!("edit\n\nCo-Authored-By: {CLAUDE}"),
+        );
+        let (sha, reworded) = worded(&root, "In a person's words.", "reword a");
+        assert_eq!(
+            reworded,
+            serde_json::json!({"state": "unattested", "commit": sha})
+        );
+        assert_eq!(
+            serde_json::to_value(review(&root).property("m")).unwrap(),
+            serde_json::json!({"state": "unattested", "commit": agent, "agents": [CLAUDE]})
         );
     }
 }

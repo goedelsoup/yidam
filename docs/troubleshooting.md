@@ -46,13 +46,14 @@ yidam doctor — /home/you/my-domain
   warn  scaffold                       no YIDAM region in `.github/workflows/ci.yml` or `.claude/CLAUDE.md`, so no re-vendor reaches the part that is yidam's
                                        → yidam migrate scaffold, then mise run yidam-vendor-update
   ok    ci                             runs yidam gates run (graph-check), yidam gates run (lint), yidam gates run (regen)
-  ok    workflows                      19 `yidam` call(s) in 4 workflow(s), none this binary lacks
+  ok    workflows                      19 `yidam` call(s) in 4 workflow(s), none this binary lacks, and each declares its token's permissions
   ok    catalog                        no TTL declared — 1 source(s) never expire. Set `[catalog] ttl_days` or declare `ttl_days:` on an entry.
   fail  corpora                        not installed: hydrology
                                        → mise run tonpa-install
   ok    corpus                         no corpus files yet
   ok    contract                       no classes yet
   ok    migration                      no unfinished migration recorded
+  ok    retired                        this binary carries every one-time migration a release has had
   ok    vault                          none declared
   skip  vault-kx                       opens a connection to each vault; pass `--remote` to ask
   ok    remote-index                   no remote index declared
@@ -93,12 +94,13 @@ An undecided offer produces a warning. To decline one, record its ID and decisio
 | `routes` | Does `AGENTS.md` carry the reading routes a re-vendor updates? |
 | `scaffold` | Do `ci.yml` and `CLAUDE.md` mark the part a re-vendor updates? |
 | `ci` | Does this repository's CI run a corpus gate? |
-| `workflows` | Does this binary have every command the workflows call? |
+| `workflows` | Do the workflows call what this binary has, and declare their token's permissions? |
 | `catalog` | Have any source records aged out? |
 | `corpora` | Did the corpora this repository depends on arrive? |
 | `corpus` | Can every corpus file be read? |
 | `contract` | Has the ontology said what its classes require? |
 | `migration` | Did every migration that started also finish? |
+| `retired` | Does the pin predate a one-time migration this binary has dropped? |
 | `vault` | Can this repository reach its vaults, and where did each vault's credentials come from? |
 | `vault-kx` | Which key exchange does each vault connection negotiate? |
 | `remote-index` | Is the declared remote vector index usable from here? |
@@ -215,6 +217,7 @@ yidam regen --check   # what CI runs — reports staleness, writes nothing
 ```
 
 Use `yidam status` or `yidam open-questions` to preview a block without editing files.
+`yidam status` also prints how many sources have expired, which the block does not hold.
 Run `yidam regen status` or `yidam regen open-questions` to update just that block.
 
 **`this is a shallow clone, and a REGEN block cannot be generated from one`.** The block reports
@@ -300,6 +303,27 @@ The check compares each call with the binary you ran it with. Your workflow inst
 steps of `.github/workflows/` and reports commands and flags, never values. A call it cannot
 read, such as a subcommand held in a variable, is named as not judged. A script the workflow
 calls, and CI elsewhere, are not read.
+
+## `workflows` names a workflow with no `permissions:`
+
+```
+  warn  workflows                      no `permissions:` in `.github/workflows/ci.yml`, so each job there runs with the repository's default token, which may write
+```
+
+A workflow that declares no permissions gets the repository's default token. Where that default
+is read and write, a pull request's code can push. The scaffold's `ci.yml` had no such block
+before cli/v0.38.0. The line sits above `jobs:`, where a re-vendor does not write.
+
+Add it by hand, above `jobs:`:
+
+```yaml
+permissions:
+  contents: read
+```
+
+Declaring one permission sets every other to none. A job of your own that needs more gets its
+own `permissions:` block. A workflow passes when the block is at the top or on every job. The
+check reads every file in `.github/workflows/`, yours as well as the scaffold's.
 
 ## The editor shows nothing, or disagrees with CI
 

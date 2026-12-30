@@ -1,0 +1,41 @@
+# Is a crate the CLI pins exactly behind its newest release? Weekly (#2700).
+#
+# `ml-kem` is half of the key exchange every outbound connection offers first, and nobody has
+# audited it, so `yidam/cli/Cargo.toml` pins it with `=`. A fix in it reaches a connection only
+# when that line moves. Dependabot proposes the move, inside one weekly pull request that groups
+# every crate the CLI uses, so nothing says it is waiting when that request is.
+#
+# A red run here means: read what changed in `ml-kem`, then move the pin. It is not an
+# emergency, because a flaw in that half leaves a connection at X25519 strength.
+#
+# `scripts/crate-pin.sh` does the comparing, and `suite/crate_pin.rs` tests it. The index is
+# public, so nothing here holds a credential.
+
+name: Crate pins
+
+on:
+  schedule:
+    # Mondays 10:00 UTC, the last of the weekly runs: after `ci.yml` (06:00), the install
+    # channels (07:00), the macOS journeys (08:00) and the fuzzers (09:00).
+    - cron: '0 10 * * 1'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  ml-kem:
+    name: ml-kem is the newest release
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - name: Compare the pin with the crates.io index
+        run: |
+          set -euo pipefail
+          curl -fsS -m 30 --retry 3 -H 'User-Agent: yidam-ci (github.com/goedelsoup/yidam)' \
+            https://index.crates.io/ml/-k/ml-kem | scripts/crate-pin.sh ml-kem

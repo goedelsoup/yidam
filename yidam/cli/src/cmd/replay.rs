@@ -14,7 +14,7 @@
 //! `orphan-in` findings — so a row here and a finding there cannot disagree about what the
 //! graph looked like on a given day.
 
-use anyhow::Result;
+use anyhow::{Context, Result};
 use std::collections::BTreeMap;
 use std::fmt::Write as _;
 
@@ -64,8 +64,9 @@ struct ReplayReport<'a> {
     replay: &'a [ReplayRow],
 }
 
-/// Reconstruct the series. One row per commit that touched the corpus.
-pub(crate) fn collect(root: &std::path::Path) -> Vec<ReplayRow> {
+/// Reconstruct the series, or say why git could not read it. One row per commit that touched
+/// the corpus.
+pub(crate) fn collect(root: &std::path::Path) -> Result<Vec<ReplayRow>> {
     let mut rows = Vec::new();
     super::lint::history::replay(root, |f| {
         let mut by_class: BTreeMap<String, ClassRow> = BTreeMap::new();
@@ -109,8 +110,8 @@ pub(crate) fn collect(root: &std::path::Path) -> Vec<ReplayRow> {
             orphans,
             by_class,
         });
-    });
-    rows
+    })?;
+    Ok(rows)
 }
 
 /// Keep `n` rows, evenly spaced, always including the first and last.
@@ -228,7 +229,7 @@ pub fn replay(
     every: usize,
 ) -> Result<()> {
     let root = crate::paths::resolve_root(root)?;
-    let rows = collect(&root);
+    let rows = collect(&root).context("git could not be asked for the corpus's history")?;
     crate::report::finish(&root, format, ReplayReport { replay: &rows }, |r| {
         print!("{}", render(r.replay, every))
     })
@@ -492,7 +493,7 @@ mod tests {
             "establish: concept, named from the gauge's end",
         ]);
 
-        let rows = collect(root);
+        let rows = collect(root).unwrap();
         let by_class = &rows.last().expect("one commit touched the corpus").by_class;
         let concept = &by_class["concept"];
         assert_eq!(concept.uncited, 1, "the premise: nothing points at it");

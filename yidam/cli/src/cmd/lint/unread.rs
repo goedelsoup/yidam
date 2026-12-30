@@ -8,50 +8,34 @@
 use std::collections::BTreeSet;
 use std::path::Path;
 
-use anyhow::{Error, Result};
+use anyhow::Result;
 
 use crate::cmd::sangha::Resolution;
+pub(crate) use crate::git::asked::{asked, reason};
+pub(crate) use crate::git::said;
 
-/// A failure as a finding can carry it: the subcommand and git's own words.
-///
-/// The runner's error names the whole invocation, which holds the absolute path of the
-/// corpus. A finding's text is written into the baseline, where that path would differ on
-/// every machine. Where git died of an earlier failure, as a partial clone does when it cannot
-/// fetch, the last thing it said is the one about this call.
-pub(super) fn said(call: &str, why: &Error) -> Error {
-    let root = why.root_cause().to_string();
-    let words = root
-        .split_once(" failed: ")
-        .map_or(root.as_str(), |(_, w)| w)
-        .trim();
-    let last = words.rfind("\nfatal: ").map_or(words, |at| &words[at..]);
-    anyhow::anyhow!("`git {call}` failed: {}", last.trim())
+/// The inquiry branches, or why git could not list them.
+pub(crate) fn phase_refs(root: &Path) -> Result<Vec<crate::git::PhaseRef>> {
+    let read = crate::git::read_phase_refs(root).map_err(|why| said("for-each-ref", &why));
+    asked(root, read)
 }
 
-/// Why a check could not read what it asks about, on one line, or `None` where there was nothing
-/// to ask about.
+/// [`crate::git::history_is_whole`], or why git could not say.
 ///
-/// Outside a repository, and in one with no commit yet, git fails at everything and every
-/// record is a draft. That is not a failure to report. It is asked only once a call has failed,
-/// so a repository git reads pays nothing for it.
-pub(super) fn reason(root: &Path, why: &Error) -> Option<String> {
-    match has_history(root) {
-        Ok(false) => None,
-        Ok(true) | Err(_) => Some(crate::yaml_text::one_line(&format!("{why:#}"))),
+/// A repository git refuses reads there as one with no whole history, which is what a thin
+/// clone is. Asked only where it did, so a whole clone pays nothing for the difference.
+pub(crate) fn history_is_whole(root: &Path) -> Result<bool> {
+    if crate::git::history_is_whole(root) {
+        return Ok(true);
     }
+    let head = crate::git::names_commit(root, "HEAD").map_err(|why| said("rev-parse", &why));
+    asked(root, head).map(|_| false)
 }
 
-/// Whether there is a history to ask about: a repository whose `HEAD` names a commit.
-///
-/// A repository git refuses to open is an error and not one with no history. A checkout another
-/// user owns is that (`detected dubious ownership`), which a job in a container meets.
-fn has_history(root: &Path) -> Result<bool> {
-    match crate::git::names_commit(root, "HEAD") {
-        // Only where git looked and found no repository. A `.git` file that points at one which
-        // is gone says `not a git repository: <path>`, and that is a failure.
-        Err(why) if why.to_string().contains("not a git repository (or any") => Ok(false),
-        said => said,
-    }
+/// Every tracked path under `root`, or why git could not list them.
+pub(crate) fn tracked(root: &Path) -> Result<Vec<String>> {
+    let listed = crate::git::Git::new(root).arg("ls-files").nul_fields();
+    listed.map_err(|why| said("ls-files", &why))
 }
 
 /// The seats the working tree names, by branch: each registry row, and each tip a record read.

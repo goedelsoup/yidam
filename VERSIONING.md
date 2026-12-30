@@ -559,6 +559,44 @@ The gate is not exactly the rule:
 
 Review and `mise run fleet-check` hold the last two.
 
+### A one-time migration is carried for twelve minor releases
+
+`yidam migrate` holds two kinds of operation (#2702). The ones that change a class are permanent:
+an ontology changes for as long as it is used. The others are **one-time lifts**. Each moves a
+corpus off a shape an earlier release wrote, and a corpus runs it once.
+
+A lift is carried for twelve minor releases, counting the one that introduced it. The next minor
+release removes it. A lift introduced in `cli/v0.12.0` is last carried in the `0.23` series, and
+`cli/v0.24.0` is the first release without it. A patch release never removes one. A new major
+release may remove any lift, and its upgrade notes say which.
+
+**The window is keyed on the release a repository pins.** That is the `release` field of
+`.yidam.toml`. A repository pinned inside a lift's window has a binary that carries the lift. One
+that upgrades across the removal installs the last release that carried it, runs the lift there,
+and goes on. Twelve minors is long enough that a repository re-vendored once in the window never
+meets this.
+
+Four things hold it:
+
+- **The release that introduced each lift** is in `LIFTS`, in
+  `yidam/cli/src/cmd/migrate_lifts.rs`. Every operation's `lifts` answers into it, and the
+  compiler holds that: an operation that does not answer does not build.
+- **The window** is `overdue`, in the same file. The test `no_lift_is_carried_past_its_window`
+  fails once this crate's version is past a lift's window. Its message names what to delete and
+  what to record.
+- **What was removed** is `RETIRED`, in the same file: a name, the release that introduced it,
+  and the last release that carried it. Review holds it. The gate's message asks for the record.
+- **The upgrade path** is `yidam doctor`'s `retired` check, which reads `RETIRED` and the pin.
+  Its tests hold it.
+
+**A removal owes an upgrade note** that names the last release to carry the lift, like any other
+removed name.
+
+**A lift past its window may be held**, by one line in `LIFTS` that names the issue removing it and
+the last release allowed to carry it. A hold on a lift that is not yet due is refused, and a hold
+expires when the crate's version passes that release. Six lifts were past the window on the day it
+was decided. They are held until `cli/v0.38.0`, and their removal is #3229.
+
 ### Pinning in derived repos
 
 Nothing new in `.yidam.toml`. The CLI is already pinned by the `commit` field that records
@@ -610,10 +648,16 @@ minor there. The contract becomes 1.0.0 in the release that makes the CLI 1.0.0.
 contract major needs a CLI major, because `serve` broke. A CLI major needs no contract major.
 
 `yidam/cli/tests/gates/mcp_contract_bump.rs` compares `tools.json` with its copy at the last
-`cli/v*` tag. It refuses a removed tool, argument, result key or refusal code, a changed tier,
-and a newly required argument, unless the version moved in the breaking position. From 1.0.0 it
-also refuses an addition under a patch. It reads names and not meanings: a change of type, or of
-what an answer means, is for whoever makes the bump to place in the table.
+`cli/v*` tag. It refuses each of these unless the version moved in the breaking position:
+
+- a removed tool, argument, result key, refusal code or capability key, and a changed tier
+- a newly required argument, and a result key that is no longer always sent
+- a replaced `type`, an argument that accepts less, and a result that may hold more
+- an undeclared argument that was accepted and is now refused
+
+From 1.0.0 it also refuses an addition under a patch. It reads structure and not meanings. A
+refusal added for a call that used to work, or a change in what an answer means, is for whoever
+makes the bump to place in the table.
 
 ---
 

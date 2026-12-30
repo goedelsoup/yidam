@@ -179,7 +179,7 @@ Read-only, and they [exit 1](#exit-codes) on a problem — which is what makes t
 | Flag | Effect |
 |---|---|
 | `--commits` | Also check the git log against the [commit vocabulary](what-yidam-is.md#two-kinds-of-commits-and-no-others) |
-| `--range <RANGE>` | Restrict `--commits` to a revision range, e.g. `main..HEAD` |
+| `--range <RANGE>` | Restrict `--commits` to a revision range, e.g. `main..HEAD`. One that names no commit here is refused |
 | `--explain` | Print each check's rationale beside its findings |
 | `--warn` | Report findings but always exit 0 |
 | `--bless` | Rewrite `.yidam/lint-baseline.yml` from this run instead of gating on it |
@@ -839,6 +839,8 @@ has drifted is owed a look. So the command writes nothing and exits zero. Anythi
 arrives through [the policy layer](#the-rules-this-repository-writes-about-itself), visible as
 an override.
 
+It exits 2 only where git could not give it the history. It says why and prints no counts.
+
 **Vintage is never reported as divergence.** Every consumer reads the kuten and the prelude
 this repository *vendored*, not the current ones. A repository whose vendored `GRAPH.md` has no
 `phase` verb has not stopped running phases. It never could, and the check says so.
@@ -883,8 +885,9 @@ The last is a warning, the same one `kuten check` and `doctor` give.
 `--brief` adds four questions a person answers. Nothing scores them.
 
 **It writes nothing and exits zero however it reads.** A kuten binds nobody. A score that gated
-would be a gate decided by one. It refuses exactly once. A range spanning a kuten revision has
-no single set of criteria. It names both revisions and stops.
+would be a gate decided by one. It refuses in one case. A range spanning a kuten revision has
+no single set of criteria. It names both revisions and stops. It also exits 2, with the reason,
+where git could not give it the range.
 
 ### `due` is not `doctor`, and the difference is the point
 
@@ -1118,8 +1121,13 @@ stay. The body gains a `Regen:` trailer naming the generators. It refuses a merg
 ref holds, and a block file with uncommitted edits. A pushed commit gets `--commit` instead.
 `yidam run` folds on its own: each `compute:` commit carries the blocks stale against it.
 
-The practice block reads the history before the commit that carries it. Folded into HEAD, it reads
-HEAD's parents. Written but not committed, it reads HEAD, and the other parent during a merge.
+The practice block reads the history before the commit that carries it, and names the commit it
+reads through. Folded into HEAD, that is HEAD's parents. Written but not committed, it is HEAD, and
+the other parent during a merge. Written on any branch but the base branch, it is where the branch
+left the base branch. A pull request's own commits are then not in the table until they land, so
+no merge button moves it. The base branch is `origin/HEAD`, else the first of `origin/main`,
+`origin/master`, `main` and `master`. `regen --check` holds the block to the commit it names. It
+does not ask for a newer one, and `yidam regen` writes it.
 
 **A merge conflict inside a block is resolved by regenerating it.** Two branches that each add a
 node conflict in the node index, and neither side is right. Run `yidam regen --resolve`:
@@ -1164,6 +1172,12 @@ held. None of it is in a commit. So the gate passed or failed on what a machine 
 neither artifact and never saw it. The three blocks now hold a pointer. The measurements stay in
 the commands: `index status`, `bundle-status`, `doctor` and `due`.
 
+A count of expired sources broke it too. It is measured against today's date, so it changes on a
+later day with no commit. A source with no `retrieved:` is dated by the last commit to touch it. A
+squash merge gives the same tree a new date, and so could change the count. The `status` block now
+holds the number of sources only. `yidam status` still prints the count, and `yidam status --format
+json` carries it as `catalog_expired`. `doctor`, `due` and `lint`'s `catalog-expired` report it too.
+
 Depth is the other half. `genesis` reads the repository's first commit, which a shallow clone does
 not have. Git names the boundary commit a root instead. `yidam regen` refuses in a shallow clone
 rather than writing that date. Check out with `fetch-depth: 0`, or run `git fetch --unshallow`.
@@ -1194,7 +1208,7 @@ only mean to read. `yidam doctor` is the read-only check.
 | `phases` | Active inquiry phases — `ma/*`, `rigpa/*` and `phase/*` branches. `State` is `active`, `interrupted`, `settled`, `rewritten` or `position`. `Source` says which evidence decided it |
 | `replay` | Corpus health reconstructed across the repository's whole history. `--every` |
 | `cohort <repo>…` | What a set of derived repositories says about the prelude they inherited: per norm, how many kept it. `--paths` |
-| `intersect <sub>` * | A dependency's rules read against a corpus through a role ([RFC-0079](rfcs/0079-rules-read-another-corpus-through-a-role.md)). `run <name>` reports which nodes each norm applies to, the verdict of each norm's `judges` module on each of them, the quantities its `measures` script gives them, and every gap the binding leaves. A role may declare `[norms.parameters]`, numbers a norm holds as its own properties ([RFC-0087](rfcs/0087-a-formula-reads-its-parameters-from-its-norm.md)). The norm's script reads them beside `selected`, and its row lists them as `parameters`. A role may also name a `reads` property under `[norms]`, where a norm lists the role properties its rule reads. A class that leaves one unbound is `unasked`, and the norm is `partial` ([RFC-0079 §4](rfcs/0079-rules-read-another-corpus-through-a-role.md#4-translating-selects)). It writes nothing unless `--land` is given; `run <name> --land` commits the rows as `.yidam/runs/intersect/<name>/record.json`, each with the files and pins it rests on, and is refused unless every seat is pinned or committed ([the landed record](rfcs/0079-rules-read-another-corpus-through-a-role.md#amendment--the-landed-record-2026-12-05)). A binding may read several layers. Each is evaluated alone, and `[[precedence]]` marks a verdict `preempted_by` without removing it, and a quantity on a node both sides measure. A side that names only a layer stands for the norm of the same name as the other side's, whatever its class. An unrelated norm preempts nothing ([RFC-0079](rfcs/0079-rules-read-another-corpus-through-a-role.md#amendment--a-bare-layer-name-pairs-norms-by-name-2026-12-25)). To pair two norms of different names, name a norm on each side as `<layer>:<norm>`. Names match exactly, by case and by separator. An entry that pairs no norm at all prints a warning on stderr and changes no exit status. Entries that preempt each other in a circle are refused, and the command exits 2. A narrower entry against a wider one on the same norm is a circle, not an exception ([RFC-0079](rfcs/0079-rules-read-another-corpus-through-a-role.md#amendment--precedence-may-not-form-a-circle-2026-12-25)). Nodes two layers select with no precedence are listed under `overlaps`. A `violated` verdict leaves the exit status at zero. A binding with `fail_on_violated = true` above its `[subject]` makes `run` exit 1 on one instead, after the whole report is printed and any record is landed. The report then lists each as `violations`, with its layer, norm and node. A verdict that is `preempted_by` another does not count, whatever the other says, `undetermined` included ([RFC-0079](rfcs/0079-rules-read-another-corpus-through-a-role.md#amendment--a-binding-may-fail-on-a-violated-verdict-2026-12-25)). `check [name]` also runs every role against its fixtures and every `_test.rego`, and fails on a gap. A module or script whose rows change with how the subject was encoded is a failure, and gives no rows. A build without `calculators-gluon` reports a measure as `declined` and does not fail. `diff <name> <base>..<head>` reads the binding at two commits of the host, checking neither out ([RFC-0085](rfcs/0085-a-change-is-read-at-two-revisions.md)). It lists each seat, and whether it moved. Each layer lists its bound nodes as `entered`, `left`, `moved` and `carried`. A `moved-from:` that pairs nothing is listed under `unresolved_moves`. It refuses a live path seat. A pinned path seat whose pin moved is read at each pin, from its sibling. Each read is held to that commit's lock. A fetched bundle is read only from its installed copy. A bundle pin that moved is refused, naming the archive that is missing. It evaluates each commit as `run` does, and joins the two on identity. Each norm lists the nodes it `applies` to at one commit only, and each verdict and quantity that differs. A row with no value at one commit says why: `absent`, `not-selected`, `not-evaluated` or `no-value`. The gaps are listed as `opened` and `closed`. A norm that failed at either commit is not joined, and neither is its own gap. It exits non-zero on a load error or a failure at either commit, and names the commit. A transition to `violated` leaves the exit status at zero. It writes nothing. `collate <name>` reads one role against many corpora and prints one table, a row per norm and a column per seat ([RFC-0086](rfcs/0086-a-role-is-read-against-many-subjects.md)). A collation is a file beside the bindings with `[template]` and `[[seats]]`, each seat with its own maps. Each column is what `run` would say of that seat alone. A norm a seat cannot be asked is `unaligned`, and has no count. A seat that cannot be read has its cells withheld, and a failure names it. It exits non-zero on a load error, a seat not read, or a rule failure, and not on a gap. `run` refuses a collation, and `collate` a binding. `check` reads every collation too. It writes nothing unless `--land` is given; `collate <name> --land` commits the table as `.yidam/runs/intersect/<name>/record.json`, a row per cell with the files and pins it rests on. It is refused unless every seat is pinned or committed and every cell was evaluated ([the Phase 6 amendment](rfcs/0086-a-role-is-read-against-many-subjects.md#amendment--a-collation-is-landed-whole-and-runs-one-pod-per-seat-2026-12-21)) |
+| `intersect <sub>` * | A dependency's rules read against a corpus through a role ([RFC-0079](rfcs/0079-rules-read-another-corpus-through-a-role.md)). `run <name>` reports which nodes each norm applies to, the verdict of each norm's `judges` module on each of them, the quantities its `measures` script gives them, and every gap the binding leaves. A role may declare `[norms.parameters]`, numbers a norm holds as its own properties ([RFC-0087](rfcs/0087-a-formula-reads-its-parameters-from-its-norm.md)). The norm's script reads them beside `selected`, and its row lists them as `parameters`. A role may also name a `reads` property under `[norms]`, where a norm lists the role properties its rule reads. A class that leaves one unbound is `unasked`, and the norm is `partial` ([RFC-0079 §4](rfcs/0079-rules-read-another-corpus-through-a-role.md#4-translating-selects)). It writes nothing unless `--land` is given; `run <name> --land` commits the rows as `.yidam/runs/intersect/<name>/record.json`, each with the files and pins it rests on, and is refused unless every seat is pinned or committed ([the landed record](rfcs/0079-rules-read-another-corpus-through-a-role.md#amendment--the-landed-record-2026-12-05)). A binding may read several layers. Each is evaluated alone, and `[[precedence]]` marks a verdict `preempted_by` without removing it, and a quantity on a node both sides measure. A side that names only a layer stands for the norm of the same name as the other side's, whatever its class. An unrelated norm preempts nothing ([RFC-0079](rfcs/0079-rules-read-another-corpus-through-a-role.md#amendment--a-bare-layer-name-pairs-norms-by-name-2026-12-25)). To pair two norms of different names, name a norm on each side as `<layer>:<norm>`. Names match exactly, by case and by separator. An entry that pairs no norm at all prints a warning on stderr and changes no exit status. Entries that preempt each other in a circle are refused, and the command exits 2. A narrower entry against a wider one on the same norm is a circle, not an exception ([RFC-0079](rfcs/0079-rules-read-another-corpus-through-a-role.md#amendment--precedence-may-not-form-a-circle-2026-12-25)). Nodes two layers select with no precedence are listed under `overlaps`. A `violated` verdict leaves the exit status at zero. A binding with `fail_on_violated = true` above its `[subject]` makes `run` exit 1 on one instead, after the whole report is printed and any record is landed. The report then lists each as `violations`, with its layer, norm and node. A verdict that is `preempted_by` another does not count, whatever the other says, `undetermined` included ([RFC-0079](rfcs/0079-rules-read-another-corpus-through-a-role.md#amendment--a-binding-may-fail-on-a-violated-verdict-2026-12-25)). `check [name]` also runs every role against its fixtures and every `_test.rego`, and fails on a gap. A module or script whose rows change with how the subject was encoded is a failure, and gives no rows. A build without `calculators-gluon` reports a measure as `declined` and does not fail. `diff <name> <base>..<head>` reads the binding at two commits of the host, checking neither out ([RFC-0085](rfcs/0085-a-change-is-read-at-two-revisions.md)). It lists each seat, and whether it moved. Each layer lists its bound nodes as `entered`, `left`, `moved` and `carried`. A `moved-from:` that pairs nothing is listed under `unresolved_moves`. It refuses a live path seat. A pinned path seat whose pin moved is read at each pin, from its sibling. Each read is held to that commit's lock. A fetched bundle is read only from its installed copy. A bundle pin that moved is refused, naming the archive that is missing. It evaluates each commit as `run` does, and joins the two on identity. Each norm lists the nodes it `applies` to at one commit only, and each verdict and quantity that differs. A row with no value at one commit says why: `absent`, `not-selected`, `not-evaluated` or `no-value`. The gaps are listed as `opened` and `closed`. A norm that failed at either commit is not joined, and neither is its own gap. A `missing-property` gap it found at the other commit only is listed under its failure as `withheld`, unless a norm that did not fail selects the node there. It exits non-zero on a load error or a failure at either commit, and names the commit. A transition to `violated` leaves the exit status at zero. It writes nothing. `collate <name>` reads one role against many corpora and prints one table, a row per norm and a column per seat ([RFC-0086](rfcs/0086-a-role-is-read-against-many-subjects.md)). A collation is a file beside the bindings with `[template]` and `[[seats]]`, each seat with its own maps. Each column is what `run` would say of that seat alone. A norm a seat cannot be asked is `unaligned`, and has no count. A seat that cannot be read has its cells withheld, and a failure names it. It exits non-zero on a load error, a seat not read, or a rule failure, and not on a gap. `run` refuses a collation, and `collate` a binding. `check` reads every collation too. It writes nothing unless `--land` is given; `collate <name> --land` commits the table as `.yidam/runs/intersect/<name>/record.json`, a row per cell with the files and pins it rests on. It is refused unless every seat is pinned or committed and every cell was evaluated ([the Phase 6 amendment](rfcs/0086-a-role-is-read-against-many-subjects.md#amendment--a-collation-is-landed-whole-and-runs-one-pod-per-seat-2026-12-21)) |
 | `decisions-log` | Decision records in `.yidam/decisions/`, newest first. Prints the `<!-- REGEN: yidam decisions-log -->` block; `regen decisions-log` writes it where that directory has a README carrying one *(no flags)* |
 | `sangha` | Electors, positions, and settled resolutions |
 | `vocabulary` | The closed commit vocabulary. `--check <subject>` tests a subject line before the commit exists, and exits 1 on a violation. A subject git wraps is judged by what it holds: the reverted subject inside `Revert "…"` or `Reapply "…"`, the target after `fixup!` or `squash!`, and an `amend!`'s replacement subject. A merge in progress and a change staging only `[object] paths` are exempt |
@@ -1530,6 +1544,29 @@ record of what they touched.
 | `pins` | Pin each `file` location to the commit its entry's prose dates a read at |
 | `used-by` | Delete every catalog entry's `used-by:` list, and record what it named that cites nothing |
 
+The last seven change no class. Each is a **one-time lift**. It moves a corpus off a shape an
+earlier release wrote, and a corpus runs it once. `scaffold` is the exception in part, because its
+`--entry` installs stay.
+
+A lift is carried for twelve minor releases, counting the one that introduced it. The next minor
+release drops it. Every lift in the table reaches the end of that window by `cli/v0.39.0`. Run any
+your corpus still needs before you upgrade past the `0.38` series.
+
+| Lift | Introduced in |
+|---|---|
+| `references` | `cli/v0.12.0` |
+| `findings` | `cli/v0.13.0` |
+| `routes` | `cli/v0.16.0` |
+| `scaffold`, the `ci.yml` and `CLAUDE.md` regions | `cli/v0.17.0` |
+| `locations` | `cli/v0.19.0` |
+| `scaffold`, the hooks in `.claude/settings.json` | `cli/v0.24.0` |
+| `pins` | `cli/v0.27.0` |
+| `used-by` | `cli/v0.27.0` |
+
+After a lift is dropped, `yidam doctor` reads the release your `.yidam.toml` pins. Its `retired`
+check names the last release that carried the lift. Install that release, run the lift, commit,
+and upgrade again. [Versioning](versioning.md) states the rule.
+
 `retype` converts an instance value where the two types differ only in how the value is
 written. A `number` is an unquoted YAML number. So retyping to `number` unquotes `"24"`, and
 retyping to `string` quotes a bare `24`. Each is a repair `property-type` already names. A value
@@ -1835,6 +1872,17 @@ Blessing a finding is this corpus answering for it, so its question closes. If t
 finding fails the gate again and `propose` asks again. A class file is held to more: a blessing does
 not close a question there.
 
+#### A question in a decision record
+
+A decision record in `.yidam/decisions/*.yml` takes a question too, under `yidam:`. It is asked and
+closed as one on a node is.
+
+The rest of the file is yours. `propose` never removes a record you wrote or edited. It adds nothing to
+a `yidam:` block that you wrote in, such as one with a comment. The run lists the finding instead, with
+the reason. `yidam cluster land --drafts` refuses a draft that changes anything else in the file.
+
+`yidam open-questions` and the `questions` clock do not read decision records.
+
 ### Reviewing what `propose` drafted
 
 [Inside a proposal](inside-a-proposal.md) walks through a review in a disposable repository.
@@ -2068,6 +2116,38 @@ the caller's environment. Everything else is cleared, credentials included. A st
 another variable names it in `pass_env`, for example `pass_env = ["AWS_PROFILE"]`. A name listed
 there is handed on even when it is a credential. A typed calculator is handed no environment, so
 it may not declare `pass_env`.
+
+A step's process has a deadline. It is ten minutes unless the capability declares another:
+
+```toml
+[capability.travel-tier]
+deadline_seconds = 7200
+```
+
+The step runs in a process group of its own. Past the deadline `yidam run` kills every process
+in that group. It then fails with exit code 2, and commits nothing for that step. The message
+names the step, the deadline, and how long the step ran. Steps earlier in the plan have landed.
+
+The step is over when its process has exited and its output has closed. A job the step started
+and left running holds that output open. So the deadline covers that job too, and the kill
+reaches it. A process that left the group, with `setsid`, is not reached.
+
+If `yidam run` is interrupted, a watcher process ends the step's group. It asks first, and kills
+two seconds later. It needs `sh`.
+
+On Windows there is no group and no watcher. The step's own process is killed at the deadline.
+What it started runs on. The run still fails at the deadline, and does not wait for those.
+They inherit the pipe `yidam run` writes to, if it has one. A program reading that pipe to its
+end waits for them.
+
+`deadline_seconds` is a whole number of seconds above zero. Any other value is refused when the
+manifest loads. A typed calculator is no process, so it may not declare one. Its `calls` budget
+bounds it. An elector that `yidam dispatch` runs has no deadline.
+
+**A local `yidam run` executes the corpus's code as you.** The scratch directory, the cleared
+environment and the deadline catch mistakes. None of them is a sandbox. A step can read and
+write whatever your account can, and reach the network. For a corpus you did not write, run it
+on [a cluster](cluster-runs.md). A pod and a network policy contain each step there.
 What the step wrote lands on the current branch, with a receipt at `.yidam/runs/<step>.yml`.
 The receipt names the input commit and every digest.
 
@@ -2192,9 +2272,9 @@ editing a typed calculator makes its step stale, exactly as it does for the shel
 `calls` caps how many calls the script may make. Omitted, the binary's default applies. A
 calculator that does not finish is refused rather than warned about.
 
-**The arm is outside the default build.** The downloaded binary parses this declaration and plans
-it. It then declines the step by name, and says which feature would run it. A corpus that wants the
-downloaded binary to run it writes the sequence form.
+**The arm is a feature, and the released binary has it from `cli/v0.38.0`.** A build without it
+parses this declaration and plans it. It then declines the step by name, and says which feature
+would run it. A corpus that must run on such a build writes the sequence form.
 
 ### What a run computes, and how it reaches a search
 
@@ -2816,8 +2896,8 @@ resolves to. The binary parses that response as JSON, XML or CSV, by the scheme'
 `catalog extract` records. `source check` admits each transform and runs it over the scheme's
 fixtures. A `then` that reads `describe.<key>` must be answered by at least one fixture.
 
-Transforms need the `source-transforms` feature. A build without it checks the rest of the
-pack and says it did not check the transforms. `catalog extract` reports each reading it could
+Transforms need the `source-transforms` feature, which the released binary includes. A build
+without it checks the rest of the pack and says it did not check the transforms. `catalog extract` reports each reading it could
 not take as skipped.
 
 A pack may declare one search endpoint. `source search` asks it:
@@ -3452,6 +3532,26 @@ it, so every arm's recall falls for a reason that is not the arm's. The report n
 the goal, and `--format json` lists it in `expect_missing`. The scores are printed and counted in the
 means as before, and the run still exits zero.
 
+### What `lint` holds a goal set to
+
+Where `.yidam/bench/goals.yml` exists, `yidam lint` holds each goal's `expect` to the corpus. You do
+not have to run `bench` to learn that a goal is stale.
+
+| Check | Level | What it reports |
+|---|---|---|
+| `goal-node-missing` | Warn, and Error from `cli/v0.39.0` | A goal expects a node that does not exist |
+
+The finding gives the goal, the node and its line. Correct the id, or remove the goal.
+
+- **A node that does not parse is not missing.** `malformed-yaml` reports it.
+- **A goal may name a node of a dependency**, as `pkg::class/name` or by its path under
+  `.yidam/tonpa/`. It is reported where the installed copy has no such node, or where nothing
+  declares the package. A declared package that is not installed here gives no finding.
+- **A file `bench` would refuse is one finding of this check.** No other check reads `goals.yml`.
+- **A negative goal names no node**, so there is nothing to hold.
+
+`rename` and `migrate` edit `expect` with the node, so neither leaves a finding.
+
 ### What `lint` holds a question set to
 
 `.yidam/bench/questions.yml` holds questions with the nodes a correct answer cites. No command
@@ -3521,7 +3621,8 @@ the commit the relationship has stood undeclared from, with the corpus-touching 
 after it. It is left out where history cannot say: outside git, and in a shallow or partial
 clone.
 
-An unused declaration carries the `review` state `graph` reports for it. An `unattested`
+An unused declaration carries the `review` state `graph` reports for it. The text puts the
+[agents its commit names](configuration.md#which-co-authors-are-agents) after it. An `unattested`
 edge nothing authors is one somebody wrote and the corpus never took up. `--class` narrows
 the report to one class, and the totals with it.
 
@@ -3596,8 +3697,11 @@ also refuses, before writing anything, where git ignores one of the example's fi
 names each file and the rule (#2869). An
 unknown name is refused with the names the binary carries.
 
-`clone` copies everything except the top-level paths `NOT_INHERITED` names in `cmd/clone.rs`.
-Two of them are `docs/` and `examples/`. The documentation here describes yidam itself. An example
+`clone` copies the top-level paths `INHERITED` names in `cmd/payload.rs`, and no others (#2710).
+`NOT_INHERITED`, beside it, names the paths known to be withheld. A gate holds every path at the
+template root to one of the two lists. When `--ref` names a commit with a root path in neither
+list, `clone` leaves it behind and prints its name.
+Two of the withheld paths are `docs/` and `examples/`. The documentation here describes yidam itself. An example
 is a whole foreign corpus that a new repository should not be born holding. The rest is machinery
 this repository runs against itself. Also excluded: its installer, release and render scripts, its
 packaging and its `.github/`. So are its plugin manifest, its editor launch configuration and its

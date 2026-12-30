@@ -194,8 +194,8 @@ impl Route {
 /// # Parsed in every build, evaluated in one
 ///
 /// **This enum is not behind `calculators-gluon`, and that is the whole of the arm's
-/// compatibility story.** The feature is outside the default set and the released binary is the
-/// default set, so the overwhelmingly common reader of a manifest declaring a typed calculator is
+/// compatibility story.** The feature was outside the default set until #2834, and a build can
+/// still leave it out, so a reader of a manifest declaring a typed calculator may be
 /// a build that cannot run one. A binary that could not *parse* the declaration would refuse the
 /// whole manifest — `yidam lint`, `yidam log`, `crates-index`, every surface that loads it — over
 /// a step it was never going to invoke, which is [`Kind::Featurizer`]'s lesson one field across:
@@ -528,7 +528,22 @@ pub struct Capability {
     /// committed declaration is the consent that the caller's shell alone never gave (#2237).
     #[serde(default)]
     pub pass_env: Vec<String>,
+    /// How many seconds this step's process may run before it is killed (#2698).
+    ///
+    /// Absent, a local `yidam run` allows [`DEFAULT_DEADLINE_SECONDS`]. A step that legitimately
+    /// runs longer says so here. Past the deadline the process is killed with its process group,
+    /// the run fails naming the step, and nothing is committed. Only an argv step has a process:
+    /// a typed calculator is bounded by its call budget, and declaring this beside one is refused.
+    ///
+    /// Not `[capability.<name>.cluster] deadline_seconds`, which bounds the pod a cluster gives
+    /// the step. In a pod this key holds as well where it is declared, and the default does not
+    /// apply.
+    #[serde(default)]
+    pub deadline_seconds: Option<u64>,
 }
+
+/// The deadline of a step that declares none, in seconds: ten minutes (#2698).
+pub const DEFAULT_DEADLINE_SECONDS: u64 = 600;
 
 impl Capability {
     /// Where a commit this capability authors goes — see [`Route`].
@@ -807,6 +822,20 @@ fn validate(name: &str, cap: &Capability, registers: &Registers) -> Result<()> {
         bail!(
             "capability `{name}` declares `pass_env`, but its `run` is a typed calculator, which \
              is evaluated in this process and handed no environment at all — remove `pass_env`"
+        );
+    }
+    if cap.deadline_seconds == Some(0) {
+        bail!(
+            "capability `{name}` declares `deadline_seconds = 0` in .yidam/capabilities.toml, \
+             which would kill the step before it starts — leave `deadline_seconds` out to take \
+             the default of {DEFAULT_DEADLINE_SECONDS} s, or declare how long the step may run"
+        );
+    }
+    if cap.run.gluon().is_some() && cap.deadline_seconds.is_some() {
+        bail!(
+            "capability `{name}` declares `deadline_seconds` in .yidam/capabilities.toml, but \
+             its `run` is a typed calculator, which is no process and is bounded by its call \
+             budget — remove `deadline_seconds`, and declare `calls` in `run` to change the budget"
         );
     }
     if let Some((script, calls)) = cap.run.gluon() {
@@ -1365,6 +1394,7 @@ verb   = "compute"
             cluster: None,
             stamps_input_commit: vec![],
             pass_env: vec![],
+            deadline_seconds: None,
         };
         for verb in yidam_core::git::OPERATIONAL_VERBS {
             assert_eq!(cap(verb).route(), Route::Branch, "{verb}");
@@ -1492,6 +1522,31 @@ verb   = "compute"
                 "{bad}: {err}"
             );
         }
+    }
+
+    /// #2698: a deadline is a whole number of seconds above zero, on a step that is a process.
+    /// Each refusal names the file and the key.
+    #[test]
+    fn a_deadline_is_seconds_above_zero_on_an_argv_step() {
+        let ok = format!("{CALC}deadline_seconds = 7200\n");
+        assert_eq!(
+            Manifest::parse(&ok, &corpus_only())
+                .unwrap()
+                .get("low-flow")
+                .unwrap()
+                .deadline_seconds,
+            Some(7200)
+        );
+        let none = Manifest::parse(CALC, &corpus_only()).unwrap();
+        assert_eq!(none.get("low-flow").unwrap().deadline_seconds, None);
+        for bad in ["0", "-5", "1.5", "\"soon\"", "true", "[600]"] {
+            let err = parse_err(&format!("{CALC}deadline_seconds = {bad}\n"));
+            assert!(err.contains(".yidam/capabilities.toml"), "{bad}: {err}");
+            assert!(err.contains("deadline_seconds"), "{bad}: {err}");
+        }
+        let typed = parse_err(&format!("{TYPED}deadline_seconds = 600\n"));
+        assert!(typed.contains("typed calculator"), "{typed}");
+        assert!(typed.contains("deadline_seconds"), "{typed}");
     }
 
     /// RFC-0082: `pass_env` names variables, once each, and never one the contract sets.
@@ -1868,6 +1923,7 @@ verb = "compute"
 after = ["fetch"]
 ageing_days = 30
 pass_env = ["TOKEN"]
+deadline_seconds = 900
 stamps_input_commit = ["exports/a.json"]
 
 [capability.low-flow.cluster]

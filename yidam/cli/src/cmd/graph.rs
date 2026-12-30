@@ -397,7 +397,7 @@ pub(crate) fn graph_data(read: &Corpus) -> GraphReport {
 pub(crate) fn graph_data_reviewed(read: &Corpus) -> GraphReport {
     graph_data_with(
         read,
-        &crate::cmd::review::reviews(read.root(), read.classes()),
+        &crate::cmd::review::reviews(read.root(), read.classes()).warned(),
     )
 }
 

@@ -169,7 +169,7 @@ pub(super) fn step_in(
     )?;
 
     exec::check_tables_read(&inputs)?;
-    let produced = exec::invoke(cap, &inputs, name, input)?;
+    let produced = exec::invoke_in_pod(cap, &inputs, name, input)?;
     exec::check_declared(cap, &produced.outputs)?;
     exec::check_tables_written(&inputs.tables, &produced.outputs)?;
     // The same reading `yidam run` gives a step's outputs, against the commit this one is

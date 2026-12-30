@@ -688,15 +688,13 @@ No file, process, environment, network or `debug` module is reachable.
 A script that invokes any macro is refused before it runs.
 A call budget stops a script that loops.
 
-### Build with transforms
+### Builds without transforms
 
-Transforms need the `source-transforms` feature. The released binary does not include it.
+Transforms need the `source-transforms` feature. The released binary includes it from `cli/v0.38.0`.
+An earlier release does not, and neither does a source build that leaves the feature out.
+`yidam --version` lists the features a binary was built with.
 
-```sh
-cargo install --git https://github.com/goedelsoup/yidam --locked --features source-transforms yidam
-```
-
-`--features full` includes it too. A build without it still checks the rest of each pack.
+A build without it still checks the rest of each pack.
 It reports one info finding per pack with transforms, saying they were not checked.
 `catalog extract` reports an artifact that needs a transform as skipped.
 
@@ -735,7 +733,8 @@ It verifies that:
 - no two enabled packs declare one scheme
 - every vendored pack has its pin, and every pin has its satisfying copy
 
-With `source-transforms`, it also admits each transform and runs it over its scheme's fixtures.
+It also admits each transform and runs it over its scheme's fixtures.
+A build without `source-transforms` skips that part and says so.
 Each `then` key must be yielded for at least one fixture.
 
 This list names the kinds of thing the check refuses, not each message. The check is the rule.
@@ -754,7 +753,7 @@ The scaffolded workflow does not run it. Add a step after the binary is installe
   run: yidam source check
 ```
 
-It exits nonzero on any error. Build with `source-transforms` there if your packs carry transforms.
+It exits nonzero on any error. A release before `cli/v0.38.0` does not check transforms there.
 
 ## Readings on an artifact
 

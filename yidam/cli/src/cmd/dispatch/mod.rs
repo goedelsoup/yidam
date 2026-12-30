@@ -474,12 +474,12 @@ fn tree_of(root: &Path, rev: &str) -> Option<String> {
 }
 
 /// The ref a seat is read from — local where there is one, else remote-tracking.
-fn seat_ref(root: &Path, name: &str) -> Option<String> {
+fn seat_ref(root: &Path, name: &str) -> anyhow::Result<Option<String>> {
     let branch = format!("ma/{name}");
-    crate::git::phase_refs(root)
+    Ok(crate::cmd::lint::unread::phase_refs(root)?
         .into_iter()
         .find(|r| r.name == branch)
-        .map(|r| r.git_ref)
+        .map(|r| r.git_ref))
 }
 
 // ── one seat ──────────────────────────────────────────────────────────────────
@@ -494,7 +494,13 @@ pub(crate) fn dispatch_seat(root: &Path, question: &str, name: &str, opts: &Opti
             "`{name}` is not a seat name — lowercase letters, digits and `-` only"
         ));
     }
-    let Some(git_ref) = seat_ref(root, name) else {
+    let found = match seat_ref(root, name) {
+        Ok(found) => found,
+        Err(why) => {
+            return report.refused(format!("git could not be asked for `ma/{name}`: {why}"))
+        }
+    };
+    let Some(git_ref) = found else {
         return report.refused(format!(
             "no `ma/{name}` branch — a seat is a branch and a row, and this one has no branch"
         ));
@@ -609,6 +615,7 @@ fn prepare(
         cluster: None,
         stamps_input_commit: vec![],
         pass_env: decl.pass_env.clone(),
+        deadline_seconds: None,
     };
     let inputs = match exec::materialize(root, tip, &cap) {
         Ok(i) => i,

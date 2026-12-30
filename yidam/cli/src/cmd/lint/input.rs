@@ -29,8 +29,15 @@ use crate::corpus::{Class, Corpus, DecisionRecord, Edges, Node, Overlay, Source}
 use super::{
     articles, asks, attest, calculators, checks, citations, commitments, deliberation, edge_claims,
     elector_receipt, independence, line_citations, lineage, local_citations, quotations, scope,
-    ttl, Options,
+    ttl, unread, Options,
 };
+
+/// The files [`Input::authored_text`] read, and why git could not name the rest where it could
+/// not (#3138).
+pub(crate) struct Authored<'a> {
+    pub(crate) files: Vec<(String, std::borrow::Cow<'a, str>)>,
+    pub(crate) unread: Option<String>,
+}
 
 /// The corpus, the options, and every reading the checks are answered from.
 ///
@@ -68,8 +75,8 @@ pub(crate) struct Input<'a> {
     standings: OnceLock<Vec<lineage::Standing>>,
     commitments: OnceLock<Vec<commitments::Commitments>>,
     prose_paths: OnceLock<Vec<PathBuf>>,
-    regen_files: OnceLock<Vec<(String, String)>>,
-    authored_text: OnceLock<Vec<(String, String)>>,
+    regen_files: OnceLock<Vec<(String, std::borrow::Cow<'a, str>)>>,
+    authored_text: OnceLock<Authored<'a>>,
     links: OnceLock<(Vec<checks::ProseLink>, Vec<checks::UnauthoredLink<'a>>)>,
     object_links: OnceLock<Vec<checks::ProseLink>>,
     stale_regions: OnceLock<Vec<&'a Region>>,
@@ -174,6 +181,11 @@ impl<'a> Input<'a> {
 
     pub(crate) fn root(&self) -> &'a Path {
         self.root
+    }
+
+    /// The unsaved buffers, for a check that reads a file outside the corpus.
+    pub(crate) fn overlay(&self) -> &'a Overlay {
+        self.overlay
     }
 
     /// `.yidam/catalog`, where an edge `source:` written as a bare stem resolves (#1158).
@@ -549,6 +561,16 @@ impl<'a> Input<'a> {
         })
     }
 
+    /// Reuse the graph's path index even when unsaved buffers follow the disk walk.
+    fn prose_text(&self, path: &Path) -> std::borrow::Cow<'a, str> {
+        if path.starts_with(self.corpus.dir()) {
+            if let Some(i) = self.edges().index_of(path) {
+                return std::borrow::Cow::Borrowed(&self.nodes()[i].text);
+            }
+        }
+        std::borrow::Cow::Owned(self.overlay.read(path))
+    }
+
     /// Every authored file the generators can write into (#524).
     ///
     /// The walk is the prose-link walk plus the repository README, which `yidam status` and
@@ -556,7 +578,7 @@ impl<'a> Input<'a> {
     /// contributes nothing, so a walk wider than the generators' own list costs a read and
     /// cannot miss a target — which a list copied from the ten `update_file_regen` call sites
     /// would.
-    pub(crate) fn regen_files(&self) -> &[(String, String)] {
+    pub(crate) fn regen_files(&self) -> &[(String, std::borrow::Cow<'a, str>)] {
         self.regen_files.get_or_init(|| {
             let readme = [self.root.join("README.md")];
             self.prose_paths()
@@ -570,7 +592,7 @@ impl<'a> Input<'a> {
                         .covering(rel)
                         .is_none_or(|r| r.kind.reportable())
                 })
-                .map(|(rel, p)| (rel, self.overlay.read(p)))
+                .map(|(rel, p)| (rel, self.prose_text(p)))
                 .collect()
         })
     }
@@ -591,10 +613,10 @@ impl<'a> Input<'a> {
     /// or vendored file is reportable, since a generator or an upstream can act on a finding
     /// in it. But what such a file says is not this repository saying it: the prelude names
     /// `decisions/ontology` in every derived corpus, whether or not that corpus has the record.
-    pub(crate) fn authored_text(&self) -> &[(String, String)] {
+    pub(crate) fn authored_text(&self) -> &Authored<'a> {
         self.authored_text.get_or_init(|| {
             let mine = |rel: &str| self.authorship.covering(rel).is_none();
-            let mut files: Vec<(String, String)> = self
+            let mut files: Vec<_> = self
                 .regen_files()
                 .iter()
                 .filter(|(rel, _)| mine(rel))
@@ -605,23 +627,21 @@ impl<'a> Input<'a> {
                 .iter()
                 .map(|(rel, _)| rel.clone())
                 .collect();
-            let tracked = crate::git::Git::new(self.root)
-                .args(["ls-files", "-z"])
-                .output()
-                .ok()
-                .filter(|out| out.status.success())
-                .map(|out| String::from_utf8_lossy(&out.stdout).into_owned())
-                .unwrap_or_default();
+            let (tracked, unread) = match unread::asked(self.root, unread::tracked(self.root)) {
+                Ok(tracked) => (tracked, None),
+                Err(why) => (Vec::new(), Some(why.to_string())),
+            };
             let mut rest: Vec<&str> = tracked
-                .split('\0')
-                .filter(|rel| !rel.is_empty() && !walked.contains(*rel) && mine(rel))
+                .iter()
+                .map(String::as_str)
+                .filter(|rel| !walked.contains(*rel) && mine(rel))
                 .collect();
             rest.sort_unstable();
             files.extend(
                 rest.into_iter()
-                    .map(|rel| (rel.to_string(), self.overlay.read(&self.root.join(rel)))),
+                    .map(|rel| (rel.to_string(), self.prose_text(&self.root.join(rel)))),
             );
-            files
+            Authored { files, unread }
         })
     }
 
@@ -651,7 +671,7 @@ impl<'a> Input<'a> {
                     continue;
                 }
                 let dir = p.parent().unwrap_or(self.root);
-                let links = checks::prose_links(&rel, dir, &self.overlay.read(p));
+                let links = checks::prose_links(&rel, dir, &self.prose_text(p));
                 match region {
                     Some(region) => theirs.extend(
                         links
@@ -844,9 +864,22 @@ impl<'a> Input<'a> {
     /// The domain articles, read from the genesis commit and evaluated (#593).
     pub(crate) fn article_checks(&self) -> &articles::Checks {
         self.article_checks.get_or_init(|| {
-            articles::checks(&articles::read(self.root, || {
+            let mut sealed = articles::read(self.root, || {
                 articles::input(self.sangha(), self.nodes(), self.edges())
-            }))
+            });
+            if let articles::Sealed::Read { rules, unread, .. } = &mut sealed {
+                // Asked only where a rule read the report, which is what walked the branches.
+                if let Some(why) = (!rules.is_empty())
+                    .then(|| self.sangha())
+                    .and_then(|s| s.unread.as_ref())
+                {
+                    unread.push(format!(
+                        "each rule was asked about a sangha report that says no branch is \
+                         present, because git could not list them: {why}"
+                    ));
+                }
+            }
+            articles::checks(&sealed)
         })
     }
 
