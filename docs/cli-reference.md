@@ -1467,7 +1467,7 @@ Each command's usage, arguments and flags are written from its `--help`:
 |---|---|
 | `<NODE>` | Node id, e.g. `concept/tailwater` or `concept/tailwater.yml` |
 | `--root <DIR>` | The corpus to act on. Defaults to `YIDAM_ROOT`, then to wherever this process started |
-| `--select <SELECT>` | Fields to print, comma-separated: id, class, label, description, links, aliases, origin, body (or content), properties.<name> |
+| `--select <SELECT>` | Fields to print, comma-separated: id, class, label, description, links, aliases, origin, body (or content), properties.&lt;name> |
 | `--format <FORMAT>` | Output format. `json` emits the machine-readable report contract (RFC-0016); `text` is unchanged and remains the default. Values: `text` (Human-readable prose, byte-identical to what this CLI has always printed), `json` (The machine-readable contract in this module). Default: `text` |
 
 `yidam claims [OPTIONS]`
@@ -1669,8 +1669,8 @@ Each command's usage, arguments and flags are written from its `--help`:
 | `<PROPERTY>` | The property to move |
 | `<TO>` | The class it moves to |
 | `--via <RELATIONSHIP>` | Follow only links by this relationship to find where a value goes |
-| `--assign <FROM=TO>` | Send one instance's value to a named instance of <TO>. Repeatable |
-| `--keep` | Leave the declaration on <FROM>, with every value that has no single destination |
+| `--assign <FROM=TO>` | Send one instance's value to a named instance of &lt;TO>. Repeatable |
+| `--keep` | Leave the declaration on &lt;FROM>, with every value that has no single destination |
 
 `yidam migrate move-edge [OPTIONS] <FROM> <RELATIONSHIP> <TO>`
 
@@ -1680,7 +1680,7 @@ Each command's usage, arguments and flags are written from its `--help`:
 | `<RELATIONSHIP>` | The relationship to move |
 | `<TO>` | The class it moves to |
 | `--via <RELATIONSHIP>` | Follow only links by this relationship to find where a link goes |
-| `--assign <FROM=TO>` | Send one instance's links to a named instance of <TO>. Repeatable |
+| `--assign <FROM=TO>` | Send one instance's links to a named instance of &lt;TO>. Repeatable |
 
 `yidam migrate remove-property <CLASS> <PROPERTY>`
 
@@ -1723,7 +1723,7 @@ Each command's usage, arguments and flags are written from its `--help`:
 | Argument or flag | Effect |
 |---|---|
 | `--dry-run` | Draft everything and write nothing |
-| `--force` | Replace an existing propose/<head> branch rather than refusing it |
+| `--force` | Replace an existing propose/&lt;head> branch rather than refusing it |
 | `--format <FORMAT>` | Output format. `json` emits the machine-readable report contract (RFC-0016); `text` is unchanged and remains the default. Values: `text` (Human-readable prose, byte-identical to what this CLI has always printed), `json` (The machine-readable contract in this module). Default: `text` |
 
 `yidam propose list [OPTIONS]`
@@ -1919,7 +1919,7 @@ Each command's usage, arguments and flags are written from its `--help`:
 
 | Argument or flag | Effect |
 |---|---|
-| `<NAME>` | The gather to run, as .yidam/gathers/<name>.toml names it |
+| `<NAME>` | The gather to run, as .yidam/gathers/&lt;name>.toml names it |
 | `--dry-run` | Ask every peer and report, writing no branch |
 | `--force` | Replace an existing gather branch at this HEAD that holds a different answer |
 | `--format <FORMAT>` | Output format. `json` emits the machine-readable report contract (RFC-0016); `text` is unchanged and remains the default. Values: `text` (Human-readable prose, byte-identical to what this CLI has always printed), `json` (The machine-readable contract in this module). Default: `text` |
@@ -1928,7 +1928,7 @@ Each command's usage, arguments and flags are written from its `--help`:
 
 | Argument or flag | Effect |
 |---|---|
-| `<QUESTION>` | The question, as the slug positions/<seat>-<question>.md is named by |
+| `<QUESTION>` | The question, as the slug positions/&lt;seat>-&lt;question>.md is named by |
 | `--seat <SEATS>` | A seat to dispatch, by name (`auditor` for `ma/auditor`); repeat for several |
 | `--dry-run` | Run every elector and report, writing no branch |
 | `--force` | Replace an existing proposal at this tip that holds a different position |
@@ -4494,7 +4494,7 @@ Each command's usage, arguments and flags are written from its `--help`:
 | `--token-budget <TOKENS>` | Approximate token budget for the llms format (1 token ≈ 4 chars; default: unlimited) |
 | `--force` | Overwrite generated files edited since the last export (warehouse, textql). A file yidam did not generate is never touched |
 | `--prefix <DIR>` | Where the folder sits in the TextQL repository, for the navigation row the textql format prints (default: the output folder's name) |
-| `--allow-breaking` | Write a breaking contract change (a removed or retyped column, a removed value) to ddl/<dialect>/breaking/ for review instead of refusing it (warehouse) |
+| `--allow-breaking` | Write a breaking contract change (a removed or retyped column, a removed value) to ddl/&lt;dialect>/breaking/ for review instead of refusing it (warehouse) |
 | `--with-corpus` | Add the corpus's own nodes as the feed `corpus`: NDJSON rows, their load scripts and load.sh, under feeds/corpus/ (warehouse) |
 | `--dialect <DIALECT>` | SQL dialect for the warehouse format: bigquery or duckdb (default: bigquery). Values: `bigquery`, `duckdb` |
 | `--list` | List available export formats and their implementation status |
@@ -4917,9 +4917,9 @@ Each command's usage, arguments and flags are written from its `--help`:
 
 | Argument or flag | Effect |
 |---|---|
-| `<SOURCE>` | Bundle URL (https://...), GitHub shorthand (org/repo[@tag]), or a sibling repository path (../sibling), optionally pinned to a commit (../sibling@<sha>) |
+| `<SOURCE>` | Bundle URL (https://...), GitHub shorthand (org/repo[@tag]), or a sibling repository path (../sibling), optionally pinned to a commit (../sibling@&lt;sha>) |
 | `--name <NAME>` | Override the package name derived from the URL |
-| `--export <EXPORT>` | A file in a pinned path dependency's repository to read at the pin, unpack to .yidam/tonpa/<name>/export/ and lock |
+| `--export <EXPORT>` | A file in a pinned path dependency's repository to read at the pin, unpack to .yidam/tonpa/&lt;name>/export/ and lock |
 | `--remote <REMOTE>` | A git URL that holds a pinned path dependency's commit, for `tonpa install` to fetch it from on a machine with no sibling at the path, such as a CI runner |
 
 `yidam tonpa install`

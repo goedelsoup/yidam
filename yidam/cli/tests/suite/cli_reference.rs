@@ -182,12 +182,22 @@ const OPEN: &str = "<!-- GENERATED: yidam usage ";
 const CLOSE: &str = "<!-- /GENERATED -->";
 const GROUP: &str = "group: ";
 
-/// A cell of a Markdown table: one line, and no `|` that would end it.
+/// A cell of a Markdown table: one line, no `|` that would end it, and no `<name>` outside a
+/// code span, which a browser takes for a tag and drops.
 fn cell(text: &str) -> String {
-    text.split_whitespace()
-        .collect::<Vec<_>>()
-        .join(" ")
-        .replace('|', "\\|")
+    let line = text.split_whitespace().collect::<Vec<_>>().join(" ");
+    let spans: Vec<String> = line
+        .split('`')
+        .enumerate()
+        .map(|(n, part)| {
+            if n % 2 == 0 {
+                part.replace('<', "&lt;")
+            } else {
+                part.to_string()
+            }
+        })
+        .collect();
+    spans.join("`").replace('|', "\\|")
 }
 
 /// An argument as a caller writes it: `<NODE>`, `[RANGE]`, `--depth <N>`, `-k, --k <K>`.
