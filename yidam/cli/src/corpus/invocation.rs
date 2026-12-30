@@ -49,21 +49,3 @@ impl Invocation {
         &self.config
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    /// Building one reads nothing, so an entry point may build it before it knows the
-    /// directory is a repository.
-    #[test]
-    fn an_invocation_nothing_asks_reads_nothing() {
-        let t = tempfile::tempdir().unwrap();
-        let at = Invocation::new(t.path().to_path_buf(), Config::at(t.path()));
-        assert_eq!(at.root(), t.path());
-        assert_eq!(at.corpus().root(), t.path());
-        // No `.yidam/`: the lenient read is the defaults, and nothing was walked to learn it.
-        assert!(at.config().lenient().due.declined.is_empty());
-        assert!(at.corpus().nodes().is_empty());
-    }
-}

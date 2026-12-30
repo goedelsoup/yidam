@@ -727,7 +727,7 @@ const ROSTER: &[Question] = &[
         id: Check::COMPUTED,
         text: "What has this corpus computed about itself, and does it still stand?",
         asked: Asked::OfARepository,
-        answer: |s| check_computed(s.at.root()),
+        answer: |s| check_computed(s.at.corpus()),
     },
     Question {
         id: Check::STAMPS,
@@ -1876,9 +1876,10 @@ mod tests {
 
     // ── one corpus for the run (#2701) ──────────────────────────────────────────
 
-    /// A committed repository whose `regen`, `catalog`, `corpus` and `contract` checks each
-    /// have a corpus to read. `readme` is the root README, which carries the REGEN blocks.
-    fn repo_read_by_four_checks(readme: &str) -> TempDir {
+    /// A committed repository whose `computed`, `regen`, `catalog`, `corpus` and `contract`
+    /// checks each have a corpus to read. `readme` is the root README, which carries the
+    /// REGEN blocks.
+    fn repo_read_by_five_checks(readme: &str) -> TempDir {
         use crate::git::fixture::{commit, init, write};
         let tmp = derived_repo();
         let root = tmp.path();
@@ -1895,12 +1896,20 @@ mod tests {
             "---\nretrieved: \"2020-01-01\"\nttl_days: 30\n---\n",
         );
         write(root, ".yidam/decisions/d1.yml", "summary: Chose gages.\n");
+        // A step, so `computed` asks whether its answer stands, which reads the catalog.
+        write(
+            root,
+            ".yidam/capabilities.toml",
+            "[capability.level]\nkind = \"calculator\"\nrun = [\"sh\", \".yidam/capabilities/level.sh\"]\n\
+             reads = [\".yidam/corpus/**\"]\nwrites = [\".yidam/computed/**\"]\nverb = \"compute\"\n",
+        );
+        write(root, ".yidam/capabilities/level.sh", "true\n");
         write(root, "README.md", readme);
         commit(root, "establish: a gage");
         tmp
     }
 
-    /// The four checks, asked as the roster asks them, and how many corpora that opened.
+    /// The five checks, asked as the roster asks them, and how many corpora that opened.
     fn answered_from(tmp: &TempDir) -> (Vec<Check>, usize) {
         use crate::corpus::read::OPENS;
         OPENS.set(0);
@@ -1908,9 +1917,18 @@ mod tests {
         let opened = OPENS.get();
         let read: Vec<Check> = checks
             .into_iter()
-            .filter(|c| ["regen", Check::CATALOG, "corpus", Check::CONTRACT].contains(&c.id))
+            .filter(|c| {
+                [
+                    "computed",
+                    "regen",
+                    Check::CATALOG,
+                    "corpus",
+                    Check::CONTRACT,
+                ]
+                .contains(&c.id)
+            })
             .collect();
-        assert_eq!(read.len(), 4, "the four checks that read the corpus");
+        assert_eq!(read.len(), 5, "the five checks that read the corpus");
         for c in &read {
             assert_ne!(c.verdict, Verdict::Skipped, "{}: {}", c.id, c.detail);
         }
@@ -1918,13 +1936,14 @@ mod tests {
     }
 
     /// **One run reads one corpus.** `corpus` and `contract` each opened their own, the
-    /// `regen` check opened a third, and `catalog` loaded the entries beside all three, so an
-    /// overlay or a snapshot handed to one of them reached that one.
+    /// `regen` check opened a third and `computed` a fourth where a step is declared, and
+    /// `catalog` loaded the entries beside all of them, so an overlay or a snapshot handed to
+    /// one of them reached that one.
     #[test]
     fn one_run_opens_the_corpus_once() {
         use crate::corpus::read::OPENS;
         let tmp =
-            repo_read_by_four_checks("<!-- REGEN: yidam status -->\nstale\n<!-- /REGEN -->\n");
+            repo_read_by_five_checks("<!-- REGEN: yidam status -->\nstale\n<!-- /REGEN -->\n");
         let (read, opened) = answered_from(&tmp);
         assert_eq!(opened, 1, "one corpus for every check");
         let said = |id: &str| read.iter().find(|c| c.id == id).unwrap().detail.clone();
@@ -1936,6 +1955,7 @@ mod tests {
             "{}",
             said(Check::CATALOG)
         );
+        assert!(said("computed").contains("level"), "{}", said("computed"));
         assert_eq!(said("corpus"), "4 corpus file(s), all readable");
         assert!(
             said(Check::CONTRACT).contains("0 of 0"),
@@ -1961,7 +1981,7 @@ mod tests {
     /// that the day `count` reads a lent corpus, this is the assertion that changes.
     #[test]
     fn a_count_block_is_the_one_reader_that_opens_its_own() {
-        let tmp = repo_read_by_four_checks(
+        let tmp = repo_read_by_five_checks(
             "Holds <!-- REGEN: yidam count gage -->0<!-- /REGEN --> gage(s).\n",
         );
         let (_, opened) = answered_from(&tmp);

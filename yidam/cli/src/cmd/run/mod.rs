@@ -1205,7 +1205,8 @@ pub(crate) fn tip_of(root: &Path, branch: &str) -> Option<String> {
 /// is every repository but one today, and a check that reported a missing manifest as a
 /// problem would be a finding against fifteen of sixteen derived corpora for not using a
 /// feature.
-pub(crate) fn standing(root: &Path) -> Result<Vec<Standing>> {
+pub(crate) fn standing(read: &crate::corpus::Corpus) -> Result<Vec<Standing>> {
+    let root = read.root();
     if !root.join(capabilities::MANIFEST).exists() {
         return Ok(Vec::new());
     }
@@ -1215,7 +1216,6 @@ pub(crate) fn standing(root: &Path) -> Result<Vec<Standing>> {
     let today = crate::dates::today_days();
     let tracked = tracked_paths(root);
     let held: BTreeSet<&str> = tracked.iter().map(String::as_str).collect();
-    let read = crate::corpus::Corpus::open(root);
     // The declarations the run would read out of HEAD's catalog, read here out of the working
     // tree as everything else in this function is (RFC-0059 §2.4).
     let declared = crate::table::declarations(read.sources());
@@ -1231,10 +1231,10 @@ pub(crate) fn standing(root: &Path) -> Result<Vec<Standing>> {
         let files = resolve_reads(root, cap, &tracked);
         // The same document the run would hand this step, built by the same function over the
         // working tree — see [`resolved::build`] for why it must be the same function and not a
-        // second reading. `read` is opened once outside the loop: every step asks about the
+        // second reading. `read` is the caller's, the same for every step: each asks about the
         // same corpus, and `Corpus` caches its walk.
         let resolved_digest = resolved::build(
-            &read,
+            read,
             &|p| cap.reads.iter().any(|g| crate::kuten::glob_covers(g, p)),
             &|p| held.contains(p),
         )
