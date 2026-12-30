@@ -106,6 +106,30 @@ to drift from the Rust one.
 `yidam` CLI depends on it by `{ path, version }`, so crates.io must hold a matching
 `yidam-core` before the CLI can publish at all.
 
+**Two of its modules are outside the crate's version promise (#2706).** `yidam_core::yaml` and
+`yidam_core::frontmatter` are the CLI's own library. No other SDK has either, and they are in
+the crate only because the CLI's publish needs them there. Both are `#[doc(hidden)]` in
+`yidam/sdks/rust/src/lib.rs`, and that one attribute does three things:
+
+- docs.rs does not list them;
+- `mise run semver-check` does not read them, because `cargo semver-checks` counts a hidden
+  item as no part of a crate's public API;
+- a change to either takes no bump of the crate. A patch release may re-sign or remove
+  anything in them.
+
+Every other public module is checked as before, `markdown` included. A public field of one of
+those modules may hold a `yaml` type, as `corpus::CorpusInstance::extra` holds a `yaml::Mapping`.
+The field and the type it names are covered; that type's own methods are not.
+
+Hiding the two was itself a breaking change, and `yidam-core` 0.27.0 carries it. It is not
+known whether anything outside this repository reads YAML through this crate. A consumer that
+does pins an exact version, `yidam-core = "=0.27.0"`, and reads each release's notes.
+
+`core_semver_scope.rs` holds the exclusion to these two modules: a third hidden module, a
+hidden item anywhere else in the crate, a parity function moved into one of the two, or a
+semver-checks override in the manifest fails it. Widening the exclusion is an owner decision
+recorded here first.
+
 **What would reverse it back: an external consumer asking for one.** That condition is
 written down because a deferral with no condition attached is how a promise survives the
 decision not to keep it — which is what the previous version of this table was.

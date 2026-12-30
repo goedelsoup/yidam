@@ -14,6 +14,13 @@
 //!
 //! [`Number`]'s text and the hashing of [`Value`] and [`Mapping`] follow `serde_yaml`
 //! (MIT OR Apache-2.0), which every stored file was written with before #991.
+//!
+//! # Outside the crate's compatibility promise
+//!
+//! This module is the `yidam` CLI's own library. It is published in `yidam-core` because the
+//! CLI's publish to crates.io needs it there. It is `#[doc(hidden)]`, the crate's semver check
+//! does not read it, and any release may change or remove anything in it (since 0.27.0).
+//! `VERSIONING.md`, Layer 2, has the rule.
 
 mod backend;
 mod convert;
