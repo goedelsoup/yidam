@@ -2266,9 +2266,9 @@ editing a typed calculator makes its step stale, exactly as it does for the shel
 `calls` caps how many calls the script may make. Omitted, the binary's default applies. A
 calculator that does not finish is refused rather than warned about.
 
-**The arm is outside the default build.** The downloaded binary parses this declaration and plans
-it. It then declines the step by name, and says which feature would run it. A corpus that wants the
-downloaded binary to run it writes the sequence form.
+**The arm is a feature, and the released binary has it from `cli/v0.38.0`.** A build without it
+parses this declaration and plans it. It then declines the step by name, and says which feature
+would run it. A corpus that must run on such a build writes the sequence form.
 
 ### What a run computes, and how it reaches a search
 
@@ -2890,8 +2890,8 @@ resolves to. The binary parses that response as JSON, XML or CSV, by the scheme'
 `catalog extract` records. `source check` admits each transform and runs it over the scheme's
 fixtures. A `then` that reads `describe.<key>` must be answered by at least one fixture.
 
-Transforms need the `source-transforms` feature. A build without it checks the rest of the
-pack and says it did not check the transforms. `catalog extract` reports each reading it could
+Transforms need the `source-transforms` feature, which the released binary includes. A build
+without it checks the rest of the pack and says it did not check the transforms. `catalog extract` reports each reading it could
 not take as skipped.
 
 A pack may declare one search endpoint. `source search` asks it:

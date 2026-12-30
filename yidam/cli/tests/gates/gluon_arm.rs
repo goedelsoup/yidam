@@ -1,11 +1,12 @@
-//! The typed calculator arm (RFC-0042), and the row of its own table it has to survive.
+//! The typed calculator arm (RFC-0042), and the row of its own table it was measured against.
 //!
 //! RFC-0042 made its exclusion from the default build a kill criterion: *"71 marginal packages
-//! and +6.8 MB are acceptable **only** outside the default set … if anything in the default build
-//! ends up linking it, the proposal fails on the first row of the table and should be closed."*
-//! The first two tests here are that row, and they are the reason this file is not entirely
-//! behind `#[cfg(feature = "calculators-gluon")]` — a gate that only runs in the build it is
-//! about would be asserting the wrong thing in the build that matters.
+//! and +6.8 MB are acceptable **only** outside the default set"*. The owner set that criterion
+//! aside on 2026-12-29 (#2834), after the cost was measured again on every release target, and
+//! the RFC's amendment records the figures. The first test here holds what that decision left:
+//! the arm is in `default` by name, and it is still a feature a build can leave out. This file is
+//! not entirely behind `#[cfg(feature = "calculators-gluon")]` for that reason: a gate that only
+//! runs in the build it is about would say nothing in a build made without the arm.
 //!
 //! Everything after them is the engine, and one of those tests is a regression guard on a
 //! measurement that contradicts the RFC: `std.debug.trace` is declared `a -> ()`, is registered
@@ -40,21 +41,31 @@ fn manifest_line(key: &str) -> String {
 
 // ── the first row of RFC-0042's table ─────────────────────────────────────────
 
-/// The arm is behind a feature, that feature is not in `default`, and `full` has it.
+/// The arm is behind a feature, `default` names that feature, and `full` has it.
 ///
 /// Derived from the manifest text rather than from `cfg!`, so it is the same assertion in every
-/// build. `cfg!(not(feature = …))` would pass vacuously in exactly the build that could be wrong.
+/// build. `default` names `calculators-gluon` itself, beside `source-transforms` which implies
+/// it: the install guide's table marks a row from the names `default` lists, and a feature that
+/// arrived only by implication would ship unmarked.
 #[test]
-fn the_arm_is_outside_the_default_set() {
+fn the_arm_is_in_the_default_set_and_still_a_feature() {
     let default = manifest_line("default = [");
+    for name in ["\"calculators-gluon\"", "\"source-transforms\""] {
+        assert!(
+            default.contains(name),
+            "{name} is not named in the default set:\n  {default}\n\n\
+             The released binary runs typed calculators and source-pack transforms by the \
+             owner's decision on #2834, which RFC-0042's amendment and RFC-0048 §6 record with \
+             the measured cost. Taking either out is a new decision: record it there, and say \
+             in docs/source-packs.md what the released binary no longer does."
+        );
+    }
+    let rfc = std::fs::read_to_string(repo_root().join("docs/rfcs/0042-typed-calculator-arm.md"))
+        .expect("RFC-0042 is unreadable");
     assert!(
-        !default.contains("calculators-gluon"),
-        "`calculators-gluon` is in the default set:\n  {default}\n\n\
-         That is RFC-0042's stated kill criterion. The arm costs 71 marginal packages and \
-         +6.8 MB against the 8 RFC-0024 accepted for regorus, and the whole proposal rests on \
-         the light binary — what `install.sh` downloads and release.yml cross-compiles — not \
-         paying for it. If the default set needs it, the RFC fails on the first row of its own \
-         table and should be closed rather than quietly widened."
+        rfc.contains("## Amended: the arm joins the default set (#2834)"),
+        "RFC-0042 no longer carries the amendment that set its kill criterion aside, so the \
+         manifest contradicts the RFC it implements"
     );
     let toml = manifest();
     assert!(
