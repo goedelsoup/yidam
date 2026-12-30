@@ -475,11 +475,10 @@ fn upgrade_notes_are_staged_as_files_and_not_under_an_unreleased_heading() {
 /// mattering, or the moment it stopped.
 #[test]
 fn a_staged_upgrade_note_refuses_the_tag_and_an_empty_directory_does_not() {
-    // The same arguments `a_version_the_manifest_does_not_declare_is_refused` uses, so the
-    // whole suite makes one release.sh invocation and one packaged-build check. The layer and
-    // version are irrelevant here: this refusal is raised before either is consulted, and a
-    // dry run reports every refusal rather than stopping at the first.
-    let (out, _) = release(&["sdk/rust", "9.9.9"]);
+    // The `editor` layer, because it builds nothing: a `cli` dry run packages the crate, and
+    // the refusal is raised the same way for every layer but `sdk/rust`. The version is
+    // irrelevant: a dry run reports every refusal rather than stopping at the first.
+    let (out, _) = release(&["editor", "9.9.9"]);
 
     let staged = staged_notes();
     let refused = out.contains("staged-upgrade-note");
@@ -497,6 +496,28 @@ fn a_staged_upgrade_note_refuses_the_tag_and_an_empty_directory_does_not() {
             staged.len()
         );
     }
+}
+
+/// An `sdk/rust` tag is never refused over a staged note (#3242).
+///
+/// Only `release.yml` prints a filed section, and only on a `cli/v*` tag. The crate is
+/// sometimes released between two CLI releases, when the staged notes are mostly the CLI's.
+/// Refusing then left two ways out: file the CLI's notes under an SDK tag, where no release
+/// prints them, or tag by hand around the script. It met `sdk/rust/v0.27.0` with 67 staged.
+#[test]
+fn an_sdk_tag_is_not_refused_over_a_staged_upgrade_note() {
+    // The invocation `a_version_the_manifest_does_not_declare_is_refused` makes, so the suite
+    // still runs one packaged-build check.
+    let (out, _) = release(&["sdk/rust", "9.9.9"]);
+    assert!(
+        out.contains("version-mismatch"),
+        "the dry run did not get as far as its refusals, so this proves nothing:\n{out}"
+    );
+    assert!(
+        !out.contains("staged-upgrade-note"),
+        "release.sh refused an sdk/rust tag over staged upgrade notes. publish-crates.yml reads \
+         none, and filing them under an SDK tag hides the CLI's notes from its release:\n{out}"
+    );
 }
 
 // ── the filing task ──────────────────────────────────────────────────────────────

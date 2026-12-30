@@ -84,6 +84,12 @@ mask) and `yaml` (the YAML reader), because the CLI reads through them and must 
 copy. The other two SDKs keep private copies of the first two, graded through `mask_findings` and
 `update_node_regen`, and read YAML through a library.
 
+**`yaml` and `frontmatter` are outside the crate's version promise.** They are the CLI's own
+library, in the crate because the CLI's publish to crates.io needs them there. Since
+`yidam-core` 0.27.0 both are `#[doc(hidden)]`: docs.rs does not list them, the semver check
+does not read them, and any release may change or remove what they hold. `markdown` is still
+checked. See `VERSIONING.md`, Layer 2.
+
 ---
 
 ## The canonical type model
