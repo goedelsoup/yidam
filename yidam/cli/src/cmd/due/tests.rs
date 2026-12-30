@@ -4322,3 +4322,20 @@ fn one_run_opens_the_corpus_once() {
     due(Some(root), false, crate::report::Format::Json).unwrap();
     assert_eq!(OPENS.get(), 1, "`yidam due`");
 }
+
+/// The kept listing states no version. One whose shape a later yidam changed is a cache that
+/// says nothing: the origin is asked, and what it says is kept (#3283).
+#[test]
+fn a_kept_listing_that_does_not_parse_is_asked_for_again() {
+    use crate::cmd::due::template::{kept_listing, kept_path, load_kept};
+
+    let tmp = tempfile::tempdir().unwrap();
+    let root = tmp.path();
+    let at = kept_path(root);
+    std::fs::create_dir_all(at.parent().unwrap()).unwrap();
+    std::fs::write(&at, r#"{"origin":"o","asked_at":"today","listing":"old"}"#).unwrap();
+
+    let read = kept_listing(root, "o", 9, || Some("new".to_string()));
+    assert_eq!(read.as_deref(), Some("new"));
+    assert_eq!(load_kept(root).unwrap().listing.as_deref(), Some("new"));
+}
