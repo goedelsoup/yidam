@@ -10,6 +10,7 @@
 
 use super::edges::{bare_standing, mask_links_and_records};
 use super::fields::declared_values;
+use super::place::{places, Sought};
 use super::statement::statement_around;
 use super::tags::{detail_tags, parse_tag, tag_from_inner, terminal_reason};
 use super::{is_narrated, INFERENCE, OPEN, VERIFIED};
@@ -146,8 +147,8 @@ fn prose_claims(text: &str) -> Vec<ServedClaim> {
 ///
 /// A value that is *already bracketed* is visible to the prose pass too. The counter
 /// subtracts a tally to correct for that; a list cannot, because it has to know *which*
-/// occurrence is the duplicate — so this pass reports the byte offset of the value and the
-/// caller drops the prose claim that sits inside it.
+/// occurrence is the duplicate. So this pass takes the prose pass's claims, finds the one that
+/// is the value itself, and removes it.
 ///
 /// **An entry's standing is a statement, not the node's** (RFC-0050). It is served
 /// [`ClaimScope::Statement`] — a tagged statement "in a property value", which is what an
@@ -155,33 +156,52 @@ fn prose_claims(text: &str) -> Vec<ServedClaim> {
 /// `[open]` entry as the standing of a node that may itself be `[verified]`. That is the
 /// half of #1382 the narrowed reach in [`declared_values`] does not cover: a corpus that
 /// *declared* the field still has it counted, as one claim per entry.
-fn structural_claims(text: &str, fields: &[String]) -> Vec<ServedClaim> {
+fn structural_claims(
+    text: &str,
+    fields: &[String],
+    prose: &mut Vec<ServedClaim>,
+) -> Vec<ServedClaim> {
     if fields.is_empty() {
         return Vec::new();
     }
     let Ok(doc) = yidam_core::yaml::from_str::<yidam_core::yaml::Value>(text) else {
         return Vec::new();
     };
-    // Where each value sits in the raw bytes, so a bracketed one can be matched against the
-    // prose pass's finding. Searched forward from the last sighting of the same string,
-    // because entries repeat their tags: five `[open]` entries are five offsets, and all
-    // five at the first would leave four prose sightings undropped.
-    let mut from: std::collections::HashMap<String, usize> = std::collections::HashMap::new();
-    declared_values(&doc, fields)
+    // Through `parse_tag` and not `tag_of`, so a structural value that carries a qualifier —
+    // `status: "[verified — as proposed]"` — keeps it. `tag_of` is that function's standing
+    // half; reading the value twice would let the two disagree.
+    let standing_of = |value: &str| {
+        let parsed = parse_tag(value)?;
+        Some((bare_standing(parsed.standing)?, parsed))
+    };
+    let declared = declared_values(&doc, fields);
+    let sought: Vec<Sought> = declared
+        .iter()
+        .map(|d| {
+            let Some((standing, _)) = standing_of(&d.value) else {
+                return Sought::none();
+            };
+            let same = prose.iter().filter(|p| p.standing == standing);
+            Sought::new(text, &d.value, same.map(|p| p.at).collect())
+        })
+        .collect();
+    let found = places(text, fields, &declared, &sought);
+    declared
         .into_iter()
-        .filter_map(|d| {
-            // Through `parse_tag` and not `tag_of`, so a structural value that carries a
-            // qualifier — `status: "[verified — as proposed]"` — keeps it. `tag_of` is that
-            // function's standing half; reading the value twice would let the two disagree.
-            let parsed = parse_tag(&d.value)?;
-            let standing = bare_standing(parsed.standing)?;
-            let needle = d.value.trim().to_string();
-            let start = from.get(&needle).copied().unwrap_or(0);
-            let at = text
-                .get(start..)
-                .and_then(|rest| rest.find(&needle))
-                .map_or(start, |i| start + i);
-            from.insert(needle.clone(), at + needle.len().max(1));
+        .zip(sought)
+        .zip(found)
+        .filter_map(|((d, sought), found)| {
+            let (standing, parsed) = standing_of(&d.value)?;
+            let at = found.or(sought.candidates.first().copied()).unwrap_or(0);
+            // Only a bracketed value was also read as prose. Matched by place rather than by
+            // count: `claim_tag: "[open]"` and a genuine `[open]` elsewhere in the same node are
+            // two claims, and subtracting one from a tally cannot tell them apart.
+            if sought.bracketed {
+                let same = prose
+                    .iter()
+                    .position(|p| p.at == at && p.standing == standing);
+                same.map(|i| prose.remove(i));
+            }
             let (text, scope) = match d.entry {
                 None => (d.property.clone(), ClaimScope::Node),
                 Some(n) => (format!("{} item {n}", d.property), ClaimScope::Statement),
@@ -211,21 +231,8 @@ pub fn claims_in_node(text: &str, fields: &[String]) -> Vec<ServedClaim> {
     // link's `claim_tag` is the *edge's* claim and [`edge_claims`] serves it, while a class
     // that declared a claim-typed property is entitled to have it read wherever it wrote it.
     let masked = mask_links_and_records(text);
-    let structural = structural_claims(text, fields);
     let mut prose = prose_claims(&masked);
-
-    // Drop the prose sighting of a structural value that was written bracketed. Matched by
-    // position rather than by count: `claim_tag: "[open]"` and a genuine `[open]` elsewhere
-    // in the same node are two claims, and subtracting one from a tally cannot tell them
-    // apart.
-    for s in &structural {
-        if let Some(i) = prose
-            .iter()
-            .position(|p| p.standing == s.standing && p.at >= s.at && p.at < s.at + 64)
-        {
-            prose.remove(i);
-        }
-    }
+    let structural = structural_claims(text, fields, &mut prose);
 
     let mut all = structural;
     all.extend(prose);
@@ -297,6 +304,92 @@ mod tests {
         ] {
             assert_served_matches_counted(text, &fields);
         }
+    }
+
+    /// The words of each open statement served, for a node whose class declares `fields`.
+    fn open_statements(text: &str, fields: &[&str]) -> Vec<String> {
+        let fields: Vec<String> = fields.iter().map(|f| f.to_string()).collect();
+        assert_served_matches_counted(text, &fields);
+        claims_in_node(text, &fields)
+            .into_iter()
+            .filter(|c| c.scope == ClaimScope::Statement && c.property.is_none())
+            .map(|c| c.text)
+            .collect()
+    }
+
+    /// The property's own sighting is what is dropped, however the property is spelled and
+    /// whatever the prose around it says (#3177). `open` was placed at its first use in the
+    /// node, and the tagged sentence after that was dropped.
+    #[test]
+    fn only_the_property_itself_is_dropped_from_the_prose() {
+        let before = "description: |\n  Is it open? First. [open]\n\n  Second. [open]\n";
+        let after = "notes: |\n  Third. [open]\n\n  Still open. [open]\n";
+        for value in [
+            "open",
+            "\"open\"",
+            "'open'",
+            "\"[open]\"",
+            "'[open]'",
+            "\"[open — for the reach]\"",
+            ">-\n    [open —\n    for the reach]",
+            "[\"[open]\"]",
+            "\n    - \"[open]\"",
+        ] {
+            let property = format!("properties:\n  claim_tag: {value}\n");
+            let node = |parts: &[&str]| open_statements(&parts.concat(), &["claim_tag"]);
+            let said = node(&["class: g\n", before, &property]);
+            assert_eq!(said, ["First.", "Second."], "{value}, prose first");
+            let said = node(&["class: g\n", &property, after]);
+            assert_eq!(said, ["Third.", "Still open."], "{value}, prose last");
+            let said = node(&["class: g\n", before, &property, after]);
+            assert_eq!(
+                said,
+                ["First.", "Second.", "Third.", "Still open."],
+                "{value}, both"
+            );
+        }
+        // Beside its key in a flow mapping.
+        let flow = format!("class: g\n{before}properties: {{claim_tag: \"[open]\"}}\n");
+        assert_eq!(
+            open_statements(&flow, &["claim_tag"]),
+            ["First.", "Second."]
+        );
+    }
+
+    /// A word that holds the standing is not the standing, and a key is not a value.
+    #[test]
+    fn a_standing_inside_another_word_or_a_key_is_not_the_property() {
+        let node = "class: g\ndescription: |\n  Reopened, open-ended. First. [open]\n\
+                    properties:\n  open_since: 2020\n  open: yes\n  open_tag: open\n";
+        assert_eq!(open_statements(node, &["open_tag"]), ["First."]);
+        let served = claims_in_node(node, &["open_tag".to_string()]);
+        assert_eq!(served[1].at, node.rfind("open").unwrap());
+    }
+
+    /// Two properties and a list's entries each keep their own place, and are served in the
+    /// order the node writes them.
+    #[test]
+    fn values_that_repeat_a_standing_each_drop_their_own() {
+        let node = "class: g\ndescription: |\n  First. [open]\nproperties:\n  \
+                    later: open\n  parameters:\n    - {name: a, standing: \"[open]\"}\n    \
+                    - {name: b, standing: open}\n    - {name: c, standing: \"[open]\"}\n  \
+                    claim_tag: \"[open]\"\nnotes: Last. [open]\n";
+        let fields = ["claim_tag", "later", "parameters[].standing"];
+        assert_eq!(open_statements(node, &fields), ["First.", "Last."]);
+        let served = claims_in_node(node, &fields.map(str::to_string));
+        let order: Vec<&str> = served.iter().map(|c| c.text.as_str()).collect();
+        assert_eq!(
+            order,
+            [
+                "First.",
+                "later",
+                "parameters item 1",
+                "parameters item 2",
+                "parameters item 3",
+                "claim_tag",
+                "Last."
+            ]
+        );
     }
 
     /// The text is the statement, not the tag and not the whole node.

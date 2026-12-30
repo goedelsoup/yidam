@@ -206,6 +206,8 @@ fn a_repository_git_refuses_does_not_fail_lint_by_itself() {
 fn a_directory_with_no_history_and_a_shallow_clone_are_not_failures() {
     let dir = corpus();
     let root = dir.path();
+    write(root, "PRACTICE.md", PRACTICE);
+    commit(root, "define: a practice document");
     let quiet = |root: &Path, what: &str| {
         for args in [
             &["lint", "--commits"][..],
@@ -217,11 +219,16 @@ fn a_directory_with_no_history_and_a_shallow_clone_are_not_failures() {
             &["sangha"],
             &["doctor"],
             &["status"],
+            &["kuten", "check"],
+            &["practice"],
         ] {
             let run = yidam(root, ANSWERS, args);
             // A pinned read cannot be compared where there is no repository, and is reported as
             // that, as it always was.
             let said = run.said();
+            if let ["kuten" | "practice", ..] = args {
+                run.ok();
+            }
             let failed = |l: &&str| l.contains("git could not") && !l.contains("pinned.md");
             assert_eq!(said.lines().find(failed), None, "{what}, {args:?}");
         }
@@ -590,4 +597,125 @@ fn cohort_says_a_member_whose_corpus_was_not_replayed_has_no_series() {
         "{}",
         run.said()
     );
+}
+
+const PRACTICE: &str = "# Practice\n\n<!-- REGEN: yidam practice\n-->\n<!-- /REGEN -->\n";
+
+/// `kuten check` and `practice` measure the history, so they fail where git did not give it.
+/// They used to exit zero, having measured no commits.
+#[test]
+fn a_command_that_measures_the_history_fails_with_its_reason() {
+    let dir = corpus();
+    write(dir.path(), "PRACTICE.md", PRACTICE);
+    for (args, asked) in [
+        (&["kuten", "check"][..], "for this repository's commits"),
+        (
+            &["kuten", "check", "--format", "json"],
+            "for this repository's commits",
+        ),
+        (&["practice"], "for the history PRACTICE.md reads"),
+    ] {
+        yidam(dir.path(), ANSWERS, args).ok();
+        let run = yidam(dir.path(), REFUSED, args);
+        assert_eq!(run.code, 2, "{args:?}: {}", run.said());
+        let said = format!("git could not be asked {asked}");
+        assert!(run.stderr.contains(&said), "{args:?}: {}", run.stderr);
+        assert!(run.stderr.contains("dubious ownership"), "{}", run.stderr);
+        assert_eq!(run.stdout, "", "{args:?}");
+    }
+}
+
+/// Both ends of the range are here and a commit between them is not whole. The range read as
+/// one with no commits, and the practice table as a history nobody had written.
+#[test]
+fn a_commit_git_cannot_read_is_not_one_nobody_made() {
+    let dir = corpus();
+    let root = dir.path();
+    write(root, "PRACTICE.md", PRACTICE);
+    let from = out(root, &["rev-parse", "HEAD"]);
+    for n in ["one", "two"] {
+        write(root, "count.txt", n);
+        commit(root, &format!("extract: {n}"));
+    }
+    let range = format!("{from}..HEAD");
+    let score = ["score", &range];
+    let run = yidam(root, ANSWERS, &score);
+    assert!(run.ok().stdout.contains("2 commit(s)"), "{}", run.stdout);
+    yidam(root, ANSWERS, &["regen", "practice"]).ok();
+    let written = std::fs::read_to_string(root.join("PRACTICE.md")).unwrap();
+    assert!(written.contains("Read through commit "), "{written}");
+
+    lose(root, "HEAD~^{tree}");
+    for (args, asked) in [
+        (&score[..], format!("for the commits in `{range}`")),
+        (&["kuten", "check"], "for this repository's commits".into()),
+        (&["practice"], "for the history PRACTICE.md reads".into()),
+        (
+            &["regen", "practice"],
+            "for the history PRACTICE.md reads".into(),
+        ),
+    ] {
+        let run = yidam(root, ANSWERS, args);
+        assert_eq!(run.code, 2, "{args:?}: {}", run.said());
+        let said = format!("git could not be asked {asked}");
+        for part in [&*said, "`git log` failed: fatal: "] {
+            assert!(run.stderr.contains(part), "{args:?}: {}", run.stderr);
+        }
+        // `regen` names a generator before it runs it.
+        let begun = if args[0] == "regen" {
+            "── practice\n"
+        } else {
+            ""
+        };
+        assert_eq!(run.stdout, begun, "{args:?}");
+    }
+    let after = std::fs::read_to_string(root.join("PRACTICE.md")).unwrap();
+    assert_eq!(after, written);
+}
+
+/// The ref file of the branch that is checked out. `rev-parse --quiet` answers for it as it does
+/// for a branch with no commit yet, so the history read as one that had not begun.
+#[test]
+fn a_broken_checked_out_branch_is_not_one_with_no_commit() {
+    let dir = corpus();
+    let root = dir.path();
+    write(root, "PRACTICE.md", PRACTICE);
+    let tip = out(root, &["rev-parse", "HEAD"]);
+    let commands = [&["kuten", "check"][..], &["practice"], &["replay"]];
+    // A stale remote-tracking branch and a broken branch that is not checked out change nothing.
+    git(root, &["update-ref", "refs/remotes/origin/gone", &tip]);
+    write(root, ".git/refs/heads/topic", "not a commit\n");
+    for args in commands {
+        yidam(root, ANSWERS, args).ok();
+    }
+    for held in ["", "not a commit\n"] {
+        write(root, ".git/refs/heads/main", held);
+        for args in commands {
+            let run = yidam(root, ANSWERS, args);
+            assert_eq!(run.code, 2, "{args:?}: {}", run.said());
+            for part in [
+                "git could not be asked for ",
+                "ignoring broken ref refs/heads/main. ",
+                "reflog: the last line of `logs/refs/heads/main`",
+                "delete the file `refs/heads/main`",
+                "--git-common-dir",
+                "`git update-ref refs/heads/main <commit>`",
+            ] {
+                assert!(
+                    run.stderr.contains(part),
+                    "{args:?}, {part}: {}",
+                    run.stderr
+                );
+            }
+        }
+        // The advice works.
+        std::fs::remove_file(root.join(".git/refs/heads/main")).unwrap();
+        let log = std::fs::read_to_string(root.join(".git/logs/refs/heads/main")).unwrap();
+        let last = log.lines().last().unwrap().split(' ').nth(1).unwrap();
+        assert_eq!(last, tip);
+        git(root, &["update-ref", "refs/heads/main", last]);
+        for args in commands {
+            yidam(root, ANSWERS, args).ok();
+        }
+    }
 }

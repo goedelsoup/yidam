@@ -30,7 +30,9 @@ directory its instances live in — before you write the link.
   loop and gates on it. An edge may name a group in place of `true`. It then shares one order
   with every edge naming that group, so a loop through any of them is reported too.
 - An edge carries `review` where git history can speak for it: its `state` is `drafted`,
-  `attested` or `unattested`, and its `commit` wrote the declaration. It gates nothing.
+  `attested` or `unattested`, and its `commit` wrote the declaration. It gates nothing. An `agents`
+  list names the agents that commit credits as co-authors. `attested` beside it is a signed commit
+  an agent took part in, and not a review.
 
 ## What licensing is not about
 

@@ -205,6 +205,35 @@ compiled into the binary is one repository's judgement arriving as a build failu
 that never agreed to it. Where a threshold is genuinely a corpus's own business, it belongs in
 [`.yidam/config.toml`](configuration.md) with the argument for it, absent-means-off.
 
+## Adding a `migrate` operation
+
+An operation is a type that implements `Migration`, in `yidam/cli/src/cmd/migrate_op.rs`. The
+trait has no default for anything an operation can get wrong, so the compiler asks for each:
+
+| What | Where | Held by |
+|---|---|---|
+| A variant of `Operation` and of `MigrateCommand`, and the `From` arm between them | `cmd/migrate.rs` | The compiler |
+| The type that performs it | `Operation::op`, one match with every variant named | The compiler |
+| Its name | A variant of `Kind`, and `Kind::as_str` | The compiler |
+| `summary`, `changes_a_class`, `restructures`, `plan` | The `Migration` impl | The compiler |
+| `goal_changes`: what a goal's query may name of it | The impl. Answer `vec![]` only for one that changes nothing a query can ask for | The compiler |
+| `counted`: what the commit subject counts | The impl. `Counted::edits` only where the unit of work is an edit | The compiler |
+| `apply`: every write | The impl. `write_edits` only where each edit is `(file, line, from, to)` | The compiler |
+| `render`: the report as prose | The impl, and its arm in `render_migrate` | The compiler |
+| `lifts`: the one-time lifts it carries | The impl, and `LIFTS` in `cmd/migrate_lifts.rs` | The compiler, and the test `the_table_is_what_the_operations_say_they_carry` |
+| The module | `cmd/mod.rs` | The compiler |
+| The row in the command table | [`docs/cli-reference.md`](cli-reference.md) | `cli_reference.rs`, for the parent `migrate <sub>` row |
+| The row in the `migrate` subcommands table, and its paragraph | [`docs/cli-reference.md`](cli-reference.md#migrate-subcommands) | Nobody. Write it |
+| A sample of it | `sample` in `cmd/migrate_lifts.rs`'s tests | The compiler |
+
+`--dry-run` is "plan, and skip `apply`". Put every filesystem write in `apply` and it holds.
+
+**A one-time lift says so.** If the operation moves a corpus off a shape an old release wrote, add
+a `Lift` to `cmd/migrate_lifts.rs` with the release that will first carry it, and return it from
+`lifts`. It is removed twelve minor releases later. A test fails when that release arrives and the
+lift is still there, and its message says what to delete and what to record.
+[Versioning](versioning.md) states the rule.
+
 ## The SDKs and parity
 
 `yidam/sdks/` implements the prelude model three times — Rust (the reference),

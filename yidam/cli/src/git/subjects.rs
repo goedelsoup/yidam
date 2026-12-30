@@ -76,11 +76,14 @@ impl Subject {
     }
 }
 
-/// Read commit subjects, newest first.
+/// Read commit subjects, newest first, or say why git could not (#3175).
 ///
-/// `range` is any git revision range. `None` reads all of history — which for a corpus is
-/// usually what you want, since the log *is* the record and its legibility is not a
-/// property of the last twenty commits.
+/// `revs` is any git revisions or ranges, and the ancestry of all of them is read. None reads all
+/// of history — which for a corpus is usually what you want, since the log *is* the record and
+/// its legibility is not a property of the last twenty commits.
+///
+/// There is no form that answers a failure with no commits. [`super::asked::asked`] is what
+/// tells one from a repository that has none yet.
 ///
 /// # Why NULs
 ///
@@ -89,18 +92,8 @@ impl Subject {
 /// them. A record is `\0hash\0parents\0subject\0body\0`, then each path with a NUL after it, and
 /// [`named_changes`](crate::git::named_changes) reads it. `%b` rather than `%B`, because `%B`
 /// repeats the subject.
-pub fn read_subjects(root: &Path, range: Option<&str>) -> Vec<Subject> {
-    read_subjects_of(root, range.as_slice())
-}
-
-/// [`read_subjects`] over all of history, or why git could not read it (#3107).
-pub(crate) fn try_read_subjects(root: &Path) -> anyhow::Result<Vec<Subject>> {
-    subjects_of(root, &[])
-}
-
-/// [`read_subjects`], or why git could not read `range` (#3138).
-pub(crate) fn try_read_range(root: &Path, range: Option<&str>) -> anyhow::Result<Vec<Subject>> {
-    subjects_of(root, range.as_slice()).map_err(|why| super::said("log", &why))
+pub fn read_subjects(root: &Path, revs: &[&str]) -> anyhow::Result<Vec<Subject>> {
+    subjects_of(root, revs).map_err(|why| super::said("log", &why))
 }
 
 /// What git says of a `range` that names nothing here, or `None` where it names something or
@@ -137,13 +130,6 @@ pub(crate) fn refuse_unknown_range(root: &Path, range: Option<&str>) -> anyhow::
         false => "",
     };
     anyhow::bail!("`--range {range}` names no commits in this repository: git says {words}{hint}")
-}
-
-/// [`read_subjects`] over the ancestry of several revisions, which is what a merge has.
-///
-/// A log git could not read is no commits here.
-pub fn read_subjects_of(root: &Path, revs: &[&str]) -> Vec<Subject> {
-    subjects_of(root, revs).unwrap_or_default()
 }
 
 fn subjects_of(root: &Path, revs: &[&str]) -> anyhow::Result<Vec<Subject>> {
@@ -491,7 +477,7 @@ mod tests {
                 "## What changed\n\nweb/index.html is named, not touched.",
             ],
         );
-        let s = read_subjects(root, None);
+        let s = read_subjects(root, &[]).unwrap();
         assert_eq!(s.len(), 2);
         assert_eq!(s[0].text, "resolve: which permit fields");
         assert_eq!(s[0].paths, vec![".yidam/corpus/p.md"]);
@@ -516,6 +502,6 @@ mod tests {
         commit(tmp.path(), "extract: the pages");
         let mut paths = ODD.map(|name| format!("web/{name}"));
         paths.sort();
-        assert_eq!(read_subjects(tmp.path(), None)[0].paths, paths);
+        assert_eq!(read_subjects(tmp.path(), &[]).unwrap()[0].paths, paths);
     }
 }

@@ -31,6 +31,7 @@
 use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 
+use anyhow::Context as _;
 use serde::{Deserialize, Serialize};
 
 pub(crate) mod block;
@@ -1245,8 +1246,10 @@ pub(crate) fn settles_a_phase(verb: &str) -> bool {
 /// `yidam open-questions`, `due`, `lint --history` and the MCP server, and frozen in
 /// `sdks/parity/mcp/tools.json`. A count of open questions computed any other way here would
 /// be a fifth answer to a question that has exactly one.
-pub fn measure(root: &Path) -> Measurement {
-    let subjects = crate::git::subjects::read_subjects(root, None);
+///
+/// `subjects` is the whole history, which the caller reads because only it can say that git did
+/// not answer: a history that was not read is not one with no commits (#3175).
+pub(crate) fn measure(root: &Path, subjects: &[crate::git::subjects::Subject]) -> Measurement {
     let authored: Vec<&crate::git::subjects::Subject> = subjects
         .iter()
         .filter(|s| !crate::git::subjects::is_merge(&s.text, s.parents))
@@ -1370,7 +1373,9 @@ pub fn check(root: &Path) -> anyhow::Result<Report> {
 
 /// Everything [`check`] reports except the coupling, which every arm shares.
 fn verdict(root: &Path) -> anyhow::Result<Report> {
-    let measurement = measure(root);
+    let read = crate::git::asked::asked(root, crate::git::subjects::read_subjects(root, &[]));
+    let subjects = read.context("git could not be asked for this repository's commits")?;
+    let measurement = measure(root, &subjects);
     let vintage = Vintage::of_repo(root);
 
     let Some(declaration) = read_declaration(root)? else {

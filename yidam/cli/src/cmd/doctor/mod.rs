@@ -328,6 +328,7 @@ impl Check {
     const CORPUS: &'static str = "corpus";
     const CONTRACT: &'static str = "contract";
     const MIGRATION: &'static str = "migration";
+    const RETIRED: &'static str = "retired";
 
     /// The checks about surfaces a projection never has: a vendored prelude, regenerated
     /// template blocks, scaffolded CI (RFC-0064 §5). Reported `skipped`, never dropped.
@@ -793,6 +794,12 @@ const ROSTER: &[Question] = &[
         text: "Did every migration that started also finish?",
         asked: Asked::OfARepository,
         answer: |s| check_migration(&s.root),
+    },
+    Question {
+        id: Check::RETIRED,
+        text: "Does the pin predate a one-time migration this binary has dropped?",
+        asked: Asked::OfARepository,
+        answer: |s| check_retired(&s.root),
     },
     Question {
         id: Check::VAULT,

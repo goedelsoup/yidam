@@ -839,6 +839,8 @@ has drifted is owed a look. So the command writes nothing and exits zero. Anythi
 arrives through [the policy layer](#the-rules-this-repository-writes-about-itself), visible as
 an override.
 
+It exits 2 only where git could not give it the history. It says why and prints no counts.
+
 **Vintage is never reported as divergence.** Every consumer reads the kuten and the prelude
 this repository *vendored*, not the current ones. A repository whose vendored `GRAPH.md` has no
 `phase` verb has not stopped running phases. It never could, and the check says so.
@@ -883,8 +885,9 @@ The last is a warning, the same one `kuten check` and `doctor` give.
 `--brief` adds four questions a person answers. Nothing scores them.
 
 **It writes nothing and exits zero however it reads.** A kuten binds nobody. A score that gated
-would be a gate decided by one. It refuses exactly once. A range spanning a kuten revision has
-no single set of criteria. It names both revisions and stops.
+would be a gate decided by one. It refuses in one case. A range spanning a kuten revision has
+no single set of criteria. It names both revisions and stops. It also exits 2, with the reason,
+where git could not give it the range.
 
 ### `due` is not `doctor`, and the difference is the point
 
@@ -1534,6 +1537,29 @@ record of what they touched.
 | `locations` | Rewrite every catalog location of kind `doi` or `pmc` as `kind: identifier` |
 | `pins` | Pin each `file` location to the commit its entry's prose dates a read at |
 | `used-by` | Delete every catalog entry's `used-by:` list, and record what it named that cites nothing |
+
+The last seven change no class. Each is a **one-time lift**. It moves a corpus off a shape an
+earlier release wrote, and a corpus runs it once. `scaffold` is the exception in part, because its
+`--entry` installs stay.
+
+A lift is carried for twelve minor releases, counting the one that introduced it. The next minor
+release drops it. Every lift in the table reaches the end of that window by `cli/v0.39.0`. Run any
+your corpus still needs before you upgrade past the `0.38` series.
+
+| Lift | Introduced in |
+|---|---|
+| `references` | `cli/v0.12.0` |
+| `findings` | `cli/v0.13.0` |
+| `routes` | `cli/v0.16.0` |
+| `scaffold`, the `ci.yml` and `CLAUDE.md` regions | `cli/v0.17.0` |
+| `locations` | `cli/v0.19.0` |
+| `scaffold`, the hooks in `.claude/settings.json` | `cli/v0.24.0` |
+| `pins` | `cli/v0.27.0` |
+| `used-by` | `cli/v0.27.0` |
+
+After a lift is dropped, `yidam doctor` reads the release your `.yidam.toml` pins. Its `retired`
+check names the last release that carried the lift. Install that release, run the lift, commit,
+and upgrade again. [Versioning](versioning.md) states the rule.
 
 `retype` converts an instance value where the two types differ only in how the value is
 written. A `number` is an unquoted YAML number. So retyping to `number` unquotes `"24"`, and
@@ -3589,7 +3615,8 @@ the commit the relationship has stood undeclared from, with the corpus-touching 
 after it. It is left out where history cannot say: outside git, and in a shallow or partial
 clone.
 
-An unused declaration carries the `review` state `graph` reports for it. An `unattested`
+An unused declaration carries the `review` state `graph` reports for it. The text puts the
+[agents its commit names](configuration.md#which-co-authors-are-agents) after it. An `unattested`
 edge nothing authors is one somebody wrote and the corpus never took up. `--class` narrows
 the report to one class, and the totals with it.
 

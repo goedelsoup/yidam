@@ -42,12 +42,18 @@ use std::path::Path;
 use anyhow::Result;
 
 use super::lint::pins::{resolve, resolve_commits, Lookup, Query};
+use super::migrate::refused;
+use super::migrate::write_record;
 use super::migrate::{file_eol, rel, settle_ends, MigrateReport};
+use super::migrate_op::edited_files;
+use super::migrate_op::{Counted, Kind, Migration, Site};
 use super::rename::{join_lines, split_lines, Edit, Unhandled};
+use super::rename_filters::Change;
 use crate::parse::parse_frontmatter;
 use crate::paths::yidam_catalog_dir;
 use crate::walk::walk_md_files;
 use crate::yaml_text::{raw_scalar_on, unquoted};
+use std::fmt::Write as _;
 
 const COMMIT: &str = "commit";
 const REPO: &str = "repo";
@@ -693,6 +699,114 @@ fn reads_back(text: &str, edits: &[Edit]) -> bool {
         pinned.push((a.commit.clone().unwrap_or_default(), a.repo.clone()));
     }
     pinned == meant
+}
+
+/// `migrate pins`: every unpinned `file` location whose entry dates its read in prose gains `commit:`.
+pub(crate) struct Op;
+
+impl<'a> Migration<'a> for Op {
+    fn kind(&self) -> Kind {
+        Kind::Pins
+    }
+    fn summary(&self) -> String {
+        // A stable form that does not begin with the operation's own name, for the reason
+        // `migrate references` gives.
+        "reads dated in catalog prose into commit pins".to_string()
+    }
+    fn changes_a_class(&self) -> bool {
+        false
+    }
+    fn lifts(&self) -> &'static [&'static super::migrate_lifts::Lift] {
+        &[&super::migrate_lifts::PINS]
+    }
+    fn restructures(&self) -> bool {
+        false
+    }
+    fn plan(&self, at: Site<'_>, report: &mut MigrateReport) {
+        plan(at.root, report)
+    }
+    fn goal_changes(&self, _: Site<'_>, _: &MigrateReport) -> Vec<Change<'a>> {
+        vec![]
+    }
+    fn renames_class(&self) -> Option<(&'a str, &'a str)> {
+        None
+    }
+    fn counted(&self, report: &MigrateReport) -> Counted {
+        // One or two inserted lines per location: counting them would report a number
+        // that means neither.
+        Counted {
+            count: pinned(report),
+            unit: "pin",
+            files: edited_files(report),
+        }
+    }
+    // It inserts lines below a `value:`, which a one-for-one line edit cannot express.
+    fn apply(&self, at: Site<'_>, report: &mut MigrateReport) -> anyhow::Result<()> {
+        if report.edits.is_empty() {
+            return Ok(());
+        }
+        let written = apply(at.root, report)?;
+        write_record(at.root, self.kind(), report, written)
+    }
+    fn render(report: &MigrateReport) -> String {
+        refused(report).unwrap_or_else(|| render(report))
+    }
+}
+
+/// A pins migration, one line per location rather than one per inserted line.
+fn render(r: &MigrateReport) -> String {
+    let n = pinned(r);
+    let mut out = if n == 0 {
+        // Not "would migrate 0": this ran, and found nothing to pin.
+        "Nothing to migrate — no unpinned `file` location has a read its entry dates at a \
+         commit that resolves.\n"
+            .to_string()
+    } else {
+        format!(
+            "{} {}\n{n} location(s) across {} entr(ies)\n",
+            if r.applied {
+                "Migrated"
+            } else {
+                "Would migrate"
+            },
+            r.summary,
+            r.edits
+                .iter()
+                .map(|e| e.file.as_str())
+                .collect::<BTreeSet<_>>()
+                .len()
+        )
+    };
+    let mut lines: Vec<(&str, usize, String)> = Vec::new();
+    for e in &r.edits {
+        match lines.last_mut() {
+            Some((f, l, text)) if *f == e.file && *l == e.line && e.to.starts_with("repo: ") => {
+                let _ = write!(text, ", {}", e.to);
+            }
+            _ => lines.push((&e.file, e.line, e.to.clone())),
+        }
+    }
+    for (file, line, text) in lines {
+        let _ = writeln!(out, "  {file}:{line}  {text}");
+    }
+    if !r.unhandled.is_empty() {
+        let _ = write!(
+            out,
+            "\n{} location(s) left unpinned — the reason is on each:\n",
+            r.unhandled.len()
+        );
+        for u in &r.unhandled {
+            let _ = writeln!(out, "  {}:{}  {}", u.file, u.line, u.text);
+        }
+    }
+    if n == 0 {
+        return out.trim_end().to_string();
+    }
+    if !r.record.is_empty() {
+        let _ = write!(out, "\nrecord: {}", r.record);
+    }
+    out.push_str(&super::to_stage::render(&r.to_stage, &r.commit_subject));
+    out.trim_end().to_string()
 }
 
 #[cfg(test)]

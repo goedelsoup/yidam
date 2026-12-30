@@ -21,6 +21,7 @@
 #[path = "../common/mod.rs"]
 mod common;
 
+mod agent_addresses;
 mod answer_questions;
 mod bootstrap_kuten;
 mod bootstrap_skill;

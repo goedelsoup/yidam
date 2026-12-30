@@ -672,7 +672,7 @@ it is told to stop.
   "port": 8787,
   "auth": "none",
   "version": "0.37.0",
-  "contract": "0.70.0",
+  "contract": "0.71.0",
   "corpora": [
     { "root": "/Users/ada/corpora/cloud-inventory", "domain": "cloud inventory", "bundle": null }
   ]
@@ -1556,7 +1556,7 @@ the block below instead of restating it.
 tool-not-found errors:
 
 ```json
-{"contract": "0.70.0",
+{"contract": "0.71.0",
  "corpus": {"domain": "streamflow", "commit": "a1b2c3d",
             "nodes": 8, "skills": 1, "decisions": 2,
             "indexed_commit": null, "index_source": null, "stale": false},

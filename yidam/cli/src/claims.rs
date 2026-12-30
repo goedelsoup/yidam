@@ -105,6 +105,7 @@
 //! - `fields`: the properties a class declares `type: claim`, and the values held in them.
 //! - `edges`: an edge's standing, and the masks that keep its tags out of the node's prose.
 //! - `statement`: where the sentence around a tag begins and ends.
+//! - `place`: where in the node a declared value is written.
 //! - `serve`: the claims themselves, each with its statement and standing.
 //! - `open`: which nodes carry an open claim, and which of those are still owed.
 
@@ -112,6 +113,7 @@ mod edges;
 pub(crate) use edges::count_edges_of;
 mod fields;
 mod open;
+mod place;
 mod serve;
 mod statement;
 mod tags;
