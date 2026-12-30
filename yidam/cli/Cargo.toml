@@ -320,7 +320,7 @@ tree-sitter-typescript = { version = "0.23", optional = true }
 # `default-features = false` on `csv` is not available — it has no features — and on
 # `quick-xml` it is the default already: no `serialize`, no `encoding`, so a response that is not
 # UTF-8 is refused by the parser rather than transcoded by a table this build would carry.
-quick-xml = { version = "0.42", optional = true }
+quick-xml = { version = "0.43", optional = true }
 
 # ── `tonpa` — bundle dependency manager (async network fetch). ────────────
 #
@@ -704,9 +704,9 @@ ci-report = { path = "../tests/harness/ci-report" }
 # order it was written in and `replay` has a history to reconstruct. Costs no package: it is
 # already a dependency above, and naming it here is what lets a test use it.
 toml = "1.1"
-quick-xml = "0.42"
+quick-xml = "0.43"
 tempfile = "3"
-jsonschema = { version = "0.66.1", default-features = false }
+jsonschema = { version = "0.67.0", default-features = false }
 # Derives the JSON Schema of `.yidam/config.toml` (#2251) under `cfg(test)` only. The schema is
 # a committed file, `sadhana/config.schema.json`, that a golden test regenerates; nothing the
 # binary does needs it, so the release build carries no copy of the crate.
