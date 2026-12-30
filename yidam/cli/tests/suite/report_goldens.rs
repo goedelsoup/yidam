@@ -1280,11 +1280,13 @@ fn uncovered_against(
 #[test]
 fn the_roster_goes_red_when_a_command_loses_its_coverage() {
     let population = reporting_commands();
-    assert!(
-        uncovered_against(&population, COMMANDS, LIVE, NO_REPORT).is_empty(),
-        "the unmutated rosters must cover everything, or this test proves nothing about the \
-         mutations below"
-    );
+    // What the unmutated rosters leave uncovered is `command_roster.rs`'s to name. A new
+    // command is there until somebody decides its bucket, and each mutation below has to add
+    // exactly its victim to that.
+    let owed = uncovered_against(&population, COMMANDS, LIVE, NO_REPORT);
+    let beyond = |found: Vec<String>| -> Vec<String> {
+        found.into_iter().filter(|c| !owed.contains(c)).collect()
+    };
 
     for victim in ["kuten check", "lint"] {
         assert!(
@@ -1301,7 +1303,7 @@ fn the_roster_goes_red_when_a_command_loses_its_coverage() {
             holed.len() < COMMANDS.len(),
             "no COMMANDS entry names `{victim}`, so nothing was removed"
         );
-        let found = uncovered_against(&population, &holed, LIVE, NO_REPORT);
+        let found = beyond(uncovered_against(&population, &holed, LIVE, NO_REPORT));
         assert_eq!(
             found,
             vec![victim.to_string()],
@@ -1320,7 +1322,7 @@ fn the_roster_goes_red_when_a_command_loses_its_coverage() {
         "no NO_REPORT entry names `run`"
     );
     assert_eq!(
-        uncovered_against(&population, COMMANDS, LIVE, &holed),
+        beyond(uncovered_against(&population, COMMANDS, LIVE, &holed)),
         vec!["run".to_string()],
         "deleting `run`'s exemption left the roster green"
     );
