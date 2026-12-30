@@ -603,7 +603,7 @@ makes the architectural call it deferred. The argument for feeding rather than r
 3. **The two sources answer different questions, and the shipped code says so.**
    `ref_state` is documented as *"the single classifier. `yidam status` counts these and
    `yidam phases` prints them, and they must not be able to disagree"*
-   ([`git/mod.rs:931-932`](../../yidam/cli/src/git/mod.rs#L931-L932)). `RefKind` answers *what is
+   ([`git/mod.rs:932-933`](../../yidam/cli/src/git/mod.rs#L932-L933)). `RefKind` answers *what is
    this ref*; the run record answers *what happened in this run*. Collapsing them recreates
    #272's actual defect — two surfaces free to disagree — one level up.
 
@@ -652,12 +652,12 @@ because history cannot be rewritten to fix it.~~
 >   allen-county-ohio 166 at today's head). The first five reproduce the table above exactly. The rule could never have fired on them: `lint --commits` reads
 >   `--name-only`, which lists nothing for a merge, and a commit with no paths is governed by
 >   the corpus:
->   *"Absence of evidence is not a declaration of jurisdiction"* ([`kuten.rs:175`](../../yidam/cli/src/kuten.rs#L175)).
+>   *"Absence of evidence is not a declaration of jurisdiction"* ([`kuten.rs:176`](../../yidam/cli/src/kuten.rs#L176)).
 >   A phase merge carries the whole phase,
 >   so it was never one act to judge.
 > - **The "cheapest arm" is already the shipped semantics.** #643 proposed letting the corpus
 >   register claim the regen target, but the shipped type has none to claim:
->   *"There is no corpus glob list"* ([`kuten.rs:191`](../../yidam/cli/src/kuten.rs#L191)). Any path not declared as the object is
+>   *"There is no corpus glob list"* ([`kuten.rs:192`](../../yidam/cli/src/kuten.rs#L192)). Any path not declared as the object is
 >   corpus. The `corpus = .yidam/**` reading above is a counterfactual that no declaration
 >   produces.
 > - **`regen` is not the export.** Its vocabulary row says

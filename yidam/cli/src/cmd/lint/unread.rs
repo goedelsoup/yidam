@@ -8,33 +8,11 @@
 use std::collections::BTreeSet;
 use std::path::Path;
 
-use anyhow::{Error, Result};
+use anyhow::Result;
 
 use crate::cmd::sangha::Resolution;
+pub(crate) use crate::git::asked::{asked, reason};
 pub(crate) use crate::git::said;
-
-/// Why a check could not read what it asks about, on one line, or `None` where there was nothing
-/// to ask about.
-///
-/// Outside a repository, and in one with no commit yet, git fails at everything and every
-/// record is a draft. That is not a failure to report. It is asked only once a call has failed,
-/// so a repository git reads pays nothing for it.
-pub(crate) fn reason(root: &Path, why: &Error) -> Option<String> {
-    match has_history(root) {
-        Ok(false) => None,
-        Ok(true) | Err(_) => Some(crate::yaml_text::one_line(&format!("{why:#}"))),
-    }
-}
-
-/// What a call read, for a caller that has nowhere but an error to say why it could not.
-///
-/// Where there was nothing to ask about the answer is the empty one, as [`reason`] has it.
-pub(crate) fn asked<T: Default>(root: &Path, read: Result<T>) -> Result<T> {
-    read.or_else(|why| match reason(root, &why) {
-        Some(why) => Err(anyhow::anyhow!(why)),
-        None => Ok(T::default()),
-    })
-}
 
 /// The inquiry branches, or why git could not list them.
 pub(crate) fn phase_refs(root: &Path) -> Result<Vec<crate::git::PhaseRef>> {
@@ -58,19 +36,6 @@ pub(crate) fn history_is_whole(root: &Path) -> Result<bool> {
 pub(crate) fn tracked(root: &Path) -> Result<Vec<String>> {
     let listed = crate::git::Git::new(root).arg("ls-files").nul_fields();
     listed.map_err(|why| said("ls-files", &why))
-}
-
-/// Whether there is a history to ask about: a repository whose `HEAD` names a commit.
-///
-/// A repository git refuses to open is an error and not one with no history. A checkout another
-/// user owns is that (`detected dubious ownership`), which a job in a container meets.
-fn has_history(root: &Path) -> Result<bool> {
-    match crate::git::names_commit(root, "HEAD") {
-        // Only where git looked and found no repository. A `.git` file that points at one which
-        // is gone says `not a git repository: <path>`, and that is a failure.
-        Err(why) if why.to_string().contains("not a git repository (or any") => Ok(false),
-        said => said,
-    }
 }
 
 /// The seats the working tree names, by branch: each registry row, and each tip a record read.
