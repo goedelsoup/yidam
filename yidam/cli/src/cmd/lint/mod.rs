@@ -298,7 +298,7 @@ enum Asked {
     /// Only where this build has a typechecker for the typed calculator arm (#1099).
     ///
     /// Not an option the caller passes but a property of the binary: `calculators-gluon` is
-    /// outside the default feature set, so the light binary `install.sh` downloads has no VM to
+    /// a feature, so a binary built without it (a release before #2834 is one) has no VM to
     /// typecheck a `.glu` with. The two checks behind this — `calculator-scope` and
     /// `calculator-type` — are then **absent from the report** rather than reported empty: a
     /// check that ran and found nothing says the corpus was held to the closed prelude, and a

@@ -76,7 +76,7 @@ pub mod git;
 /// The typed calculator arm (RFC-0042) — its vocabulary always, its engine behind a feature.
 ///
 /// **Not gated, since #1099.** The engine — the VM, the budget, the marshalling and the typecheck
-/// — is behind `calculators-gluon` and outside the default set, and the module declares which of
+/// — is behind `calculators-gluon`, which a build can leave out, and the module declares which of
 /// its items are which. What is left in every build is the *vocabulary*: the closed prelude, the
 /// excluded modules and the macro refusal, which are text and need no gluon. `yidam lint` reads
 /// them, so the light binary refuses a calculator script that invokes a macro exactly as the full

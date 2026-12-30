@@ -651,8 +651,8 @@ pub fn check_declared(cap: &Capability, produced: &[(String, Vec<u8>)]) -> Resul
 ///
 /// # Two implementations, and the light one refuses rather than panics
 ///
-/// `calculators-gluon` is outside the default set, so the real module is compiled out of the binary
-/// `install.sh` downloads. The plan pre-pass in [`super::plan_and_write`] refuses a typed step
+/// `calculators-gluon` is a feature, so the real module is compiled out of a build made
+/// without it. The plan pre-pass in [`super::plan_and_write`] refuses a typed step
 /// before anything is materialized — [`crate::capabilities::Run::unrunnable_because`] is where that
 /// answer comes from — so this function is unreachable in a light build.
 ///

@@ -65,7 +65,7 @@ NEXTEST_PROFILE = "ci"
 # mise file opens a Tera tag (`task_layer.rs`). Two copies stay outside this file, ci.yml's
 # `list-features` input and the install guide; `local_ci.rs` holds both equal to this value,
 # and this value to Cargo.toml's default less `vector-read`.
-CLI_FEATURES_WITHOUT_VECTOR_READ = "reports,tonpa,vault-s3,s3-vectors,export-graph,serve-http,catalog-fetch,pdf-text,github-app"
+CLI_FEATURES_WITHOUT_VECTOR_READ = "reports,tonpa,vault-s3,s3-vectors,export-graph,serve-http,catalog-fetch,pdf-text,github-app,calculators-gluon,source-transforms"
 
 # ── yidam CLI — build ─────────────────────────────────────────────────
 # The `yidam` binary lives in yidam/cli/. In a derived repo it is installed by

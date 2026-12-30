@@ -194,8 +194,8 @@ impl Route {
 /// # Parsed in every build, evaluated in one
 ///
 /// **This enum is not behind `calculators-gluon`, and that is the whole of the arm's
-/// compatibility story.** The feature is outside the default set and the released binary is the
-/// default set, so the overwhelmingly common reader of a manifest declaring a typed calculator is
+/// compatibility story.** The feature was outside the default set until #2834, and a build can
+/// still leave it out, so a reader of a manifest declaring a typed calculator may be
 /// a build that cannot run one. A binary that could not *parse* the declaration would refuse the
 /// whole manifest — `yidam lint`, `yidam log`, `crates-index`, every surface that loads it — over
 /// a step it was never going to invoke, which is [`Kind::Featurizer`]'s lesson one field across:
