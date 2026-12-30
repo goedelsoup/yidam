@@ -273,7 +273,7 @@ jobs:
   # happened at all, which is a cross-repository write and the step of the
   # release most able to fail on its own.
   homebrew:
-    name: brew install goedelsoup/tap/yidam
+    name: brew install rigpai/tap/yidam
     needs: released
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -282,7 +282,7 @@ jobs:
         run: |
           set -euo pipefail
           command -v brew >/dev/null 2>&1 || eval "$(/home/linuxbrew/.linuxbrew/bin/brew shellenv)"
-          brew install goedelsoup/tap/yidam
+          brew install rigpai/tap/yidam
           out=$(yidam --version)
           echo "$out"
           case "$out" in

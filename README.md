@@ -13,7 +13,7 @@
 ## Getting started
 
 ```sh
-brew install goedelsoup/tap/yidam
+brew install rigpai/tap/yidam
 ```
 
 Homebrew needs glibc 2.39 or newer on Linux.

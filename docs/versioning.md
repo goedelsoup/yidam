@@ -214,7 +214,7 @@ The three things a *person* runs rather than a derived repo inherits.
 
 | Artifact | Manifest | Tag | Delivered to |
 |---|---|---|---|
-| `yidam` CLI | `yidam/cli/Cargo.toml` | `cli/v{x.y.z}` | crates.io, GitHub releases, `goedelsoup/homebrew-tap` |
+| `yidam` CLI | `yidam/cli/Cargo.toml` | `cli/v{x.y.z}` | crates.io, GitHub releases, `rigpai/homebrew-tap` |
 | `goedelsoup.yidam-vscode` | `yidam/editors/vscode/package.json` | `editor/v{x.y.z}` | Open VSX, GitHub releases |
 | `@goedelsoup/yidam-edit` | `yidam/editors/web/package.json` | `edit/v{x.y.z}` | npm |
 
@@ -464,7 +464,7 @@ landed.
 ### Credentials
 
 `CARGO_REGISTRY_TOKEN` publishes both crates. `HOMEBREW_TAP_TOKEN` is a fine-grained PAT with
-*Contents: read and write* on `goedelsoup/homebrew-tap` — a second repository, which this one's
+*Contents: read and write* on `rigpai/homebrew-tap` — a second repository, which this one's
 `GITHUB_TOKEN` cannot reach.
 
 Missing either, the release publishes everything else and goes red at the one job. That is on

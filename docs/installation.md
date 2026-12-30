@@ -45,7 +45,7 @@ resets. Set `GITHUB_TOKEN` to any token you hold, and the limit rises. Or set
 ## Homebrew
 
 ```sh
-brew install goedelsoup/tap/yidam
+brew install rigpai/tap/yidam
 ```
 
 Use `brew upgrade yidam` to update the CLI on macOS or Linux.
