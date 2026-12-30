@@ -31,6 +31,7 @@ mod number;
 mod tests;
 mod value;
 
+pub use backend::mask_syntax;
 pub use mapping::Mapping;
 pub use number::Number;
 pub use value::{Index, Sequence, Tag, TaggedValue, Value};

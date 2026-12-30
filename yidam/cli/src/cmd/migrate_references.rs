@@ -415,7 +415,7 @@ fn plan_node(root: &Path, node_dir: &Path, file: &str, text: &str) -> NodePlan {
     // citation *is*. Both maskers preserve byte offsets, so the spans index the original text.
     // A finding record is masked too: a tag quoted in its `detail` is not the node's, and
     // rewriting it would change a record's words (#2360).
-    let masked = crate::markdown::mask_fenced(&crate::findings::mask(text));
+    let masked = crate::markdown::mask_fenced(&crate::claims::mask_links_and_records(text));
     for tag in detail_tags(&masked) {
         let detail = tag.detail().to_string();
         if detail.is_empty() {
@@ -990,5 +990,21 @@ mod tests {
             assert_eq!(out, crlf(&rewrite(lf, &f.plan(lf))), "{lf}");
             assert!(out.contains("issue/362"), "{out:?}");
         }
+    }
+
+    #[test]
+    fn a_cited_span_or_comment_must_not_be_rewritten() {
+        let f = Fixture::new();
+        let text = "cites:
+  - span: 'Quoted. [verified — #362]'
+label: X # [inference — #42]
+description: |
+  Local. [verified — #12]
+";
+        let plan = f.plan(text);
+        assert_eq!(
+            rewrite(text, &plan),
+            text.replace("[verified — #12]", "[verified]") + "references:\n  - issue/12\n"
+        );
     }
 }

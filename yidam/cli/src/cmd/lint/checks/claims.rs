@@ -25,6 +25,12 @@ pub struct ProseView<'a> {
     pub text: std::borrow::Cow<'a, str>,
 }
 
+fn class_prose(text: &str) -> std::borrow::Cow<'_, str> {
+    yidam_core::yaml::mask_syntax(text, &[crate::findings::CONTAINER])
+        .map(std::borrow::Cow::Owned)
+        .unwrap_or_else(|| crate::findings::mask(text))
+}
+
 /// Every file whose prose may carry an evidence tag: the corpus's instances, then its classes.
 ///
 /// Instances first, so widening the scope did not reorder the findings a report already had.
@@ -38,11 +44,11 @@ pub fn prose_views<'a>(nodes: &'a [Node], classes: &'a [Class]) -> Vec<ProseView
         .iter()
         .map(|n| ProseView {
             rel: &n.rel,
-            text: crate::findings::mask(n.prose()),
+            text: crate::claims::mask_links_and_records(n.prose()).into(),
         })
         .chain(classes.iter().map(|c| ProseView {
             rel: &c.rel,
-            text: crate::findings::mask(&c.text),
+            text: class_prose(&c.text),
         }))
         .collect()
 }
@@ -263,7 +269,9 @@ pub fn class_claim_uncounted(classes: &[Class]) -> Check {
     let violations = classes
         .iter()
         .filter_map(|c| {
-            let n = crate::claims::count_in_source(&crate::markdown::mask_code(&c.text)).total();
+            let n =
+                crate::claims::count_in_source(&crate::markdown::mask_code(&class_prose(&c.text)))
+                    .total();
             (n > 0).then(|| {
                 Violation::new(
                     &c.rel,
@@ -1163,5 +1171,21 @@ mod tests {
         assert_eq!(c.severity, Severity::Info);
         assert!(!c.violations.is_empty());
         assert!(!c.violations.iter().any(|v| c.gates(v)));
+    }
+
+    #[test]
+    fn malformed_markers_ignore_yaml_syntax_and_citation_metadata() {
+        let text = "class: gage
+properties: {grade: [verified, open]} # [verified — #1]
+cites:
+  - span: 'A. [open — unanswerable: typo]'
+links: [{claim_tag: [verified, inference]}]
+description: |
+  Actual. [verified — #2]
+";
+        let node = Node::parse("x.yml".into(), "x.yml", text);
+        let check = claim_tag_malformed(&prose_views(&[node], &[]));
+        assert_eq!(check.violations.len(), 1, "{:?}", check.violations);
+        assert!(check.violations[0].detail.contains("#2"));
     }
 }

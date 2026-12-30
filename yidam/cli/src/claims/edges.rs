@@ -215,7 +215,28 @@ pub(crate) fn mask_links(text: &str) -> String {
 /// The record still counts as the one open question it is: [`has_open_claim`](super::open::has_open_claim) and
 /// [`open_claims`](super::open::open_claims) read that from the parsed block, not from here.
 pub(crate) fn mask_links_and_records(text: &str) -> String {
-    mask_links(&crate::findings::mask(text))
+    claim_prose(text, true)
+}
+
+/// Exclude syntax before looking for markers. Keep the original bytes for
+/// structural reads and use the same offsets in the prose and the source.
+pub(super) fn claim_prose(text: &str, hide_records: bool) -> String {
+    let keys: &[&str] = if hide_records {
+        &[LINKS_KEY, "cites", crate::findings::CONTAINER]
+    } else {
+        &[LINKS_KEY, "cites"]
+    };
+    if text.contains('[') {
+        if let Some(masked) = yidam_core::yaml::mask_syntax(text, keys) {
+            return masked;
+        }
+    }
+    // Plain text and malformed nodes still get the legacy block masks.
+    if hide_records {
+        mask_links(&crate::findings::mask(text))
+    } else {
+        mask_links(text)
+    }
 }
 
 /// The complement of [`mask_links`]: blank everything *outside* the top-level `links:` block.

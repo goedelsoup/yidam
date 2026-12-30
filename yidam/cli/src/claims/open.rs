@@ -3,10 +3,7 @@
 use super::edges::{edge_claims_of, mask_links_and_records};
 use super::fields::count_structural;
 use super::serve::{claims_in_node, ServedClaim};
-use super::tags::{
-    detail_tags, tag_from_inner, unanswerable_misuse, unanswerable_rest, DetailTag,
-    UnanswerableMisuse,
-};
+use super::tags::{detail_tags, unanswerable_misuse, DetailTag, UnanswerableMisuse};
 use super::{count_tag, is_narrated, OPEN};
 
 /// **The** open-claim predicate: does this node carry a claim nobody has closed?
@@ -41,7 +38,7 @@ use super::{count_tag, is_narrated, OPEN};
 /// `open_questions`: nothing about the computation changed here, so contract 0.24.0 does not
 /// bump. Only this symbol moved, and only so that a caller has to choose.
 ///
-/// # Three arms, and the contract says so
+/// # Four node arms, and the contract says so
 ///
 /// The arms are frozen in `yidam/sdks/parity/mcp/tools.json` (`open_questions`), because
 /// this function and a conforming MCP server elsewhere must answer identically over the same
@@ -81,12 +78,9 @@ pub(super) fn open_in(
         // Masked, for the same reason the counter is: a node explaining what `[open]` means
         // is not thereby an open question.
         || count_tag(masked, OPEN) > 0
-        // The terminal form in prose (RFC-0061). A terminal claim is still an open claim, and
-        // the bare-token arm above cannot see a bracket that carries a detail. Without this, an
-        // author who marked their only `[open]` unanswerable would take the node off every
-        // surface instead of moving it to the unanswerable heading. No corpus wrote the form
-        // before the RFC, so no existing membership moves.
-        || terminal_forms(masked) > 0
+        // Ordinary qualifications narrow the question. Only a recognized
+        // terminal reason can release it from the questions clock.
+        || super::count_scoped(masked).open > 0
         || structural()
         // A question `yidam propose` carried here. RFC-0020 put it where this predicate
         // looks, deliberately, and moving it out of the prose must not move it out of view:
@@ -116,17 +110,6 @@ pub(crate) fn unanswerable_misuses(text: &str) -> Vec<(DetailTag, UnanswerableMi
         .collect()
 }
 
-/// Prose `[open — unanswerable: …]` tags in already-masked text, valid reason or not.
-fn terminal_forms(masked: &str) -> usize {
-    detail_tags(masked)
-        .iter()
-        .filter(|t| {
-            tag_from_inner(&t.inner).is_some_and(|p| p.unanswerable.is_some())
-                && !is_narrated(masked, t.start, t.end + 1)
-        })
-        .count()
-}
-
 /// What the open claims on a node leave owed (RFC-0061 §2.3).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum OpenClaimState {
@@ -147,9 +130,8 @@ pub enum OpenClaimState {
 /// only when nothing else is open: a question node whose body marks its question unanswerable is
 /// a terminal question, and the label is how the reader knew it was a question.
 ///
-/// Empty exactly when [`has_open_claim`] is false. The prose it reads is that predicate's: the
-/// bare `[open]` token and the terminal form, not every scoped `[open — …]`, so the state and
-/// the membership it qualifies cannot disagree.
+/// Include all asserted open markers, with the same qualifiers as the
+/// claims listing. Only the terminal form supplies a reason.
 pub fn open_claims(label: &str, text: &str, fields: &[String]) -> Vec<Option<&'static str>> {
     let claims = claims_in_node(text, fields);
     let (structural, prose): (Vec<_>, Vec<_>) = claims
@@ -157,16 +139,7 @@ pub fn open_claims(label: &str, text: &str, fields: &[String]) -> Vec<Option<&'s
         .filter(|c| c.standing == "open")
         .partition(|c| c.property.is_some());
     let mut out: Vec<Option<&'static str>> = structural.iter().map(|c| c.unanswerable).collect();
-    out.extend(
-        prose
-            .iter()
-            .filter(|c| {
-                c.qualifier
-                    .as_deref()
-                    .is_none_or(|q| unanswerable_rest(q).is_some())
-            })
-            .map(|c| c.unanswerable),
-    );
+    out.extend(prose.iter().map(|c| c.unanswerable));
     out.extend(
         crate::findings::parse(text)
             .iter()
@@ -371,7 +344,7 @@ mod tests {
         assert!(has_open_claim("x", two, &[]));
     }
 
-    /// A `?` label is owed only when nothing else is open; a scoped non-terminal tag is not read.
+    /// A `?` label is owed only when nothing else is open.
     #[test]
     fn a_question_label_defers_to_a_terminal_body() {
         let body = "Who paid is [open — unanswerable: not in the public record].";
@@ -383,13 +356,32 @@ mod tests {
             open_claim_state(&open_claims("?who paid", "Nothing tagged.", &[])),
             OpenClaimState::Open
         );
-        // `has_open_claim` does not read `[open — which …]`, so neither does the state.
-        let scoped = "It is [open — which of the six, not whether].";
-        assert!(!has_open_claim("x", scoped, &[]));
+    }
+
+    #[test]
+    fn a_qualified_question_is_listed_and_owed_until_it_has_a_reason() {
+        let scoped = "description: It is [open — which of the six, not whether].";
+        assert!(has_open_claim("x", scoped, &[]));
         assert_eq!(
             open_claim_state(&open_claims("x", scoped, &[])),
-            OpenClaimState::None
+            OpenClaimState::Open
         );
+        assert!(owes(
+            "x",
+            scoped,
+            &crate::parse::parse_instance(scoped),
+            &[]
+        ));
+        let mixed = format!("{scoped} Earlier. [open — unanswerable: superseded]");
+        assert_eq!(
+            open_claim_state(&open_claims("x", &mixed, &[])),
+            OpenClaimState::Open
+        );
+        assert!(!has_open_claim(
+            "x",
+            "The [open — which of the six] tag",
+            &[]
+        ));
     }
 
     /// Declared properties come before prose, whatever the byte order.
