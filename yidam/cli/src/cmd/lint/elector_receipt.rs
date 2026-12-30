@@ -34,7 +34,9 @@ use anyhow::Result;
 use super::history::files_at;
 use super::model::{Check, CheckSpec, Severity, Violation};
 use super::unread;
+use crate::cmd::run::receipt::Receipt;
 use crate::cmd::sangha::{parse_electors, ElectorRow, Resolution};
+use crate::newer::{explain, PinAt};
 
 /// The registry, at whatever revision it is being read from.
 const REGISTRY: &str = ".yidam/sangha/electors.md";
@@ -89,6 +91,9 @@ pub(crate) struct ReceiptAudit {
     /// Why git could not be asked for this seat's receipt, where it could not (#3106). Every
     /// other field but the branch then says nothing.
     pub unread: Option<String>,
+    /// Why this receipt was not compared, where a later yidam wrote it (#3292). The occupant
+    /// then says nothing.
+    pub later: Option<String>,
 }
 
 /// Every way this receipt and this row disagree, in the registry's column order.
@@ -164,7 +169,10 @@ pub(crate) fn elector_receipt_disagrees(audits: &[ReceiptAudit]) -> Check {
                     ),
                 ));
             }
-            let found = disagreements(&a.occupant, a.row.as_ref(), &a.branch);
+            let found = match &a.later {
+                Some(why) => vec![format!("the receipt was not compared with its row — {why}")],
+                None => disagreements(&a.occupant, a.row.as_ref(), &a.branch),
+            };
             (!found.is_empty()).then(|| {
                 let name = a.branch.trim_start_matches("ma/");
                 Violation::new(
@@ -200,6 +208,7 @@ pub(crate) fn audit(root: &Path, records: &[Resolution]) -> Vec<ReceiptAudit> {
                 occupant: Occupant::default(),
                 row: None,
                 unread: Some(why.clone()),
+                later: None,
             })
             .collect()
     };
@@ -283,8 +292,17 @@ fn at_tips(root: &Path, tips: &BTreeSet<(String, String)>) -> Result<Vec<Receipt
         .iter()
         .filter_map(|(branch, hash)| {
             let name = branch.trim_start_matches("ma/");
-            let occupant =
-                Occupant::parse(blobs.get(&format!("{hash}:{prefix}{}", receipt_path(name)))?)?;
+            let path = receipt_path(name);
+            let text = blobs.get(&format!("{hash}:{prefix}{path}"))?;
+            // The pin at the same tip, as the receipt and the row are.
+            let later = Receipt::newer(&path, text).map(|newer| {
+                let pin = PinAt::Commit(root.to_path_buf(), hash.clone());
+                format!("{:#}", explain(newer.into(), &pin))
+            });
+            let occupant = match later {
+                Some(_) => Occupant::default(),
+                None => Occupant::parse(text)?,
+            };
             let row = registries
                 .get(hash.as_str())
                 .and_then(|rows| rows.iter().find(|row| &row.branch == branch))
@@ -295,6 +313,7 @@ fn at_tips(root: &Path, tips: &BTreeSet<(String, String)>) -> Result<Vec<Receipt
                 occupant,
                 row,
                 unread: None,
+                later,
             })
         })
         .collect())
@@ -448,6 +467,30 @@ mod tests {
         let v = &check.violations[0];
         assert!(v.detail.contains(&format!("ma/auditor@{tip}")), "{v:?}");
         assert!(v.detail.contains("`claude-opus-5-5`"), "{v:?}");
+    }
+
+    /// #3292: a later receipt is named as not compared, though its fields read as a match here.
+    #[test]
+    fn a_later_receipt_is_said_to_be_uncompared() {
+        let tmp = repo();
+        let root = tmp.path();
+        write(root, REGISTRY, &registry("claude-opus-4-8"));
+        commit(root, "genesis: registry");
+        git(root, &["switch", "-q", "-c", "ma/auditor"]);
+        let later = receipt("claude-opus-4-8").replace("format_version: 2", "format_version: 4");
+        write(root, &receipt_path("auditor"), &later);
+        commit(root, "open: auditor on q");
+        git(root, &["switch", "-q", "main"]);
+
+        let check = elector_receipt_disagrees(&audit(root, &[]));
+        assert_eq!(check.violations.len(), 1, "{:?}", check.violations);
+        let v = &check.violations[0];
+        assert!(v.detail.contains("was not compared with its row"), "{v:?}");
+        assert!(
+            v.detail
+                .contains("in format 4, and this yidam reads format 3"),
+            "{v:?}"
+        );
     }
 
     #[test]

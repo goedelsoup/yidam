@@ -189,6 +189,51 @@ fn a_blank_row_is_refused_then_recorded_then_proposed() {
     );
 }
 
+/// #3292: a seat whose receipt a later yidam wrote is refused before its elector runs, and the
+/// other seat is still dispatched. A dry run writes no receipt, so it runs both.
+#[test]
+fn a_later_receipt_refuses_the_seat_and_not_the_dispatch() {
+    let dir = repo_with(&format!("{ELECTOR}echo \"ran $YIDAM_SEAT\" >&2\n"));
+    let root = dir.path();
+    let dispatch = |args: &[&str]| -> (Value, i32) {
+        let (stdout, stderr, code) = yidam(root, args);
+        let v = serde_json::from_str(&stdout).unwrap_or_else(|e| panic!("{e}\n{stdout}{stderr}"));
+        (v, code)
+    };
+    record_occupants(root, &dispatch(ARGS).0);
+    let rel = ".yidam/runs/elector/auditor.yml";
+    git(root, &["switch", "-q", "ma/auditor"]);
+    write(root, rel, "format_version: 4\nby: later\n");
+    crate::intersect::pin_release(root, crate::intersect::LATER);
+    git(root, &["add", "-A"]);
+    git(
+        root,
+        &["commit", "-q", "-m", "open: a later yidam ran this seat"],
+    );
+    git(root, &["switch", "-q", "main"]);
+
+    let (v, code) = dispatch(ARGS);
+    assert_ne!(code, 0, "a refused seat fails the command: {v}");
+    let (auditor, advocate) = (&v["seats"][0], &v["seats"][1]);
+    assert_eq!(auditor["outcome"], "refused", "{v}");
+    assert!(
+        auditor.get("stderr").is_none(),
+        "its elector ran: {auditor}"
+    );
+    let reason = auditor["reason"].as_str().unwrap();
+    let said = format!("{rel} is in format 4, and this yidam reads format 3");
+    let install = format!("install {}", crate::intersect::LATER);
+    for wanted in ["the elector was not run", said.as_str(), install.as_str()] {
+        assert!(reason.contains(wanted), "no {wanted}: {reason}");
+    }
+    assert_eq!(advocate["outcome"], "proposed", "{v}");
+    assert!(out(root, &["branch", "--list", "propose/elector/auditor/*"]).is_empty());
+
+    let (dry, code) = dispatch(&[ARGS, &["--dry-run"]].concat());
+    assert_eq!(code, 0, "{dry}");
+    assert_eq!(dry["seats"][0]["outcome"], "dry-run", "{dry}");
+}
+
 /// **#2225.** An elector's head counts against `[cluster] max_open_proposals`, so a dispatch is
 /// held to the cap like every other writer. At the cap the seat is refused — not failed — which
 /// is the outcome of a seat whose elector never ran: the model call is not spent on a position

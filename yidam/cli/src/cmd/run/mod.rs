@@ -1108,12 +1108,16 @@ pub(crate) fn refuse_later_receipts(root: &Path, m: &Manifest, plan: &[&str]) ->
         }
         names.push(format!("HEAD:{path}"));
     }
-    refuse_later(root, &names)
+    refuse_later(root, &names, NOTHING_RAN, &PinAt::Disk(root.to_path_buf()))
 }
 
+/// What a run says it did, where [`refuse_later`] stops it.
+pub(crate) const NOTHING_RAN: &str = "nothing was run";
+
 /// Stop where one of these `<rev>:<path>` names holds a receipt a later yidam wrote. One that
-/// holds nothing is a step that has not run.
-pub(crate) fn refuse_later(root: &Path, names: &[String]) -> Result<()> {
+/// holds nothing has not been written yet. `undone` says what the caller left undone, and `pin`
+/// is the corpus whose release is named.
+pub(crate) fn refuse_later(root: &Path, names: &[String], undone: &str, pin: &PinAt) -> Result<()> {
     let held = crate::cmd::lint::history::files_at(root, names)?;
     let mut later = names
         .iter()
@@ -1123,13 +1127,13 @@ pub(crate) fn refuse_later(root: &Path, names: &[String]) -> Result<()> {
     };
     let others: Vec<String> = later.map(|n| n.file).collect();
     let error = anyhow::Error::from(first).context(match others.is_empty() {
-        true => "nothing was run".to_string(),
+        true => undone.to_string(),
         false => format!(
-            "nothing was run, and these are in a later format too: {}",
+            "{undone}, and these are in a later format too: {}",
             others.join(", ")
         ),
     });
-    Err(explain(error, &PinAt::Disk(root.to_path_buf())))
+    Err(explain(error, pin))
 }
 
 /// Whether the committed receipt still stands for `input_state`.
