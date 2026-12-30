@@ -6,7 +6,7 @@ One folder, installed by any of the three. The sections below describe the Claud
 `/plugin install yidam@yidam` — the MCP server and the practice it enforces, in one step.
 
 ```
-/plugin marketplace add goedelsoup/yidam
+/plugin marketplace add rigpai/yidam
 /plugin install yidam@yidam
 ```
 
@@ -190,7 +190,7 @@ plugin from a clone, since no install from a subdirectory of a repository is doc
 `plugin-release` branch, which holds the latest CLI release:
 
 ```bash
-git clone --branch plugin-release https://github.com/goedelsoup/yidam
+git clone --branch plugin-release https://github.com/rigpai/yidam
 ```
 
 ```bash
@@ -291,12 +291,12 @@ not been tried.
 
 This install comes from the default branch, not from a release. Codex documents a `git-subdir`
 source that could name the `plugin-release` branch. No install of this plugin from one has been
-tried, so the entry still names the folder ([#2733](https://github.com/goedelsoup/yidam/issues/2733)).
+tried, so the entry still names the folder ([#2733](https://github.com/rigpai/yidam/issues/2733)).
 
 Install `yidam` first ([docs/installation.md](../../docs/installation.md)). Then:
 
 ```bash
-codex plugin marketplace add goedelsoup/yidam
+codex plugin marketplace add rigpai/yidam
 ```
 
 ```bash
@@ -373,7 +373,7 @@ codex plugin remove yidam@yidam
 ## Releasing
 
 The marketplace is [`.claude-plugin/marketplace.json`](../../.claude-plugin/marketplace.json)
-at the repository root, and `/plugin marketplace add goedelsoup/yidam` reads it from the default
+at the repository root, and `/plugin marketplace add rigpai/yidam` reads it from the default
 branch. Its entry does not install from there. It names this folder at the `plugin-release`
 branch, which holds the commit of the latest `cli/v*` release. The last part of
 [`release.yml`](../../.github/workflows/release.yml) moves the branch, once the release's

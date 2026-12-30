@@ -14,9 +14,9 @@
   - #1444, the session-start hook. §1.2 changes the first line it prints.
   - RFC-0079 (a rule corpus over one subject).
   - RFC-0086 (a rule corpus over many subjects). They are the reason a person has several corpora open at once. Neither is changed.
-  - The [RFC-0083 draft](https://github.com/goedelsoup/yidam/blob/510400335a377dfba8284d486b9fbd55b6f69bcb/docs/rfcs/0083-tonpa-has-no-registry.md)
+  - The [RFC-0083 draft](https://github.com/rigpai/yidam/blob/510400335a377dfba8284d486b9fbd55b6f69bcb/docs/rfcs/0083-tonpa-has-no-registry.md)
     argued against a registry that resolves dependency names to addresses.
-    [PR #2331](https://github.com/goedelsoup/yidam/pull/2331) closed without merging.
+    [PR #2331](https://github.com/rigpai/yidam/pull/2331) closed without merging.
   - RFC-0033 §4.8 (the spanning filter)
   - #835 (`retrieve.corpora`)
   - `query.across`. §2.2 says how the new argument sits beside these.

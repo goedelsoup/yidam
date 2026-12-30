@@ -44,7 +44,7 @@ for (const base of ['/yidam', '/yidam/main', '/yidam/v0.7']) {
     rehypePlugins: [
       rewriteRepoLinks({
         repoRoot, docsDir, base, published: new Set(),
-        repoUrl: 'https://github.com/goedelsoup/yidam', branch: 'main',
+        repoUrl: 'https://github.com/rigpai/yidam', branch: 'main',
       }),
     ],
   });

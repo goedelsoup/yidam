@@ -26,22 +26,22 @@ decisions that merely *enable* it.
 
 The epistemic/operational split is foundational, not incidental. `GRAPH.md` devotes a section to it —
 *"Two types coexist in every yidam-derived repository"*
-([`GRAPH.md:682-683`](https://github.com/goedelsoup/yidam/blob/e814108b78b35a489c2e2549a2f0262ab9484575/yidam/prelude/GRAPH.md#L682-L683)) — and the scripture is explicit: "The commit
+([`GRAPH.md:682-683`](https://github.com/rigpai/yidam/blob/e814108b78b35a489c2e2549a2f0262ab9484575/yidam/prelude/GRAPH.md#L682-L683)) — and the scripture is explicit: "The commit
 message is **testimony** — not a changelog, but a record of a change in understanding"
-([`SCRIPTURE.md:19`](https://github.com/goedelsoup/yidam/blob/e814108b78b35a489c2e2549a2f0262ab9484575/yidam/prelude/SCRIPTURE.md#L19)); "Two kinds of events. No others."
-([`:17`](https://github.com/goedelsoup/yidam/blob/e814108b78b35a489c2e2549a2f0262ab9484575/yidam/prelude/SCRIPTURE.md#L17)).
+([`SCRIPTURE.md:19`](https://github.com/rigpai/yidam/blob/e814108b78b35a489c2e2549a2f0262ab9484575/yidam/prelude/SCRIPTURE.md#L19)); "Two kinds of events. No others."
+([`:17`](https://github.com/rigpai/yidam/blob/e814108b78b35a489c2e2549a2f0262ab9484575/yidam/prelude/SCRIPTURE.md#L17)).
 
 The classifier is built and certified. `classify_commit` is one of the six parity functions
-([`VERSIONING.md:59-60`](https://github.com/goedelsoup/yidam/blob/ff581b8e0638ec74443f255e3302c048f75da98b/VERSIONING.md#L59-L60)), implemented in all three SDKs
+([`VERSIONING.md:59-60`](https://github.com/rigpai/yidam/blob/ff581b8e0638ec74443f255e3302c048f75da98b/VERSIONING.md#L59-L60)), implemented in all three SDKs
 (`rust/src/git.rs`, `python/yidam_core/git.py`, TS) with fixtures for `epistemic-add`,
 `epistemic-refine`, `epistemic-link`, `operational-build`, `operational-fix`, `operational-regen`.
 
 **But nothing exposes it as a view.** Its sole consumer is `yidam backfill`, which classifies commits
 only to write decision records from epistemic ones and skip operational ones
-([`backfill_history`](https://github.com/goedelsoup/yidam/blob/e814108b78b35a489c2e2549a2f0262ab9484575/yidam/cli/src/cmd/backfill.rs#L96-L203)). There is no `log`-style
+([`backfill_history`](https://github.com/rigpai/yidam/blob/e814108b78b35a489c2e2549a2f0262ab9484575/yidam/cli/src/cmd/backfill.rs#L96-L203)). There is no `log`-style
 surface. So the moment a corpus does real pipeline work — all of it legitimately operational:
 *"data extraction, connector refreshes, bundle generation, catalog reconciliation"*
-([`GRAPH.md:691-692`](https://github.com/goedelsoup/yidam/blob/e814108b78b35a489c2e2549a2f0262ab9484575/yidam/prelude/GRAPH.md#L691-L692)) — the testimony is buried under
+([`GRAPH.md:691-692`](https://github.com/rigpai/yidam/blob/e814108b78b35a489c2e2549a2f0262ab9484575/yidam/prelude/GRAPH.md#L691-L692)) — the testimony is buried under
 infrastructure churn in `git log`, with a certified classifier sitting one command away from surfacing
 it. The system's central artifact is the one thing it cannot show you cleanly.
 

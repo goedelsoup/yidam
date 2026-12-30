@@ -70,7 +70,7 @@ between the two runs is one row that vanished and one that appeared. Nothing in 
 report says they are the same node, and RFC-0079 deliberately gives nothing that could:
 *"The binary keeps the map from token to node and uses it once, to write the report's rows in
 the subject's names."*
-([`RFC-0079:492-493`](https://github.com/goedelsoup/yidam/blob/e814108b78b35a489c2e2549a2f0262ab9484575/docs/rfcs/0079-rules-read-another-corpus-through-a-role.md#L492-L493)) A token is a
+([`RFC-0079:492-493`](https://github.com/rigpai/yidam/blob/e814108b78b35a489c2e2549a2f0262ab9484575/docs/rfcs/0079-rules-read-another-corpus-through-a-role.md#L492-L493)) A token is a
 hash of a seed and the node's id, so a renamed node has a different token at each state.
 
 **A vanished row has three causes and the reports do not say which.** A verdict present at
@@ -85,10 +85,10 @@ the other side needs a second checkout or a stash, with the dependencies install
 
 RFC-0079 says so in its own list of what it leaves alone:
 *"The reduct is built from one subject, and no evaluation holds two subjects."*
-([`RFC-0079:896-897`](https://github.com/goedelsoup/yidam/blob/e814108b78b35a489c2e2549a2f0262ab9484575/docs/rfcs/0079-rules-read-another-corpus-through-a-role.md#L896-L897)) Its roadmap
+([`RFC-0079:896-897`](https://github.com/rigpai/yidam/blob/e814108b78b35a489c2e2549a2f0262ab9484575/docs/rfcs/0079-rules-read-another-corpus-through-a-role.md#L896-L897)) Its roadmap
 names what this shape adds:
 *"Node identity between corpora, and evaluation at two revisions."*
-([`RFC-0079:1010`](https://github.com/goedelsoup/yidam/blob/e814108b78b35a489c2e2549a2f0262ab9484575/docs/rfcs/0079-rules-read-another-corpus-through-a-role.md#L1010))
+([`RFC-0079:1010`](https://github.com/rigpai/yidam/blob/e814108b78b35a489c2e2549a2f0262ab9484575/docs/rfcs/0079-rules-read-another-corpus-through-a-role.md#L1010))
 
 #2127 lists five questions as not decided. Each is settled here.
 
@@ -145,22 +145,22 @@ seat moved, the report says so and attributes no transition to any one of them (
 question 4).
 
 **A local seat is read by tree.** The host's own corpus at a commit is built as `query --at`
-builds it, by [`at_with`](https://github.com/goedelsoup/yidam/blob/e814108b78b35a489c2e2549a2f0262ab9484575/yidam/cli/src/cmd/query/at.rs#L360), from blobs. The binding,
+builds it, by [`at_with`](https://github.com/rigpai/yidam/blob/e814108b78b35a489c2e2549a2f0262ab9484575/yidam/cli/src/cmd/query/at.rs#L360), from blobs. The binding,
 the lock and the host's roles are read from the same tree. The listing is taken under the
 host's own prefix in the repository. RFC-0070 states the rule for a tree that is not the
 working tree:
 *"the root is the same subdirectory of the scratch tree"*
-([`RFC-0070:107`](https://github.com/goedelsoup/yidam/blob/e814108b78b35a489c2e2549a2f0262ab9484575/docs/rfcs/0070-a-gate-reads-the-staged-tree.md#L107)). The past-tree reader does not
+([`RFC-0070:107`](https://github.com/rigpai/yidam/blob/e814108b78b35a489c2e2549a2f0262ab9484575/docs/rfcs/0070-a-gate-reads-the-staged-tree.md#L107)). The past-tree reader does not
 follow that rule today, so a host below the git top level reads an empty corpus at a past
 commit (#2338). Phase 2 depends on that being fixed.
 
 **A dependency seat is read at the pin each state's lock names.** The code that builds a past
 graph says why a dependency is harder:
 *"A dependency's state at a past commit is not reconstructible from here"*
-([`at.rs:411`](https://github.com/goedelsoup/yidam/blob/e814108b78b35a489c2e2549a2f0262ab9484575/yidam/cli/src/cmd/query/at.rs#L411)), because the host has
+([`at.rs:411`](https://github.com/rigpai/yidam/blob/e814108b78b35a489c2e2549a2f0262ab9484575/yidam/cli/src/cmd/query/at.rs#L411)), because the host has
 *"whatever bundle is unpacked now, and a bundle carries no history"*
-([`at.rs:412-413`](https://github.com/goedelsoup/yidam/blob/e814108b78b35a489c2e2549a2f0262ab9484575/yidam/cli/src/cmd/query/at.rs#L412-L413)). So a dependency seat is
-served by the installed copy when [`verify_installed`](https://github.com/goedelsoup/yidam/blob/e814108b78b35a489c2e2549a2f0262ab9484575/yidam/cli/src/deps.rs#L863) says
+([`at.rs:412-413`](https://github.com/rigpai/yidam/blob/e814108b78b35a489c2e2549a2f0262ab9484575/yidam/cli/src/cmd/query/at.rs#L412-L413)). So a dependency seat is
+served by the installed copy when [`verify_installed`](https://github.com/rigpai/yidam/blob/e814108b78b35a489c2e2549a2f0262ab9484575/yidam/cli/src/deps.rs#L863) says
 it is the copy that state's lock pins. Phases 2 to 5 stopped there, and refused a seat whose
 pin differs between `base` and `head`.
 
@@ -182,12 +182,12 @@ between two pins, is the same reading with the seats swapped.
 **A live path seat is refused.** A live path dependency is the sibling's working tree, and
 it has no state at `base`. `intersect run --land` refuses it in these words:
 *"a working tree is not a pin"*
-([`land.rs:104`](https://github.com/goedelsoup/yidam/blob/e814108b78b35a489c2e2549a2f0262ab9484575/yidam/cli/src/cmd/intersect/land.rs#L104)). `intersect diff` refuses it
-through the same test, [`is_live_path`](https://github.com/goedelsoup/yidam/blob/e814108b78b35a489c2e2549a2f0262ab9484575/yidam/cli/src/deps.rs#L87), and names the seat.
+([`land.rs:104`](https://github.com/rigpai/yidam/blob/e814108b78b35a489c2e2549a2f0262ab9484575/yidam/cli/src/cmd/intersect/land.rs#L104)). `intersect diff` refuses it
+through the same test, [`is_live_path`](https://github.com/rigpai/yidam/blob/e814108b78b35a489c2e2549a2f0262ab9484575/yidam/cli/src/deps.rs#L87), and names the seat.
 
 The in-repository reference pair is a live path, and its walkthrough says why it stays one:
 *"A live path inside this repository cannot be pinned to a commit of its own."*
-([`controls-over-an-inventory.md:287-288`](https://github.com/goedelsoup/yidam/blob/e814108b78b35a489c2e2549a2f0262ab9484575/docs/walkthroughs/controls-over-an-inventory.md#L287-L288))
+([`controls-over-an-inventory.md:287-288`](https://github.com/rigpai/yidam/blob/e814108b78b35a489c2e2549a2f0262ab9484575/docs/walkthroughs/controls-over-an-inventory.md#L287-L288))
 So this RFC's reference case is a scratch pair with the rule corpus pinned (Phase 5). Open
 question 8 asks whether a sibling inside the host's own repository could be read at the
 host's commit instead.
@@ -199,11 +199,11 @@ Two nodes, one at each state, are **the same node** in two cases.
 **The same path.** A node at `class/name` in both states is one node. This is the corpus's
 own rule, stated where history is folded:
 *"That is path identity, and it is the corpus's own. A node's id is its path"*
-([`history.rs:119`](https://github.com/goedelsoup/yidam/blob/e814108b78b35a489c2e2549a2f0262ab9484575/yidam/cli/src/cmd/lint/history.rs#L119)).
+([`history.rs:119`](https://github.com/rigpai/yidam/blob/e814108b78b35a489c2e2549a2f0262ab9484575/yidam/cli/src/cmd/lint/history.rs#L119)).
 
 **A declared move.** A file can carry a `moved-from:` line, because
 *"a node can declare the node it continues"*
-([`history.rs:128-129`](https://github.com/goedelsoup/yidam/blob/e814108b78b35a489c2e2549a2f0262ab9484575/yidam/cli/src/cmd/lint/history.rs#L128-L129)). `yidam rename`
+([`history.rs:128-129`](https://github.com/rigpai/yidam/blob/e814108b78b35a489c2e2549a2f0262ab9484575/yidam/cli/src/cmd/lint/history.rs#L128-L129)). `yidam rename`
 writes the line, and so does a class rename under `yidam migrate`. A node at path `q` in
 `head` continues the node at path `p` in `base` when all of these hold:
 
@@ -213,24 +213,24 @@ writes the line, and so does a class rename under `yidam migrate`. A node at pat
 4. `q` is not a node at `base`;
 5. no other node at `head` claims `p`.
 
-These are the rules the age fold, [`age_while`](https://github.com/goedelsoup/yidam/blob/e814108b78b35a489c2e2549a2f0262ab9484575/yidam/cli/src/cmd/lint/history.rs#L1188),
+These are the rules the age fold, [`age_while`](https://github.com/rigpai/yidam/blob/e814108b78b35a489c2e2549a2f0262ab9484575/yidam/cli/src/cmd/lint/history.rs#L1188),
 already applies to the same line. Rule 3 is its copy rule:
 *"If the declared node is still in the tree when the new path arrives, the new path is a
 second node"*
-([`history.rs:1176-1177`](https://github.com/goedelsoup/yidam/blob/e814108b78b35a489c2e2549a2f0262ab9484575/yidam/cli/src/cmd/lint/history.rs#L1176-L1177)). Rule 4 is its
+([`history.rs:1176-1177`](https://github.com/rigpai/yidam/blob/e814108b78b35a489c2e2549a2f0262ab9484575/yidam/cli/src/cmd/lint/history.rs#L1176-L1177)). Rule 4 is its
 arrival rule:
 *"The declaration is read in the frame where a path first appears."*
-([`history.rs:1180`](https://github.com/goedelsoup/yidam/blob/e814108b78b35a489c2e2549a2f0262ab9484575/yidam/cli/src/cmd/lint/history.rs#L1180)) A line left in a file from
+([`history.rs:1180`](https://github.com/rigpai/yidam/blob/e814108b78b35a489c2e2549a2f0262ab9484575/yidam/cli/src/cmd/lint/history.rs#L1180)) A line left in a file from
 an older move names a path that was already gone at `base`, so it fails rule 2 and pairs
 nothing. The fold gives the same reason:
 *"so a later node that reuses the old path is not mistaken for it"*
-([`history.rs:1182`](https://github.com/goedelsoup/yidam/blob/e814108b78b35a489c2e2549a2f0262ab9484575/yidam/cli/src/cmd/lint/history.rs#L1182)).
+([`history.rs:1182`](https://github.com/rigpai/yidam/blob/e814108b78b35a489c2e2549a2f0262ab9484575/yidam/cli/src/cmd/lint/history.rs#L1182)).
 
 **Two endpoints, not a walk.** The age fold reads every commit between two frames. This
 reading has two states and nothing between them. A node renamed twice inside the range
 carries only its latest move:
 *"The line replaces any earlier one, because each move names only the path it left."*
-([`rename.rs:35-36`](https://github.com/goedelsoup/yidam/blob/e814108b78b35a489c2e2549a2f0262ab9484575/yidam/cli/src/cmd/rename.rs#L35-L36)) Its `moved-from:` names the
+([`rename.rs:35-36`](https://github.com/rigpai/yidam/blob/e814108b78b35a489c2e2549a2f0262ab9484575/yidam/cli/src/cmd/rename.rs#L35-L36)) Its `moved-from:` names the
 middle path, which is at neither state, so it fails rule 2. The first version does not walk
 the range to recover it (open question 2).
 
@@ -243,11 +243,11 @@ sees a pair that might have been one node and is told why it was not read as one
 
 - Git's rename detection. The history fold rejected it, since a similarity index is a
   measure *"that gives up once the text changes by half"*
-  ([`history.rs:123`](https://github.com/goedelsoup/yidam/blob/e814108b78b35a489c2e2549a2f0262ab9484575/yidam/cli/src/cmd/lint/history.rs#L123)). An identity that holds
+  ([`history.rs:123`](https://github.com/rigpai/yidam/blob/e814108b78b35a489c2e2549a2f0262ab9484575/yidam/cli/src/cmd/lint/history.rs#L123)). An identity that holds
   for a light edit and breaks for a heavy one is not an identity.
 - An alias. RFC-0076 is explicit:
   *"An alias is never an identity: an edge still resolves by path"*
-  ([`RFC-0076:44`](https://github.com/goedelsoup/yidam/blob/e814108b78b35a489c2e2549a2f0262ab9484575/docs/rfcs/0076-a-node-or-class-declares-other-names.md#L44)).
+  ([`RFC-0076:44`](https://github.com/rigpai/yidam/blob/e814108b78b35a489c2e2549a2f0262ab9484575/docs/rfcs/0076-a-node-or-class-declares-other-names.md#L44)).
 - A token. Tokens are compared inside one evaluation only.
 
 In the example, `network/workloads-core` carries
@@ -262,7 +262,7 @@ subject, `judges` and `measures` read it, and the law is tested on every norm. N
 handed two states, and no reduct holds nodes from both. The sentence RFC-0079 wrote about
 `query --across` holds here across time as it holds there across corpora:
 *"no execution ever holds two corpora's nodes at once"*
-([`mod.rs:112`](https://github.com/goedelsoup/yidam/blob/e814108b78b35a489c2e2549a2f0262ab9484575/yidam/cli/src/cmd/query/mod.rs#L112)).
+([`mod.rs:112`](https://github.com/rigpai/yidam/blob/e814108b78b35a489c2e2549a2f0262ab9484575/yidam/cli/src/cmd/query/mod.rs#L112)).
 
 The binary then joins the two result sets on identity (§3). The join is on the subject's
 names, through the map each evaluation already keeps. Tokens are never compared across

@@ -377,7 +377,7 @@ fn section(table: &Table, sources: &BTreeMap<String, String>) -> String {
             };
             let gap = row.gap.as_ref().map_or(String::new(), |g| {
                 let n = g.trim_start_matches('#');
-                format!(" Open: [{g}](https://github.com/goedelsoup/yidam/issues/{n}).")
+                format!(" Open: [{g}](https://github.com/rigpai/yidam/issues/{n}).")
             });
             let cells = [named(&row.path), version, row.read_by.clone()];
             let cells = cells.join(" | ");

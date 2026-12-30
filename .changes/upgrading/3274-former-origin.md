@@ -1,6 +1,6 @@
 ### A re-vendor follows yidam to its new address
 
-yidam's repository will move from `goedelsoup/yidam` to `rigpai/yidam`. GitHub redirects the old
+yidam's repository moved from `goedelsoup/yidam` to `rigpai/yidam`. GitHub redirects the old
 address, so a corpus that records it keeps working. There is nothing to do.
 
 - **Your `origin` moves by itself.** `mise run yidam-vendor-update` rewrites it in `.yidam.toml` once

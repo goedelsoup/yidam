@@ -20,7 +20,7 @@ Both the default and keyword builds include `serve --mcp`.
 For example, on macOS or Linux with glibc 2.39 or newer, you can use mise.
 
 ```sh
-mise use -g "github:goedelsoup/yidam[version_prefix=cli/v]@latest"
+mise use -g "github:rigpai/yidam[version_prefix=cli/v]@latest"
 ```
 
 `version_prefix` filters this repository's four tag prefixes down to the CLI's. Without it
@@ -56,7 +56,7 @@ installs a `--features full` binary into `.local/bin`.
 ### Claude Desktop, as a bundle
 
 Download the `.mcpb` for your machine from the [latest CLI
-release](https://github.com/goedelsoup/yidam/releases). Drag it onto Claude Desktop's
+release](https://github.com/rigpai/yidam/releases). Drag it onto Claude Desktop's
 Extensions pane. On a Mac you can use a shell instead:
 
 ```sh
@@ -83,7 +83,7 @@ file onto the same pane.
 Install the CLI first. In Claude Code, register the plugin to add the server and its workflow instructions.
 
 ```
-/plugin marketplace add goedelsoup/yidam
+/plugin marketplace add rigpai/yidam
 /plugin install yidam@yidam
 ```
 
@@ -1159,7 +1159,7 @@ across, query across, then pack what you decided to keep.
 ### What gets called
 
 This table counts calls to the seventeen read tools, and says what each adds over `query`. It was
-taken in December 2026 for [#2405](https://github.com/goedelsoup/yidam/issues/2405).
+taken in December 2026 for [#2405](https://github.com/rigpai/yidam/issues/2405).
 
 **The deployment sample is small and narrow.** It is about 100 sessions of one deployment. It has
 one corpus of about 4,000 nodes and one client, Claude Code through the plugin. It ran yidam

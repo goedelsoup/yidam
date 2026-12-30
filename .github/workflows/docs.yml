@@ -401,7 +401,7 @@ jobs:
       # supposed to publish it. Someone with repository admin has to create the site
       # once:
       #
-      #   gh api -X POST repos/goedelsoup/yidam/pages -f build_type=workflow
+      #   gh api -X POST repos/rigpai/yidam/pages -f build_type=workflow
       #
       # or Settings → Pages → Source: GitHub Actions. Everything after that is this
       # workflow's job. The flag stays because the failure it produces is loud, names

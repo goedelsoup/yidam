@@ -2684,7 +2684,7 @@ git switch plugin-release
 ```
 
 Then install the plugin again, as
-[the plugin README](https://github.com/goedelsoup/yidam/blob/main/yidam/plugin/README.md#antigravity)
+[the plugin README](https://github.com/rigpai/yidam/blob/main/yidam/plugin/README.md#antigravity)
 says.
 
 ### `samudaya-audit` exits 1 when a seed has a problem

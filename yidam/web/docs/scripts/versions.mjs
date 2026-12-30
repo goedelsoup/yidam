@@ -55,7 +55,7 @@ async function yanked() {
   const url = `https://crates.io/api/v1/crates/${CRATE}`;
   try {
     const response = await fetch(url, {
-      headers: { 'user-agent': 'yidam-docs-build (github.com/goedelsoup/yidam)' },
+      headers: { 'user-agent': 'yidam-docs-build (github.com/rigpai/yidam)' },
       signal: AbortSignal.timeout(20_000),
     });
     if (!response.ok) {

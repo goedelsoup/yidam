@@ -1372,7 +1372,7 @@ const REQUIRED_ON: [&str; 2] = ["pull_request", "merge_group"];
 ///
 /// Copied from it, because a test here does not reach GitHub to read it. A check added to the
 /// ruleset and not here is one this file does not hold. To compare the two:
-/// `gh api repos/goedelsoup/yidam/rulesets/21801207`.
+/// `gh api repos/rigpai/yidam/rulesets/21801207`.
 const REQUIRED_CHECKS: [Required; 4] = [
     Required {
         check: "ci (cli)",

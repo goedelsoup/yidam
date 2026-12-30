@@ -21,7 +21,7 @@ Google's documentation does not say which extension gallery Antigravity IDE read
 that it reads Open VSX; this has not been tried. If the search finds nothing, install the `.vsix` below.
 
 **VS Code itself** — download `yidam-vscode-<version>.vsix` from the latest `editor/v*` release
-on [GitHub](https://github.com/goedelsoup/yidam/releases) and install it by hand:
+on [GitHub](https://github.com/rigpai/yidam/releases) and install it by hand:
 
 ```sh
 code --install-extension yidam-vscode-<version>.vsix
@@ -35,7 +35,7 @@ code --install-extension yidam/editors/vscode/dist/yidam-vscode.vsix
 ```
 
 There is no VS Code Marketplace listing, because the publisher does not exist yet
-([#314](https://github.com/goedelsoup/yidam/issues/314)).
+([#314](https://github.com/rigpai/yidam/issues/314)).
 
 ## It needs a `yidam` binary, and does not bring one
 

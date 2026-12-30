@@ -151,7 +151,7 @@ Google's documentation does not say which extension gallery Antigravity IDE read
 that it reads Open VSX; we have not tried it. If the search finds nothing, install the `.vsix` below.
 
 **On VS Code itself**, download the `.vsix` from the
-[latest `editor/v*` release](https://github.com/goedelsoup/yidam/releases) and install it by
+[latest `editor/v*` release](https://github.com/rigpai/yidam/releases) and install it by
 hand:
 
 ```sh

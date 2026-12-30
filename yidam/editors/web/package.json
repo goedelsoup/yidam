@@ -14,13 +14,13 @@
   ],
   "repository": {
     "type": "git",
-    "url": "https://github.com/goedelsoup/yidam.git",
+    "url": "https://github.com/rigpai/yidam.git",
     "directory": "yidam/editors/web"
   },
   "bugs": {
-    "url": "https://github.com/goedelsoup/yidam/issues"
+    "url": "https://github.com/rigpai/yidam/issues"
   },
-  "homepage": "https://github.com/goedelsoup/yidam/tree/main/yidam/editors/web#readme",
+  "homepage": "https://github.com/rigpai/yidam/tree/main/yidam/editors/web#readme",
   "engines": {
     "node": ">=22.12.0"
   },

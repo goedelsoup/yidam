@@ -1,7 +1,7 @@
 #!/bin/sh
 # Install the yidam CLI.
 #
-#   curl -fsSL https://raw.githubusercontent.com/goedelsoup/yidam/main/install.sh | sh
+#   curl -fsSL https://raw.githubusercontent.com/rigpai/yidam/main/install.sh | sh
 #
 # Downloads the light default build for this platform from
 # the latest `cli/v*` release, verifies its checksum, and installs it. On Linux with
@@ -18,7 +18,7 @@
 
 set -eu
 
-REPO="${YIDAM_REPO:-goedelsoup/yidam}"
+REPO="${YIDAM_REPO:-rigpai/yidam}"
 BIN_DIR="${YIDAM_BIN_DIR:-$HOME/.local/bin}"
 
 fail() { printf 'error: %s\n' "$*" >&2; exit 1; }

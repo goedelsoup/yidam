@@ -128,7 +128,7 @@ and delete the rest.
 
 **An agent sending a correction back.** A reading agent can record a doubt against a node with
 [`doubt`](../mcp-server.md), where the corpus opts into writes
-([#2304](https://github.com/goedelsoup/yidam/issues/2304)). That is a branch for a person to
+([#2304](https://github.com/rigpai/yidam/issues/2304)). That is a branch for a person to
 read. It corrects nothing, and this page does not run it.
 
 **Which answers rested on a node since withdrawn.** An operator would ask this after finding a

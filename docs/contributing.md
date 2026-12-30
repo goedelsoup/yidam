@@ -7,7 +7,7 @@ a bootstrap still works. That shapes what a good change looks like here.
 ## Get set up
 
 ```sh
-git clone https://github.com/goedelsoup/yidam
+git clone https://github.com/rigpai/yidam
 cd yidam
 mise install          # provisions rust, python, uv, node
 mise run yidam-build  # installs the full-feature binary into .local/bin
@@ -318,7 +318,7 @@ Write a note when a working setup will behave differently after an upgrade.
 Name the affected version or configuration, describe the symptom and give the repair.
 A new feature needs a note only if it changes existing behavior.
 
-Save each note as `<issue>-<slug>.md` in [`.changes/upgrading/`](https://github.com/goedelsoup/yidam/tree/main/.changes/upgrading).
+Save each note as `<issue>-<slug>.md` in [`.changes/upgrading/`](https://github.com/rigpai/yidam/tree/main/.changes/upgrading).
 Start with a `###` heading. Leave the release number out until the maintainer chooses the tag.
 
 At release time, run `mise run file-upgrade-notes <tag>` and review the diff.
@@ -351,7 +351,7 @@ every run has and nothing to configure.
 
 Use [Troubleshooting](troubleshooting.md#still-stuck) to choose the issue template for a first run or a derived repository.
 Include the CLI version and relevant diagnostic rows. Remove private paths, credentials and corpus content.
-For security problems, follow the [private reporting instructions](https://github.com/goedelsoup/yidam/security/policy).
+For security problems, follow the [private reporting instructions](https://github.com/rigpai/yidam/security/policy).
 
 Discussions are off. Issues and their templates are the one support surface a single
 maintainer can keep, so there is no second place to watch. A code of conduct and a support

@@ -93,7 +93,7 @@ fn server_json_launches_the_stdio_server() {
 fn the_readme_carries_the_name_the_registry_looks_for() {
     let name = server()["name"].as_str().unwrap().to_string();
     assert_eq!(
-        name, "io.github.goedelsoup/yidam",
+        name, "io.github.rigpai/yidam",
         "the GitHub namespace is the owner's"
     );
     assert!(
@@ -115,7 +115,7 @@ fn the_cli_release_publishes_it_and_forks_cannot() {
     );
     let cond = job["if"].as_str().expect("registry job is conditional");
     assert!(
-        cond.contains("github.repository == 'goedelsoup/yidam'"),
+        cond.contains("github.repository == 'rigpai/yidam'"),
         "fork guard: {cond}"
     );
     assert!(cond.contains("refs/tags/cli/v"), "cli tags only: {cond}");
