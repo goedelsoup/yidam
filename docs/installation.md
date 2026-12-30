@@ -170,7 +170,7 @@ On Intel Macs, [install ONNX Runtime](#check-which-build-you-have) for semantic 
 
 ```console
 $ yidam --version
-yidam <version> (<commit>) [reports vector-read index export-graph tonpa serve-http vault-s3 s3-vectors catalog-fetch pdf-text github-app]
+yidam <version> (<commit>) [reports vector-read index export-graph calculators-gluon source-transforms tonpa serve-http vault-s3 s3-vectors catalog-fetch pdf-text github-app]
 ```
 
 The first line shows the version, build commit and enabled features.
@@ -199,8 +199,8 @@ The keyword build for Linux and [Windows](#windows) omits `vector-read` and its 
 | `catalog-fetch` *(default)* | `catalog fetch` against a `url` or `url_template` location. The `kind: file` path — and everything that decides *what* would be fetched — is ungated | **+0 packages**; reqwest and tokio are already here for `tonpa` and `vault-s3` |
 | `pdf-text` *(default)* | `catalog extract` taking a text reading of a PDF artifact. Lint compares a quotation with a recorded reading in every build | **+35 packages, +1.4 MB**, all pure Rust |
 | `github-app` *(default)* | `cluster land --git-auth github-app` — the lander mints a short-lived GitHub App installation token instead of pushing with a deploy key. Every check on the remote, the API URL and the flags is ungated | **+0 packages**; `ring` and `base64` are already here through reqwest's rustls |
-| `calculators-gluon` | The typed calculator arm (RFC-0042) — a calculator whose entry point is typechecked `Corpus -> Computed`, so the executor can decline it before it runs. Declared as `run = { gluon = "…" }`; a build without it parses the declaration and declines the step by name | **+71 packages, +6.8 MB.** The largest cost in this table, and the reason this one is not in the default set |
-| `source-transforms` | A source pack's `describe` and `extract` transforms (RFC-0048), run in the calculator arm's closed prelude over a JSON, XML or CSV response the host parses. Implies `calculators-gluon`. A build without it checks the rest of a pack, drafts an entry from the pack's templates and names the fields it could not fill | **+3 packages, +0.12 MB** over `calculators-gluon` |
+| `calculators-gluon` *(default)* | The typed calculator arm (RFC-0042) — a calculator whose entry point is typechecked `Corpus -> Computed`, so the executor can decline it before it runs. Declared as `run = { gluon = "…" }`; a build without it parses the declaration and declines the step by name | **+69 packages, +6.8 MB** on an Arm Mac, and up to +8.0 MB on Linux. [RFC-0048 §6](rfcs/0048-source-packs.md#6-pure-gluon-transforms) has the figure for each release target |
+| `source-transforms` *(default)* | A source pack's `describe` and `extract` transforms (RFC-0048), run in the calculator arm's closed prelude over a JSON, XML or CSV response the host parses. Implies `calculators-gluon`. A build without it checks the rest of a pack, drafts an entry from the pack's templates and names the fields it could not fill | **+1 package** (`quick-xml`) over `calculators-gluon` |
 | `symbol-pins` | Symbol-grained staleness of a pinned read (RFC-0051 §4.1): a catalog pin naming a `symbol` in a Rust, Python or TypeScript file comes due when that item changes, not when anything in its file does. A build without it reads every pin at file grain and says so on the clock line, which can only report more reads due | **+6 packages, +4.6 MB**, all MIT. tree-sitter and three grammars, each compiled from C at build time; the grammar tables are most of the size |
 | `full` | All of the above | |
 
@@ -234,14 +234,14 @@ Use this command for keyword search on Linux with glibc below 2.35.
 # The default set less the embedding model: no ONNX Runtime, keyword retrieval only.
 cargo install --git https://github.com/goedelsoup/yidam --tag cli/v0.37.0 --locked \
   --no-default-features \
-  --features reports,tonpa,vault-s3,s3-vectors,export-graph,serve-http,catalog-fetch,pdf-text,github-app \
+  --features reports,tonpa,vault-s3,s3-vectors,export-graph,serve-http,catalog-fetch,pdf-text,github-app,calculators-gluon,source-transforms \
   yidam
 ```
 
 ### Build with all features
 
 ```sh
-# Everything, including the SQLite export and the gluon calculators.
+# Everything, including the SQLite export and symbol pins.
 cargo install --git https://github.com/goedelsoup/yidam --tag cli/v0.37.0 --locked \
   --features full yidam
 ```
