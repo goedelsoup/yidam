@@ -24,6 +24,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use serde::de::DeserializeOwned;
 use serde_json::Value;
 
+pub(crate) use crate::record_format::names_of;
 use crate::tiers::Kind;
 
 /// A key, and a value, that no type here has.
@@ -122,35 +123,6 @@ impl File {
     pub(crate) fn section(&self) -> &'static str {
         self.kind.section()
     }
-}
-
-/// What `T`'s own `Deserialize` asks its input for: every field, and every alias of one.
-pub(crate) fn names_of<T: DeserializeOwned>() -> Vec<&'static str> {
-    use serde::de::{value::Error, Deserializer, Error as _, Visitor};
-    struct Asked<'a>(&'a mut Vec<&'static str>);
-    impl<'de> Deserializer<'de> for Asked<'_> {
-        type Error = Error;
-        fn deserialize_any<V: Visitor<'de>>(self, _: V) -> Result<V::Value, Error> {
-            Err(Error::custom("not a struct"))
-        }
-        fn deserialize_struct<V: Visitor<'de>>(
-            self,
-            _: &'static str,
-            fields: &'static [&'static str],
-            _: V,
-        ) -> Result<V::Value, Error> {
-            self.0.extend(fields);
-            Err(Error::custom("asked"))
-        }
-        serde::forward_to_deserialize_any! {
-            bool i8 i16 i32 i64 u8 u16 u32 u64 f32 f64 char str string bytes byte_buf option unit
-            unit_struct newtype_struct seq tuple tuple_struct map enum identifier ignored_any
-        }
-    }
-    let mut names = Vec::new();
-    let asked = T::deserialize(Asked(&mut names));
-    assert!(asked.is_err() && !names.is_empty(), "a struct with fields");
-    names
 }
 
 /// The names an error of the parser lists after `expected`, or `None` where it lists none.

@@ -284,6 +284,32 @@ pub fn path(root: &Path) -> PathBuf {
     root.join(".yidam").join("lint-baseline.yml")
 }
 
+/// Refuse to rewrite a baseline whose text holds a key this binary does not know (#3282): the
+/// write would drop it. Reading one goes on.
+pub(super) fn refuse_unknown_keys(root: &Path, text: &str) -> Result<()> {
+    use yidam_core::yaml::Value;
+    let held: Value = yidam_core::yaml::from_str(text)?;
+    let names = |v: &Value| -> Vec<String> {
+        let keys = v.as_mapping().into_iter().flat_map(|m| m.keys());
+        keys.filter_map(|k| k.as_str().map(String::from)).collect()
+    };
+    let mut unknown = crate::record_format::UnknownKeys::new(RELATIVE);
+    unknown.note::<Baseline>("", names(&held).iter().map(String::as_str));
+    let checks = held.get("violations").and_then(Value::as_mapping);
+    for entry in checks
+        .into_iter()
+        .flat_map(|m| m.values())
+        .filter_map(Value::as_sequence)
+        .flatten()
+    {
+        unknown.note::<Entry>("violations.*.", names(entry).iter().map(String::as_str));
+    }
+    let pin = crate::newer::PinAt::Disk(root.to_path_buf());
+    unknown
+        .refuse()
+        .map_err(|e| crate::newer::explain(e.into(), &pin))
+}
+
 impl Baseline {
     /// Read the baseline, or an empty one if the file is absent.
     ///
@@ -315,13 +341,16 @@ impl Baseline {
         Ok(b)
     }
 
+    /// Write the file whole, or refuse with [`refuse_unknown_keys`] and leave the one there.
     pub fn write(&self, root: &Path) -> Result<()> {
         let p = path(root);
-        if let Some(parent) = p.parent() {
-            std::fs::create_dir_all(parent)?;
+        match std::fs::read_to_string(&p) {
+            Ok(held) => refuse_unknown_keys(root, &held)?,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+            Err(e) => return Err(e).with_context(|| format!("reading {}", p.display())),
         }
-        std::fs::write(&p, self.text()?).with_context(|| format!("writing {}", p.display()))?;
-        Ok(())
+        crate::whole_file::write_whole(&p, &self.text()?)
+            .with_context(|| format!("writing {}", p.display()))
     }
 
     /// The whole file: the header, the argument, then the YAML.
@@ -1355,6 +1384,21 @@ mod tests {
         b.write(tmp.path()).unwrap();
         let text = std::fs::read_to_string(path(tmp.path())).unwrap();
         (tmp, text)
+    }
+
+    /// #3282: replaced whole, so a second name for the old file still holds all of it.
+    #[test]
+    fn a_baseline_is_replaced_and_not_written_over() {
+        let (tmp, before) = written(&Baseline::default());
+        let old = tmp.path().join("old");
+        std::fs::hard_link(path(tmp.path()), &old).unwrap();
+        let b = Baseline {
+            expire_after: Some(3),
+            ..Baseline::default()
+        };
+        b.write(tmp.path()).unwrap();
+        assert_eq!(std::fs::read_to_string(&old).unwrap(), before);
+        assert_eq!(Baseline::load(tmp.path()).unwrap().expire_after, Some(3));
     }
 
     fn rewrite(root: &Path, text: &str) {

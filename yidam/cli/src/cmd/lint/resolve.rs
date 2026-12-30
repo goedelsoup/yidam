@@ -97,9 +97,11 @@ pub(super) fn read(root: &Path) -> Result<Option<Sides>> {
 
     let side = |label: &str, pick: fn(&conflict::Hunk) -> &String| -> Result<Baseline> {
         let (text, _) = conflict::replace(&text, &hunks, |_, h| pick(h).clone());
-        Baseline::parse(&text).with_context(|| {
+        let side = Baseline::parse(&text).with_context(|| {
             format!("{label} side of {RELATIVE} does not parse, so it was left as it was")
-        })
+        })?;
+        baseline::refuse_unknown_keys(root, &text)?;
+        Ok(side)
     };
     let blob = |n: u8| -> Option<Baseline> {
         let text = Git::new(root)
@@ -444,7 +446,7 @@ pub(super) fn write(root: &Path, sides: &Sides, checks: &[Check]) -> Result<Stri
         older(root, a, b)
     });
     let (text, left) = render(sides, &merged)?;
-    crate::cmd::migrate_write::write_whole(&baseline::path(root), &text)
+    crate::whole_file::write_whole(&baseline::path(root), &text)
         .with_context(|| format!("writing {RELATIVE}"))?;
 
     let count: usize = merged.violations.values().map(Vec::len).sum();

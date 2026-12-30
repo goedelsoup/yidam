@@ -14,6 +14,14 @@
 //!
 //! [`crate::newer::explain`] puts the release to install in front, where the corpus's pin names
 //! one. It cannot be read here, because a record does not say which corpus it belongs to.
+//!
+//! # A file with no number
+//!
+//! `tonpa.lock` and the lint baseline state no format, so what a later yidam added to one shows
+//! only as a key this binary does not know (#3282). Those are read as before. [`UnknownKeys`] is
+//! why one is not rewritten.
+
+use std::collections::BTreeSet;
 
 use serde::de::DeserializeOwned;
 
@@ -50,6 +58,85 @@ impl std::fmt::Display for Newer {
 }
 
 impl std::error::Error for Newer {}
+
+/// Keys a file holds that this binary does not know, where writing the file would drop them.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct UnknownKeys {
+    file: &'static str,
+    /// Each as a path, `package.mirror`, once however many entries hold it.
+    keys: BTreeSet<String>,
+}
+
+impl UnknownKeys {
+    pub(crate) fn new(file: &'static str) -> Self {
+        let keys = BTreeSet::new();
+        Self { file, keys }
+    }
+
+    /// Note each name in `held` that `T` does not take. `under` goes in front of it.
+    pub(crate) fn note<'a, T: DeserializeOwned>(
+        &mut self,
+        under: &str,
+        held: impl Iterator<Item = &'a str>,
+    ) {
+        let known = names_of::<T>();
+        let unknown = held.filter(|name| !known.contains(name));
+        self.keys
+            .extend(unknown.map(|name| format!("{under}{name}")));
+    }
+
+    /// An error where any was noted.
+    pub(crate) fn refuse(self) -> Result<(), Self> {
+        match self.keys.is_empty() {
+            true => Ok(()),
+            false => Err(self),
+        }
+    }
+}
+
+impl std::fmt::Display for UnknownKeys {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let keys: Vec<String> = self.keys.iter().map(|k| format!("`{k}`")).collect();
+        write!(
+            f,
+            "{} holds what this yidam does not know, and writing the file would drop it: {}. A \
+             later yidam may have written it, so the file is left as it is",
+            self.file,
+            keys.join(", ")
+        )
+    }
+}
+
+impl std::error::Error for UnknownKeys {}
+
+/// What `T`'s own `Deserialize` asks its input for: every field, and every alias of one.
+pub(crate) fn names_of<T: DeserializeOwned>() -> Vec<&'static str> {
+    use serde::de::{value::Error, Deserializer, Error as _, Visitor};
+    struct Asked<'a>(&'a mut Vec<&'static str>);
+    impl<'de> Deserializer<'de> for Asked<'_> {
+        type Error = Error;
+        fn deserialize_any<V: Visitor<'de>>(self, _: V) -> Result<V::Value, Error> {
+            Err(Error::custom("not a struct"))
+        }
+        fn deserialize_struct<V: Visitor<'de>>(
+            self,
+            _: &'static str,
+            fields: &'static [&'static str],
+            _: V,
+        ) -> Result<V::Value, Error> {
+            self.0.extend(fields);
+            Err(Error::custom("asked"))
+        }
+        serde::forward_to_deserialize_any! {
+            bool i8 i16 i32 i64 u8 u16 u32 u64 f32 f64 char str string bytes byte_buf option unit
+            unit_struct newtype_struct seq tuple tuple_struct map enum identifier ignored_any
+        }
+    }
+    let mut names = Vec::new();
+    let asked = T::deserialize(Asked(&mut names));
+    assert!(asked.is_err() && !names.is_empty(), "a struct with fields");
+    names
+}
 
 impl<T> Answer<T> {
     /// The record, or why there is none, for a command that cannot go on without it.

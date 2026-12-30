@@ -247,9 +247,10 @@ pub(crate) fn explained(error: anyhow::Error, newer: Option<NewerCorpus>) -> any
 /// Any other error comes back as it was.
 ///
 /// A record in a later format is explained too (#3280). It needs no unknown name: the format says
-/// that a later yidam wrote it.
+/// that a later yidam wrote it. So is a file left unwritten for the keys it holds (#3282).
 pub(crate) fn explain(error: anyhow::Error, pin: &PinAt) -> anyhow::Error {
-    if error.is::<crate::record_format::Newer>() {
+    if error.is::<crate::record_format::Newer>() || error.is::<crate::record_format::UnknownKeys>()
+    {
         let newer = release(pin);
         return explained(error, newer);
     }

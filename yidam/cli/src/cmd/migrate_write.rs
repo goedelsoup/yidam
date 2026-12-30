@@ -16,12 +16,13 @@
 //! that was killed printed nothing, so the next one is what has to say it.
 
 use std::io;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 use anyhow::{anyhow, Context, Result};
 use yidam_core::yaml::Value;
 
 use super::migrate_restructure::FileChange;
+use crate::whole_file::{stage, write_whole, Staged};
 
 /// Called before each step that touches the disk. A test makes one of them fail.
 pub(super) type Step<'a> = &'a mut dyn FnMut() -> io::Result<()>;
@@ -37,61 +38,6 @@ pub(super) struct Record {
     pub file: String,
     pub unfinished: String,
     pub finished: String,
-}
-
-/// A text written in full beside the file it will become.
-struct Staged {
-    temp: PathBuf,
-    to: PathBuf,
-}
-
-impl Staged {
-    fn place(&self) -> io::Result<()> {
-        std::fs::rename(&self.temp, &self.to)
-    }
-
-    fn discard(&self) {
-        let _ = std::fs::remove_file(&self.temp);
-    }
-}
-
-fn stage(path: &Path, text: &str) -> io::Result<Staged> {
-    use io::Write;
-    // A rename would replace a symlink rather than write through it.
-    let to = match std::fs::symlink_metadata(path) {
-        Ok(m) if m.is_symlink() => std::fs::canonicalize(path)?,
-        _ => path.to_path_buf(),
-    };
-    if let Some(parent) = to.parent() {
-        std::fs::create_dir_all(parent)?;
-    }
-    let name = to.file_name().unwrap_or_default().to_string_lossy();
-    // Not `.yml` at the end: nothing that walks a corpus may read a half-written one.
-    let staged = Staged {
-        temp: to.with_file_name(format!(".{name}.migrating")),
-        to,
-    };
-    let write = || -> io::Result<()> {
-        let mut f = std::fs::File::create(&staged.temp)?;
-        f.write_all(text.as_bytes())?;
-        if let Ok(m) = std::fs::metadata(&staged.to) {
-            f.set_permissions(m.permissions())?;
-        }
-        f.sync_all()
-    };
-    match write() {
-        Ok(()) => Ok(staged),
-        Err(e) => {
-            staged.discard();
-            Err(e)
-        }
-    }
-}
-
-/// Write one file whole: it holds its old text or all of the new one, never part of either.
-pub(crate) fn write_whole(path: &Path, text: &str) -> io::Result<()> {
-    let staged = stage(path, text)?;
-    staged.place().inspect_err(|_| staged.discard())
 }
 
 /// A record in `.yidam/migrations/` that keeps any other migration from running. `migrate`'s refusal
@@ -238,6 +184,7 @@ fn place(root: &Path, changes: &[FileChange], staged: &[Staged], step: Step) -> 
 mod tests {
     use super::*;
     use std::collections::BTreeMap;
+    use std::path::PathBuf;
 
     const RECORD: &str = ".yidam/migrations/remove-x.yml";
 
