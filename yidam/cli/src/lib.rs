@@ -112,6 +112,7 @@ pub mod provenance;
 mod public_base;
 mod publish;
 mod reading;
+mod record_format;
 #[cfg(feature = "pdf-text")]
 #[doc(hidden)]
 pub use reading::{child as read_pdf_child, CHILD as READ_PDF_CHILD};

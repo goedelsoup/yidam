@@ -21,6 +21,8 @@
 //!   compaction or a resume it keeps the one it has, because the session it counts goes on.
 //! - **`cycle --record` counts a round**, and nothing else does. That is the round's Record
 //!   step, so one count is one round; the hooks record on every turn and would count turns.
+//! - **A ledger a later yidam wrote is never rewritten** (#3280). The session it counts is told
+//!   that its rounds are not counted. A fresh session renames it, says so, and opens its own.
 //! - **The budget is told, not enforced.** `cycle` exits as it did, and a hook still never
 //!   fails. The skill makes the budget binding, and the runner's own timeout stays the hard
 //!   limit behind it.
@@ -30,11 +32,13 @@ use std::path::{Path, PathBuf};
 
 use super::round::{ignore_loop_dir, LOOP_DIR};
 use crate::env::{Env, BUDGET_MINUTES, BUDGET_ROUNDS};
+use crate::newer::PinAt;
+use crate::record_format::{self, Answer};
 
 /// The ledger's file name inside [`LOOP_DIR`].
 pub const LEDGER: &str = "session.ledger";
 
-/// The ledger's own format. A ledger in another reads as none, and the next open replaces it.
+/// The ledger's own format.
 const FORMAT: u32 = 1;
 
 /// What a run may spend. `None` is uncapped.
@@ -163,6 +167,33 @@ impl Ledger {
     }
 }
 
+/// What a checkout's session is to this binary.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Session {
+    Open(Ledger),
+    /// A later yidam keeps the ledger, as this sentence says. Neither the budget nor the spend
+    /// can be told, and nothing is counted.
+    Newer(String),
+}
+
+impl Session {
+    /// [`Ledger::brief_lines`], or that the budget is not known.
+    pub fn brief_lines(&self, now: u64) -> Vec<String> {
+        match self {
+            Self::Open(ledger) => ledger.brief_lines(now),
+            Self::Newer(why) => vec![format!("budget: not known — {why}")],
+        }
+    }
+
+    /// [`Ledger::round_line`], or that the round was not counted.
+    pub fn round_line(&self, now: u64) -> String {
+        match self {
+            Self::Open(ledger) => ledger.round_line(now),
+            Self::Newer(why) => format!("session: this round was not counted — {why}"),
+        }
+    }
+}
+
 /// Each cap, in words.
 fn caps(budget: Budget) -> Vec<String> {
     let mut out = Vec::new();
@@ -180,11 +211,38 @@ pub fn path(root: &Path) -> PathBuf {
     root.join(LOOP_DIR).join(LEDGER)
 }
 
-/// The ledger, or `None` when there is none or it cannot be read as this format.
-pub fn load(root: &Path) -> Option<Ledger> {
-    let text = std::fs::read_to_string(path(root)).ok()?;
-    let ledger: Ledger = serde_json::from_str(&text).ok()?;
-    (ledger.format == FORMAT).then_some(ledger)
+/// The session, or `None` when there is no ledger or it is damaged. The next open replaces a
+/// damaged one.
+pub fn load(root: &Path) -> Option<Session> {
+    match read(root)? {
+        Answer::Current(ledger) => Some(Session::Open(ledger)),
+        Answer::Newer(newer) => {
+            let pin = PinAt::Disk(root.to_path_buf());
+            let why = crate::newer::explain(newer.into(), &pin);
+            Some(Session::Newer(format!("{why:#}")))
+        }
+        Answer::Older(_) | Answer::Unreadable(_) => None,
+    }
+}
+
+fn read(root: &Path) -> Option<Answer<Ledger>> {
+    let text = std::fs::read(path(root)).ok()?;
+    let file = format!("{LOOP_DIR}/{LEDGER}");
+    Some(record_format::json(&file, &text, FORMAT))
+}
+
+/// Rename a ledger a later yidam wrote, and say where it went. `Ok(None)` where there is none.
+fn set_aside(root: &Path) -> std::io::Result<Option<String>> {
+    let Some(Answer::Newer(newer)) = read(root) else {
+        return Ok(None);
+    };
+    let name = format!("{LEDGER}.format-{}", newer.found);
+    std::fs::rename(path(root), root.join(LOOP_DIR).join(&name))?;
+    Ok(Some(format!(
+        "the last session's ledger is in format {}, and this yidam reads format {}: it was kept \
+         as {LOOP_DIR}/{name}",
+        newer.found, newer.reads
+    )))
 }
 
 /// Write `ledger`, through a temporary file and a rename.
@@ -205,23 +263,35 @@ pub fn store(root: &Path, ledger: &Ledger) -> Result<()> {
 /// `resume` or a `compact` the session goes on and so does its ledger; anything else, a run by
 /// hand included, opens a fresh one. Best effort: a ledger that cannot be written is still
 /// returned, and still told.
-pub fn begin(root: &Path, env: &Env, now: u64, source: Option<&str>) -> Ledger {
+///
+/// A ledger a later yidam wrote is renamed first. Where it cannot be, it stays, and this session
+/// is not counted.
+pub fn begin(root: &Path, env: &Env, now: u64, source: Option<&str>) -> Session {
     if matches!(source, Some("resume" | "compact")) {
         if let Some(kept) = load(root) {
             return kept;
         }
     }
-    let ledger = Ledger::open(env, now);
+    let Ok(aside) = set_aside(root) else {
+        return load(root).unwrap_or_else(|| Session::Open(Ledger::open(env, now)));
+    };
+    let mut ledger = Ledger::open(env, now);
     let _ = store(root, &ledger);
-    ledger
+    // Told once, so not stored.
+    ledger.unread.extend(aside);
+    Session::Open(ledger)
 }
 
 /// Count one round, opening a ledger first when no session-start did.
-pub fn count_round(root: &Path, env: &Env, now: u64) -> Result<Ledger> {
-    let mut ledger = load(root).unwrap_or_else(|| Ledger::open(env, now));
+pub fn count_round(root: &Path, env: &Env, now: u64) -> Result<Session> {
+    let mut ledger = match load(root) {
+        Some(Session::Open(ledger)) => ledger,
+        Some(newer @ Session::Newer(_)) => return Ok(newer),
+        None => Ledger::open(env, now),
+    };
     ledger.rounds = ledger.rounds.saturating_add(1);
     store(root, &ledger)?;
-    Ok(ledger)
+    Ok(Session::Open(ledger))
 }
 
 /// Unix seconds now.

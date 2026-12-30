@@ -937,7 +937,7 @@ pub fn cycle(
     // A recorded round is counted against the session's budget (#2406). Told in text only:
     // the JSON report is the report, and the session is this checkout's, not the corpus's.
     let secs = session::now_secs();
-    let ledger = if rounds.record {
+    let session = if rounds.record {
         Some(session::count_round(
             &root,
             &crate::env::Env::process(),
@@ -949,16 +949,16 @@ pub fn cycle(
 
     crate::report::gate(&root, format, report, passed, |r| match rounds.brief {
         Some(budget) => {
-            let lines = ledger
+            let lines = session
                 .as_ref()
-                .map(|l| l.brief_lines(secs))
+                .map(|s| s.brief_lines(secs))
                 .unwrap_or_default();
             println!("{}", render_brief(r, &now, budget, &lines));
         }
         None => {
             println!("{}", render(r, &root));
-            if let Some(l) = ledger.as_ref().filter(|_| rounds.record) {
-                println!("\n{}", l.round_line(secs));
+            if let Some(s) = session.as_ref().filter(|_| rounds.record) {
+                println!("\n{}", s.round_line(secs));
             }
         }
     })
