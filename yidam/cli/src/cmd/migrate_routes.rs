@@ -28,8 +28,12 @@
 
 use std::path::Path;
 
+use super::migrate::write_record;
 use super::migrate::{file_eol, settle_ends, MigrateReport};
+use super::migrate_op::{Counted, Kind, Migration, Site};
 use super::rename::{join_lines, split_lines};
+use super::rename_filters::Change;
+use std::fmt::Write as _;
 
 /// The file the block goes into, relative to the repository root.
 const FILE: &str = "AGENTS.md";
@@ -224,6 +228,117 @@ pub(crate) fn summary(report: &MigrateReport) -> String {
         ),
         _ => format!("{FILE}'s reading list into the `{COMMAND}` block"),
     }
+}
+
+/// `migrate routes`: `AGENTS.md`'s whole-file reading list becomes the `yidam routes` block.
+pub(crate) struct Op;
+
+impl<'a> Migration<'a> for Op {
+    fn kind(&self) -> Kind {
+        Kind::Routes
+    }
+    fn summary(&self) -> String {
+        // Replaced once planned, and a stable form that does not begin with the operation's
+        // own name, both for the reasons `migrate references` gives.
+        "AGENTS.md reading list into a generated block".to_string()
+    }
+    fn changes_a_class(&self) -> bool {
+        false
+    }
+    fn lifts(&self) -> &'static [&'static super::migrate_lifts::Lift] {
+        &[&super::migrate_lifts::ROUTES]
+    }
+    fn restructures(&self) -> bool {
+        false
+    }
+    fn plan(&self, at: Site<'_>, report: &mut MigrateReport) {
+        plan(at.root, report);
+        report.summary = summary(report);
+    }
+    fn goal_changes(&self, _: Site<'_>, _: &MigrateReport) -> Vec<Change<'a>> {
+        vec![]
+    }
+    fn renames_class(&self) -> Option<(&'a str, &'a str)> {
+        None
+    }
+    fn counted(&self, report: &MigrateReport) -> Counted {
+        // It makes no edits: its unit is a bullet of the list the block replaces, in the
+        // one file it writes.
+        match &report.routes {
+            Some(routes) => Counted {
+                count: routes.replaced.len(),
+                unit: "bullet",
+                files: usize::from(!routes.already),
+            },
+            None => Counted::edits(report),
+        }
+    }
+    // It replaces a run of lines with a block of a different length, which a one-for-one line
+    // edit cannot express.
+    fn apply(&self, at: Site<'_>, report: &mut MigrateReport) -> anyhow::Result<()> {
+        let Some(routes) = report.routes.clone().filter(|r| !r.already) else {
+            return Ok(());
+        };
+        apply(at.root, report)?;
+        write_record(at.root, self.kind(), report, vec![routes.file])
+    }
+    // Not behind the shared refusal, which cannot print the block this refusal hands over to paste.
+    fn render(report: &MigrateReport) -> String {
+        render(report)
+    }
+}
+
+/// A routes migration: the list it replaces, and the block — written, or to paste.
+fn render(r: &MigrateReport) -> String {
+    let Some(routes) = &r.routes else {
+        // Refused before there was a block to print: no `AGENTS.md`, or no routes vendored.
+        let mut out = format!("Cannot migrate — {}:\n", r.summary);
+        for b in &r.blocked {
+            let _ = writeln!(out, "  {b}");
+        }
+        return out.trim_end().to_string();
+    };
+    if routes.already {
+        // Not "would migrate 0 bullets": the answer is that the generator already reaches it.
+        return format!(
+            "Nothing to migrate — {} already carries the `yidam routes` block, and \
+             `yidam regen` keeps it current.",
+            routes.file
+        );
+    }
+    if !r.blocked.is_empty() {
+        let mut out = format!("Cannot migrate — {}:\n", r.summary);
+        for b in &r.blocked {
+            let _ = writeln!(out, "  {b}");
+        }
+        let _ = write!(
+            out,
+            "\n{} is left as it was. Paste this where its reading list belongs, then run \
+             `yidam regen`:\n\n{}",
+            routes.file, routes.block
+        );
+        return out;
+    }
+    let mut out = format!(
+        "{} {}\n  {}:{}-{}  replaced by the block\n",
+        if r.applied {
+            "Migrated"
+        } else {
+            "Would migrate"
+        },
+        r.summary,
+        routes.file,
+        routes.line,
+        routes.line + routes.lines - 1,
+    );
+    for b in &routes.replaced {
+        let _ = writeln!(out, "    {b}");
+    }
+    if !r.record.is_empty() {
+        let _ = write!(out, "\nrecord: {}", r.record);
+    }
+    out.push_str(&super::to_stage::render(&r.to_stage, &r.commit_subject));
+    out.trim_end().to_string()
 }
 
 #[cfg(test)]

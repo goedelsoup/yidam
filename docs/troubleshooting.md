@@ -53,6 +53,7 @@ yidam doctor — /home/you/my-domain
   ok    corpus                         no corpus files yet
   ok    contract                       no classes yet
   ok    migration                      no unfinished migration recorded
+  ok    retired                        this binary carries every one-time migration a release has had
   ok    vault                          none declared
   skip  vault-kx                       opens a connection to each vault; pass `--remote` to ask
   ok    remote-index                   no remote index declared
@@ -99,6 +100,7 @@ An undecided offer produces a warning. To decline one, record its ID and decisio
 | `corpus` | Can every corpus file be read? |
 | `contract` | Has the ontology said what its classes require? |
 | `migration` | Did every migration that started also finish? |
+| `retired` | Does the pin predate a one-time migration this binary has dropped? |
 | `vault` | Can this repository reach its vaults, and where did each vault's credentials come from? |
 | `vault-kx` | Which key exchange does each vault connection negotiate? |
 | `remote-index` | Is the declared remote vector index usable from here? |
