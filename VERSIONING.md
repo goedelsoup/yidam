@@ -576,12 +576,18 @@ that upgrades across the removal installs the last release that carried it, runs
 and goes on. Twelve minors is long enough that a repository re-vendored once in the window never
 meets this.
 
-| What | Where | Held by |
-|---|---|---|
-| The release that introduced each lift | `LIFTS` in `yidam/cli/src/cmd/migrate_lifts.rs`, which every operation's `lifts` answers into | The compiler: an operation that does not answer does not build |
-| The window | `overdue`, in the same file | The test `no_lift_is_carried_past_its_window`, which fails once this crate's version is past a lift's window. Its message names what to delete and what to record |
-| What was removed | `RETIRED`, in the same file: a name, the release that introduced it, the last release that carried it | Review. The gate's message asks for the record |
-| The upgrade path | `yidam doctor`'s `retired` check, which reads `RETIRED` and the pin | Its tests |
+Four things hold it:
+
+- **The release that introduced each lift** is in `LIFTS`, in
+  `yidam/cli/src/cmd/migrate_lifts.rs`. Every operation's `lifts` answers into it, and the
+  compiler holds that: an operation that does not answer does not build.
+- **The window** is `overdue`, in the same file. The test `no_lift_is_carried_past_its_window`
+  fails once this crate's version is past a lift's window. Its message names what to delete and
+  what to record.
+- **What was removed** is `RETIRED`, in the same file: a name, the release that introduced it,
+  and the last release that carried it. Review holds it. The gate's message asks for the record.
+- **The upgrade path** is `yidam doctor`'s `retired` check, which reads `RETIRED` and the pin.
+  Its tests hold it.
 
 **A removal owes an upgrade note** that names the last release to carry the lift, like any other
 removed name.
