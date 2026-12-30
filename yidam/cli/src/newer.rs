@@ -224,6 +224,11 @@ pub(crate) fn cause(error: &(impl Refusal + ?Sized), pin: &PinAt) -> Option<Newe
     if !is_unknown_name(&error.said()) {
         return None;
     }
+    release(pin)
+}
+
+/// The later release the pin names, if it names one.
+fn release(pin: &PinAt) -> Option<NewerCorpus> {
     match pinned(pin.read().as_deref()) {
         Pinned::Newer(newer) => Some(newer),
         Pinned::Unnamed(_) | Pinned::Reached(_) | Pinned::Past(_) => None,
@@ -240,7 +245,14 @@ pub(crate) fn explained(error: anyhow::Error, newer: Option<NewerCorpus>) -> any
 
 /// `error` under the line that explains it, for a reader whose error still holds the parser's.
 /// Any other error comes back as it was.
+///
+/// A record in a later format is explained too (#3280). It needs no unknown name: the format says
+/// that a later yidam wrote it.
 pub(crate) fn explain(error: anyhow::Error, pin: &PinAt) -> anyhow::Error {
+    if error.is::<crate::record_format::Newer>() {
+        let newer = release(pin);
+        return explained(error, newer);
+    }
     let refused: Option<&dyn Refusal> = error
         .downcast_ref::<toml::de::Error>()
         .map(|e| e as &dyn Refusal)

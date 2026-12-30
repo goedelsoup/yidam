@@ -116,6 +116,41 @@ fn an_edit_at_the_other_end_survives_a_re_export_unless_forced() {
     assert!(export(&root, out.path(), &[]).status.success());
 }
 
+/// #3280: a manifest a later yidam wrote is refused, `--force` or not, and nothing is written.
+#[test]
+fn an_export_a_later_yidam_wrote_is_left_as_it_is() {
+    let tmp = tempfile::tempdir().unwrap();
+    let root = tmp.path().join("corpus");
+    copy_tree(&canonical_repo_root().join("examples/streamflow"), &root);
+    crate::intersect::pin_release(&root, crate::intersect::LATER);
+    let out = tmp.path().join("out");
+    assert!(export(&root, &out, &[]).status.success());
+    let manifest = out.join(".yidam-export.json");
+    let ours = std::fs::read_to_string(&manifest).unwrap();
+    let later = ours.replace("\"format_version\": 1", "\"format_version\": 99");
+    assert_ne!(ours, later);
+    std::fs::write(&manifest, &later).unwrap();
+
+    for extra in [&[][..], &["--force"]] {
+        let refused = export(&root, &out, extra);
+        let stderr = String::from_utf8_lossy(&refused.stderr);
+        assert_eq!(refused.status.code(), Some(2), "{stderr}");
+        assert!(stderr.contains("Nothing was written"), "{stderr}");
+        assert!(
+            stderr.contains("in format 99, and this yidam reads format 1"),
+            "{stderr}"
+        );
+        let install = format!("install {}", crate::intersect::LATER);
+        assert!(stderr.contains(&install), "{stderr}");
+        assert_eq!(std::fs::read_to_string(&manifest).unwrap(), later);
+    }
+
+    // The current format is read, and written back byte for byte.
+    std::fs::write(&manifest, &ours).unwrap();
+    assert!(export(&root, &out, &[]).status.success());
+    assert_eq!(std::fs::read_to_string(&manifest).unwrap(), ours);
+}
+
 /// #2053: a `load.sh` must parse under the `sh` a person runs it with. macOS's `/bin/sh` is
 /// bash, which reads an apostrophe in `${VAR:?word}` as an unclosed quote; dash, Linux's
 /// `/bin/sh`, does not, so `sh -n` alone passes on a Linux runner. The word is read as text

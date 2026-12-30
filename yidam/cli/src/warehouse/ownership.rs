@@ -14,6 +14,9 @@ use anyhow::{bail, Context, Result};
 /// The manifest's file name, in the export's output directory.
 pub(crate) const MANIFEST: &str = ".yidam-export.json";
 
+/// The format the manifest is written in.
+const FORMAT_VERSION: u32 = 1;
+
 /// How far into a file the marker is looked for. Every renderer writes it on the first line.
 const MARKER_WINDOW: usize = 512;
 
@@ -59,7 +62,10 @@ fn carries_marker(bytes: &[u8], marker_prefix: &str) -> bool {
 /// - A recorded file under `history` that this export does not produce is kept, not removed:
 ///   it is a migration somebody may already have run (§6). An edit to one is still a refusal.
 ///
-/// `force` turns each refusal into an overwrite (or a removal, or, for a kept file, a record
+/// A manifest a later yidam wrote is a refusal, and `force` does not lift it: this binary cannot
+/// tell which files the export owns.
+///
+/// `force` turns each other refusal into an overwrite (or a removal, or, for a kept file, a record
 /// of its edited bytes). It never touches an unowned file, because the export has no claim
 /// on one.
 pub(crate) fn write_owned(
@@ -73,8 +79,10 @@ pub(crate) fn write_owned(
     let manifest_path = out.join(MANIFEST);
     let recorded: BTreeMap<String, String> = match std::fs::read(&manifest_path) {
         Ok(bytes) => {
-            serde_json::from_slice::<Manifest>(&bytes)
-                .with_context(|| format!("reading {}", manifest_path.display()))?
+            let file = manifest_path.display().to_string();
+            crate::record_format::json::<Manifest>(&file, &bytes, FORMAT_VERSION)
+                .needed(&file)
+                .context("Nothing was written")?
                 .files
         }
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => BTreeMap::new(),
@@ -190,7 +198,7 @@ pub(crate) fn write_owned(
             "Written by `{generator}`: the hash of each file it wrote, which is how a re-export \
              tells an edited file from its own output. Do not edit."
         ),
-        format_version: 1,
+        format_version: FORMAT_VERSION,
         generator: generator.to_string(),
         files: next,
     };
@@ -216,6 +224,30 @@ mod tests {
 
     fn write(dir: &Path, entries: &[(&str, &str)], force: bool) -> Result<Outcome> {
         write_owned(dir, "test", MARK, &files(entries), None, force)
+    }
+
+    /// #3280: the files a later manifest records may be more than this binary can tell.
+    #[test]
+    fn a_manifest_in_a_later_format_is_refused_and_nothing_changes() {
+        let tmp = tempfile::tempdir().unwrap();
+        write(tmp.path(), &[("a.sql", "one")], false).unwrap();
+        let later = read(tmp.path(), MANIFEST).replace(
+            "\"format_version\": 1",
+            "\"format_version\": 99, \"by\": \"x\"",
+        );
+        std::fs::write(tmp.path().join(MANIFEST), &later).unwrap();
+        let before = read(tmp.path(), "a.sql");
+        for force in [false, true] {
+            let said = write(tmp.path(), &[("a.sql", "two")], force).unwrap_err();
+            let said = format!("{said:#}");
+            assert!(said.starts_with("Nothing was written: "), "{said}");
+            assert!(
+                said.contains("in format 99, and this yidam reads format 1"),
+                "{said}"
+            );
+            assert_eq!(read(tmp.path(), MANIFEST), later);
+            assert_eq!(read(tmp.path(), "a.sql"), before);
+        }
     }
 
     fn read(dir: &Path, rel: &str) -> String {
