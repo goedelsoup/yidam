@@ -3,6 +3,11 @@
 Run `yidam --help` for common commands or `yidam --help-all` for every command in your build.
 Use `yidam <command> --help` to check flags. A `*` marks commands that can write repository files.
 
+<!-- Each block between `GENERATED: yidam usage` and `/GENERATED` is written from the clap
+     definitions by `UPDATE_GOLDENS=1 cargo test --test suite cli_reference::` in yidam/cli. To change
+     one, edit the flag's doc comment under yidam/cli/src and run that. The prose around a block is
+     written by hand. -->
+
 | Task | Commands and options |
 |---|---|
 | Start or extend a graph | [`init`, `clone` and `overlay`](#deriving-and-maintaining-a-repository) · [Import notes](#import-notes) |
