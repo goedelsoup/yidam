@@ -45,6 +45,7 @@ use serde_json::{json, Value as Json};
 use yidam_core::yaml::Value;
 
 use super::model::{Check, CheckSpec, Severity, Violation};
+use super::unread::{asked, said};
 use crate::corpus::{Edges, Node};
 use crate::git::Git;
 use crate::policy::Policies;
@@ -65,6 +66,8 @@ pub(crate) enum Sealed {
         genesis: String,
         drift: Vec<Drift>,
         rules: Vec<Rule>,
+        /// What could not be compared or answered, and why (#3138).
+        unread: Vec<String>,
     },
 }
 
@@ -115,7 +118,10 @@ pub(crate) fn read(root: &Path, input: impl FnOnce() -> Json) -> Sealed {
         if on_disk.is_empty() {
             return Sealed::Absent;
         }
-        let why = if crate::git::is_shallow(root) {
+        let head = crate::git::names_commit(root, "HEAD").map_err(|why| said("rev-parse", &why));
+        let why = if let Err(why) = asked(root, head) {
+            &format!("git could not be asked for the genesis commit that seals them: {why}")
+        } else if crate::git::is_shallow(root) {
             "this is a shallow clone, so the genesis commit that seals them is not here"
         } else {
             "the genesis commit that seals them cannot be read: this is not the top of a git \
@@ -126,12 +132,22 @@ pub(crate) fn read(root: &Path, input: impl FnOnce() -> Json) -> Sealed {
         };
     };
 
-    let sealed = sealed_blobs(root, &genesis);
+    let sealed = match sealed_blobs(root, &genesis) {
+        Ok(sealed) => sealed,
+        // Read as none sealed, every article here was one added after genesis.
+        Err(why) => {
+            return Sealed::Unverifiable {
+                why: format!(
+                    "git could not be asked what the genesis commit {genesis:.12} holds: {why}"
+                ),
+            }
+        }
+    };
     if sealed.is_empty() && on_disk.is_empty() {
         return Sealed::Absent;
     }
 
-    let drift = drift(root, &sealed, &on_disk);
+    let (drift, unread) = drift(root, &sealed, &on_disk);
 
     let is_rule = |p: &str| p.ends_with(".rego") && !p.ends_with("_test.rego");
     // Built only when a rule will read it: the sangha report walks git, and a repository whose
@@ -152,6 +168,7 @@ pub(crate) fn read(root: &Path, input: impl FnOnce() -> Json) -> Sealed {
         genesis: genesis.chars().take(12).collect(),
         drift,
         rules,
+        unread: unread.into_iter().collect(),
     }
 }
 
@@ -174,47 +191,56 @@ fn files_on_disk(root: &Path) -> Vec<String> {
 ///
 /// Named from the root, as `on_disk` is, so no `--full-tree`: with it a root below the top of
 /// its repository sealed nothing and every article read as added (#2338).
-fn sealed_blobs(root: &Path, genesis: &str) -> BTreeMap<String, String> {
-    Git::new(root)
+fn sealed_blobs(root: &Path, genesis: &str) -> anyhow::Result<BTreeMap<String, String>> {
+    let listed = Git::new(root)
         .args(["ls-tree", "-r"])
         .rev(genesis)
         .paths([DIR])
         .nul_fields()
-        .unwrap_or_default()
+        .map_err(|why| said("ls-tree", &why))?;
+    Ok(listed
         .iter()
         .filter_map(|l| {
             let (meta, path) = l.split_once('\t')?;
             let blob = meta.split_whitespace().nth(2)?;
             Some((path.to_string(), blob.to_string()))
         })
-        .collect()
+        .collect())
 }
 
 /// How the working tree differs from the genesis commit under the directory.
 ///
 /// Compared by blob id, which `hash-object` computes with the same filters `git add` would
 /// apply, so a line-ending conversion on checkout is not reported as an edit.
-fn drift(root: &Path, sealed: &BTreeMap<String, String>, on_disk: &[String]) -> Vec<Drift> {
+///
+/// Where git could not compute them, a file that is there is reported neither as changed nor as
+/// deleted, and the second value says why it was not compared.
+fn drift(
+    root: &Path,
+    sealed: &BTreeMap<String, String>,
+    on_disk: &[String],
+) -> (Vec<Drift>, Option<String>) {
     let present: Vec<&String> = sealed.keys().filter(|p| on_disk.contains(p)).collect();
-    let now: Vec<String> = if present.is_empty() {
-        Vec::new()
-    } else {
-        Git::new(root)
-            .arg("hash-object")
-            .names(&present)
-            .lines()
-            .unwrap_or_default()
+    let hashed = match present.is_empty() {
+        true => Ok(String::new()),
+        false => Git::new(root).arg("hash-object").names(&present).run(),
     };
-    let now: BTreeMap<&String, &String> = present.iter().copied().zip(now.iter()).collect();
+    let unread = hashed.as_ref().err().map(|why| {
+        let why = crate::yaml_text::one_line(&said("hash-object", why).to_string());
+        format!("git could not be asked whether an article changed since genesis: {why}")
+    });
+    let hashed = hashed.unwrap_or_default();
+    let now: BTreeMap<&String, &str> = present.iter().copied().zip(hashed.lines()).collect();
 
     let mut out = Vec::new();
     for (path, blob) in sealed {
         match now.get(path) {
+            None if on_disk.contains(path) => {}
             None => out.push(Drift {
                 path: path.clone(),
                 how: DriftKind::Deleted,
             }),
-            Some(b) if *b != blob => out.push(Drift {
+            Some(b) if b != blob => out.push(Drift {
                 path: path.clone(),
                 how: DriftKind::Changed,
             }),
@@ -230,7 +256,7 @@ fn drift(root: &Path, sealed: &BTreeMap<String, String>, on_disk: &[String]) -> 
         }
     }
     out.sort_by(|a, b| a.path.cmp(&b.path));
-    out
+    (out, unread)
 }
 
 /// Load one rule and its test from the genesis blobs, run the test, and ask the rule.
@@ -433,7 +459,9 @@ pub(crate) fn checks(sealed: &Sealed) -> Checks {
             genesis,
             drift,
             rules,
+            unread,
         } => {
+            unverifiable.extend(unread.iter().map(|why| Violation::new(DIR, why.clone())));
             for d in drift {
                 let detail = match d.how {
                     DriftKind::Changed => format!(
@@ -900,9 +928,10 @@ mod tests {
             write(root, &format!("{DIR}/{name}.md"), "# An article\n");
         }
         commit(root, "genesis: born with articles");
-        let sealed = sealed_blobs(root, "HEAD");
+        let sealed = sealed_blobs(root, "HEAD").unwrap();
         assert_eq!(sealed.len(), ODD.len());
         let on_disk = files_on_disk(root);
-        assert!(drift(root, &sealed, &on_disk).is_empty(), "{sealed:?}");
+        let (drifted, unasked) = drift(root, &sealed, &on_disk);
+        assert!(drifted.is_empty() && unasked.is_none(), "{sealed:?}");
     }
 }

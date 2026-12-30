@@ -70,6 +70,9 @@ pub struct Age {
     pub age_days: Option<i64>,
     /// The TTL that applies: the entry's own, else the corpus default.
     pub ttl_days: Option<u32>,
+    /// Why git could not date an entry that declares no date itself (#3138).
+    #[serde(skip)]
+    pub unread: Option<String>,
 }
 
 impl Age {
@@ -115,17 +118,52 @@ fn days_between(from: &str, to: &str) -> Option<i64> {
 /// answer, so every reader of a run passes the same `root` and `dir`.
 #[derive(Debug, Default)]
 pub struct History {
-    log: OnceLock<Option<CatalogLog>>,
-    dates: OnceLock<HashMap<String, String>>,
+    /// The log, or why git could not read it, where there was a history to read.
+    log: OnceLock<Result<CatalogLog, Option<String>>>,
+    dates: OnceLock<Dates>,
+}
+
+/// The last commit date of each catalog entry, as `YYYY-MM-DD`.
+#[derive(Debug, Default)]
+pub struct Dates {
+    pub by_path: HashMap<String, String>,
+    /// Why git could not date them, where it could not. `by_path` is empty then, and an entry
+    /// absent from it has not been shown to be uncommitted (#3138).
+    pub unread: Option<String>,
+}
+
+impl Dates {
+    fn of(log: Result<&CatalogLog, Option<String>>) -> Self {
+        match log {
+            Ok(log) => Self {
+                by_path: log.dates(),
+                unread: None,
+            },
+            Err(unread) => Self {
+                by_path: HashMap::new(),
+                unread,
+            },
+        }
+    }
+
+    /// The clause a count of undated entries carries where git is why they have no date.
+    pub(crate) fn because(&self) -> String {
+        match &self.unread {
+            Some(why) => format!(" (git could not be asked: {why})"),
+            None => String::new(),
+        }
+    }
 }
 
 impl History {
     /// The log of `dir` from `HEAD`, read on the first call and kept. `None` when git cannot
     /// answer.
     pub(crate) fn log(&self, root: &Path, dir: &Path) -> Option<&CatalogLog> {
-        self.log
-            .get_or_init(|| CatalogLog::read(root, &rel(root, dir), &["HEAD"]))
-            .as_ref()
+        self.asked(root, dir).as_ref().ok()
+    }
+
+    fn asked(&self, root: &Path, dir: &Path) -> &Result<CatalogLog, Option<String>> {
+        self.log.get_or_init(|| read_log(root, dir, &["HEAD"]))
     }
 
     /// [`committed_dates`] for `dir`, read on the first call and kept.
@@ -133,13 +171,10 @@ impl History {
     /// Taken from [`Self::log`], except while a merge is open. Then the dates are those of the
     /// commit about to be made, whose second parent `HEAD` does not reach, and they are a read
     /// of their own.
-    pub fn dates(&self, root: &Path, dir: &Path) -> &HashMap<String, String> {
+    pub fn dates(&self, root: &Path, dir: &Path) -> &Dates {
         self.dates
             .get_or_init(|| match crate::git::next_parents(root)[..] {
-                ["HEAD"] => self
-                    .log(root, dir)
-                    .map(CatalogLog::dates)
-                    .unwrap_or_default(),
+                ["HEAD"] => Dates::of(self.asked(root, dir).as_ref().map_err(Clone::clone)),
                 ref heads => dates_from(root, dir, heads),
             })
     }
@@ -154,14 +189,17 @@ fn rel(root: &Path, dir: &Path) -> String {
 ///
 /// One `git log` over the whole directory rather than one per entry: a catalog of thirty
 /// sources would otherwise be thirty subprocesses on a path `doctor` runs every time.
-pub fn committed_dates(root: &Path, dir: &Path) -> HashMap<String, String> {
+pub fn committed_dates(root: &Path, dir: &Path) -> Dates {
     dates_from(root, dir, &crate::git::next_parents(root))
 }
 
-fn dates_from(root: &Path, dir: &Path, heads: &[&str]) -> HashMap<String, String> {
+fn dates_from(root: &Path, dir: &Path, heads: &[&str]) -> Dates {
+    Dates::of(read_log(root, dir, heads).as_ref().map_err(Clone::clone))
+}
+
+fn read_log(root: &Path, dir: &Path, heads: &[&str]) -> Result<CatalogLog, Option<String>> {
     CatalogLog::read(root, &rel(root, dir), heads)
-        .map(|log| log.dates())
-        .unwrap_or_default()
+        .map_err(|why| super::unread::reason(root, &super::unread::said("log", &why)))
 }
 
 /// Resolve every entry's age against `today`.
@@ -171,7 +209,7 @@ fn dates_from(root: &Path, dir: &Path, heads: &[&str]) -> HashMap<String, String
 /// the day they run.
 pub fn ages(
     sources: &[crate::corpus::Source],
-    committed: &HashMap<String, String>,
+    committed: &Dates,
     default_ttl: Option<u32>,
     today: &str,
 ) -> Vec<Age> {
@@ -180,7 +218,7 @@ pub fn ages(
         .map(|s| {
             let (retrieved, dated) = match s.retrieved.as_deref().filter(|d| !d.trim().is_empty()) {
                 Some(d) => (Some(d.to_string()), Some(Dated::Declared)),
-                None => match committed.get(&s.rel) {
+                None => match committed.by_path.get(&s.rel) {
                     Some(d) => (Some(d.clone()), Some(Dated::Committed)),
                     None => (None, None),
                 },
@@ -192,6 +230,7 @@ pub fn ages(
                 // reporting a negative age as freshness would silence the entry forever.
                 .filter(|d| *d >= 0);
             Age {
+                unread: committed.unread.clone().filter(|_| retrieved.is_none()),
                 entry: s.rel.clone(),
                 retrieved,
                 dated,
@@ -249,10 +288,17 @@ mod tests {
         assert_eq!(days_between("2026-08", "2026-08-26"), None);
     }
 
+    fn dated(day: &str) -> Dates {
+        Dates {
+            by_path: HashMap::from([("a.md".to_string(), day.to_string())]),
+            unread: None,
+        }
+    }
+
     /// The declared date wins, and the report says so — the two are different evidence.
     #[test]
     fn a_declared_date_is_preferred_over_the_commit_date() {
-        let committed = HashMap::from([("a.md".to_string(), "2020-01-01".to_string())]);
+        let committed = dated("2020-01-01");
         let a = ages(
             &[source("a.md", Some("2026-01-01"), Some(30))],
             &committed,
@@ -265,7 +311,7 @@ mod tests {
 
     #[test]
     fn without_a_declared_date_git_answers_and_is_labelled() {
-        let committed = HashMap::from([("a.md".to_string(), "2026-01-01".to_string())]);
+        let committed = dated("2026-01-01");
         let a = ages(
             &[source("a.md", None, Some(30))],
             &committed,
@@ -279,7 +325,7 @@ mod tests {
     /// A corpus that declared nothing is told nothing. Absent both TTLs, no entry expires.
     #[test]
     fn with_no_ttl_declared_anywhere_nothing_expires() {
-        let committed = HashMap::from([("a.md".to_string(), "1999-01-01".to_string())]);
+        let committed = dated("1999-01-01");
         let a = ages(
             &[source("a.md", None, None)],
             &committed,
@@ -293,7 +339,7 @@ mod tests {
     /// A read of code is measured by change, so no TTL reaches an entry that only pins.
     #[test]
     fn a_pinned_only_entry_has_no_ttl() {
-        let committed = HashMap::from([("a.md".to_string(), "1999-01-01".to_string())]);
+        let committed = dated("1999-01-01");
         let pin = crate::parse::CatalogLocation {
             kind: Some("file".into()),
             value: Some("src/lib.rs".into()),
@@ -320,7 +366,7 @@ mod tests {
     /// at the same rate, which is the whole reason the per-entry form is the primary one.
     #[test]
     fn an_entrys_own_ttl_overrides_the_corpus_default() {
-        let committed = HashMap::from([("a.md".to_string(), "2026-01-01".to_string())]);
+        let committed = dated("2026-01-01");
         let a = ages(
             &[source("a.md", None, Some(10_000))],
             &committed,
@@ -333,7 +379,7 @@ mod tests {
 
     #[test]
     fn the_corpus_default_applies_where_an_entry_is_silent() {
-        let committed = HashMap::from([("a.md".to_string(), "2026-01-01".to_string())]);
+        let committed = dated("2026-01-01");
         let a = ages(
             &[source("a.md", None, None)],
             &committed,
@@ -350,7 +396,7 @@ mod tests {
     fn a_ttl_with_no_date_is_undatable_rather_than_expired() {
         let a = ages(
             &[source("a.md", None, Some(30))],
-            &HashMap::new(),
+            &Dates::default(),
             None,
             "2026-08-26",
         );
@@ -364,7 +410,7 @@ mod tests {
     fn a_future_date_is_not_treated_as_fresh() {
         let a = ages(
             &[source("a.md", Some("2099-01-01"), Some(30))],
-            &HashMap::new(),
+            &Dates::default(),
             None,
             "2026-08-26",
         );
@@ -378,7 +424,7 @@ mod tests {
     fn an_entry_inside_its_ttl_is_not_overdue() {
         let a = ages(
             &[source("a.md", Some("2026-08-01"), Some(180))],
-            &HashMap::new(),
+            &Dates::default(),
             None,
             "2026-08-26",
         );

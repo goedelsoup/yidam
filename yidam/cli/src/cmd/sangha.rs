@@ -127,6 +127,10 @@ pub struct SanghaReport {
     pub electors: Vec<Elector>,
     pub positions: Vec<Position>,
     pub resolutions: Vec<Resolution>,
+    /// Why git could not list the branches, where it could not: every `branch_present` is then
+    /// false because it was not read (#3138).
+    #[serde(skip)]
+    pub unread: Option<String>,
 }
 
 /// One row of a markdown table, cells trimmed of whitespace and pipes.
@@ -393,10 +397,11 @@ fn rel(root: &Path, path: &Path) -> String {
 pub(crate) fn sangha_data(root: &Path) -> SanghaReport {
     let dir = yidam_sangha_dir(root);
 
-    let refs: std::collections::BTreeSet<String> = crate::git::phase_refs(root)
-        .into_iter()
-        .map(|p| p.name)
-        .collect();
+    let (listed, unread) = match crate::cmd::lint::unread::phase_refs(root) {
+        Ok(refs) => (refs, None),
+        Err(why) => (Vec::new(), Some(why.to_string())),
+    };
+    let refs: std::collections::BTreeSet<String> = listed.into_iter().map(|p| p.name).collect();
 
     let electors: Vec<Elector> =
         parse_electors(&std::fs::read_to_string(dir.join("electors.md")).unwrap_or_default())
@@ -454,6 +459,7 @@ pub(crate) fn sangha_data(root: &Path) -> SanghaReport {
         electors,
         positions,
         resolutions,
+        unread,
     }
 }
 
@@ -543,6 +549,11 @@ pub(crate) fn render_sangha(r: &SanghaReport) -> String {
 pub fn sangha(root: Option<&std::path::Path>, format: crate::report::Format) -> Result<()> {
     let root = crate::paths::resolve_root(root)?;
     let data = sangha_data(&root);
+    if let Some(why) = &data.unread {
+        crate::stderr::log_line!(
+            "warning: git could not be asked for the branches, so each is reported absent: {why}"
+        );
+    }
     crate::report::finish(&root, format, data, |r| println!("{}", render_sangha(r)))
 }
 
@@ -813,6 +824,7 @@ mod tests {
             electors: vec![],
             positions: vec![],
             resolutions: vec![],
+            unread: None,
         };
         assert!(render_sangha(&r).contains("not in collective mode"));
     }

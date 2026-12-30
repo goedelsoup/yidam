@@ -8,6 +8,7 @@ use std::collections::HashSet;
 use std::path::Path;
 
 use super::model::{Check, CheckSpec, Severity, Violation};
+use super::unread;
 use crate::corpus::{Node, Source};
 use crate::table::{self, Declaration, Rows};
 
@@ -39,27 +40,14 @@ pub(crate) const REF_UNRESOLVED: CheckSpec = CheckSpec {
              about the source (RFC-0059 §2.2).",
 };
 
-/// Every tracked path under `root`, or `None` when git could not say.
-pub(crate) fn tracked(root: &Path) -> Option<HashSet<String>> {
-    let out = crate::git::Git::new(root)
-        .args(["ls-files", "-z"])
-        .output()
-        .ok()
-        .filter(|o| o.status.success())?;
-    Some(
-        String::from_utf8_lossy(&out.stdout)
-            .split('\0')
-            .filter(|p| !p.is_empty())
-            .map(str::to_string)
-            .collect(),
-    )
-}
-
 /// One declared table, as far as it could be read.
 pub(crate) enum Table {
     /// The declaration is malformed, or the file is missing, untracked or unreadable as its
     /// format. Each string is one reason, said about the entry.
     Invalid { entry_rel: String, why: Vec<String> },
+    /// The table beside this one was read, and git could not say whether its file is tracked
+    /// (#3138).
+    Unlisted { entry_rel: String, why: String },
     /// The file was read. `departures` is what [`table::shape`] found, uncapped.
     Read {
         decl: Declaration,
@@ -87,7 +75,24 @@ pub(crate) fn declared(
     if decls.is_empty() {
         return Vec::new();
     }
-    let listed = tracked(root);
+    // Outside a repository nothing is tracked and the file is read, as `run` reads it.
+    let listed = unread::tracked(root);
+    let untold = listed
+        .as_ref()
+        .err()
+        .and_then(|why| unread::reason(root, why));
+    let unlisted: Vec<Table> = untold
+        .into_iter()
+        .flat_map(|why| {
+            decls
+                .iter()
+                .filter(|(_, d)| d.is_ok())
+                .map(move |(s, _)| Table::Unlisted {
+                    entry_rel: s.rel.clone(),
+                    why: why.clone(),
+                })
+        })
+        .collect();
     decls
         .into_iter()
         .map(|(s, d)| match d {
@@ -98,7 +103,7 @@ pub(crate) fn declared(
             Ok(decl) => {
                 let file = root.join(&decl.path);
                 let text = read(&file);
-                let tracked = listed.as_ref().is_none_or(|l| l.contains(&decl.path));
+                let tracked = listed.as_ref().map_or(true, |l| l.contains(&decl.path));
                 let unreadable = |detail: String| Table::Read {
                     departures: vec![table::Departure {
                         line: 0,
@@ -139,6 +144,7 @@ pub(crate) fn declared(
                 }
             }
         })
+        .chain(unlisted)
         .collect()
 }
 
@@ -163,6 +169,14 @@ pub(crate) fn checks(tables: &[Table], nodes: &[Node]) -> Checks {
                     invalid.push(Violation::new(entry_rel.clone(), w.clone()));
                 }
             }
+            // The table may be sound, so this does not gate.
+            Table::Unlisted { entry_rel, why } => invalid.push(
+                Violation::new(
+                    entry_rel.clone(),
+                    format!("git could not be asked whether its file is tracked: {why}"),
+                )
+                .at(Severity::Warn),
+            ),
             Table::Read {
                 decl,
                 rows,

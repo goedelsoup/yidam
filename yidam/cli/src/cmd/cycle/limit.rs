@@ -123,7 +123,7 @@ pub(crate) fn read_within(
         })
         .collect();
     let mut report = halves.report(root, false);
-    report.unread = unread;
+    report.unread.extend::<Vec<_>>(unread);
     Some(report)
 }
 
