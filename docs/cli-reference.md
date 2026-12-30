@@ -1172,6 +1172,12 @@ held. None of it is in a commit. So the gate passed or failed on what a machine 
 neither artifact and never saw it. The three blocks now hold a pointer. The measurements stay in
 the commands: `index status`, `bundle-status`, `doctor` and `due`.
 
+A count of expired sources broke it too. It is measured against today's date, so it changes on a
+later day with no commit. A source with no `retrieved:` is dated by the last commit to touch it. A
+squash merge gives the same tree a new date, and so could change the count. The `status` block now
+holds the number of sources only. `yidam status` still prints the count, and `yidam status --format
+json` carries it as `catalog_expired`. `doctor`, `due` and `lint`'s `catalog-expired` report it too.
+
 Depth is the other half. `genesis` reads the repository's first commit, which a shallow clone does
 not have. Git names the boundary commit a root instead. `yidam regen` refuses in a shallow clone
 rather than writing that date. Check out with `fetch-depth: 0`, or run `git fetch --unshallow`.

@@ -100,7 +100,7 @@ enum Command {
     /// Repository overview: nodes, open questions, catalog, index freshness, phases.
     ///
     /// Prints the `<!-- REGEN: yidam status -->` block of the repository's README, and writes
-    /// nothing; `yidam regen status` writes it.
+    /// nothing; `yidam regen status` writes it. Only the printed line counts expired sources.
     Status(yidam::StatusArgs),
     /// List the corpus's unresolved questions, newest first.
     ///
