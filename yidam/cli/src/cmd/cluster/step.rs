@@ -169,7 +169,9 @@ pub(super) fn step_in(
     )?;
 
     exec::check_tables_read(&inputs)?;
-    let produced = exec::invoke(cap, &inputs, name, input)?;
+    // No default deadline: the pod's own `activeDeadlineSeconds` bounds a step here. A deadline
+    // the capability declares still holds (#2698).
+    let produced = exec::invoke(cap, &inputs, name, input, None)?;
     exec::check_declared(cap, &produced.outputs)?;
     exec::check_tables_written(&inputs.tables, &produced.outputs)?;
     // The same reading `yidam run` gives a step's outputs, against the commit this one is

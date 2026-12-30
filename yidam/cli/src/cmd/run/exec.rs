@@ -19,6 +19,7 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Mutex;
+use std::time::{Duration, Instant};
 
 use anyhow::{bail, Context, Result};
 
@@ -491,9 +492,23 @@ pub struct Produced {
 /// the same receipt is written. RFC-0042's claim is that the difference is *what the step could
 /// have read*, and that is where it lives — a process is handed a directory and can read the whole
 /// of it, a typed calculator is handed a value and there is nothing else.
-pub fn invoke(cap: &Capability, inputs: &Inputs, step: &str, commit: &str) -> Result<Produced> {
+///
+/// `default_deadline` is how long an argv step may run where its declaration names no
+/// `deadline_seconds`, and `None` is no limit of this process's own. `yidam run` passes
+/// [`DEFAULT_DEADLINE`]. A cluster pod passes `None`, because the pod's own deadline bounds it. A
+/// declared deadline holds in both.
+pub fn invoke(
+    cap: &Capability,
+    inputs: &Inputs,
+    step: &str,
+    commit: &str,
+    default_deadline: Option<Duration>,
+) -> Result<Produced> {
     match &cap.run {
-        Run::Argv(argv) => process(argv, inputs, step, commit, &[], &cap.pass_env),
+        Run::Argv(argv) => {
+            let deadline = deadline_of(cap, default_deadline);
+            process(argv, inputs, step, commit, &[], &cap.pass_env, deadline)
+        }
         // The budget is resolved inside, where the default lives — see [`crate::capabilities::Run`].
         Run::Gluon { calls, .. } => typed::evaluate(cap, inputs, step, *calls),
         // Every plan refuses an unbuilt step before materializing anything, so this is the
@@ -522,8 +537,195 @@ pub(crate) fn invoke_argv(
     extra: &[(&str, &str)],
     pass_env: &[String],
 ) -> Result<Produced> {
-    process(argv, inputs, step, commit, extra, pass_env)
+    // No deadline: an elector's declaration has no key to name one with (#2698 is about steps).
+    process(argv, inputs, step, commit, extra, pass_env, None)
 }
+
+/// How long a step's process may run where its capability declares no `deadline_seconds`
+/// (#2698): ten minutes, the owner's decision on that issue.
+pub const DEFAULT_DEADLINE: Duration =
+    Duration::from_secs(crate::capabilities::DEFAULT_DEADLINE_SECONDS);
+
+/// How long a step's process may run, and who said so.
+#[derive(Debug, Clone, Copy)]
+struct Deadline {
+    limit: Duration,
+    /// Whether the capability declared it. `false` is this binary's default.
+    declared: bool,
+}
+
+/// The deadline `cap`'s process runs under: what it declares, or `default` where it declares none.
+fn deadline_of(cap: &Capability, default: Option<Duration>) -> Option<Deadline> {
+    match cap.deadline_seconds {
+        Some(seconds) => Some(Deadline {
+            limit: Duration::from_secs(seconds),
+            declared: true,
+        }),
+        None => default.map(|limit| Deadline {
+            limit,
+            declared: false,
+        }),
+    }
+}
+
+/// A step's process ran past its deadline and was ended (#2698).
+///
+/// A type and not a sentence, so a caller can tell a step that was stopped from one that failed.
+#[derive(Debug)]
+pub struct TimedOut {
+    /// The step, as the manifest names it.
+    pub step: String,
+    /// The argv that was running.
+    pub argv: String,
+    /// The deadline it ran past.
+    pub limit: Duration,
+    /// Whether the capability declared that deadline.
+    pub declared: bool,
+    /// How long it had run when it was ended.
+    pub elapsed: Duration,
+    /// Whether the step's own process had already exited, and something it started was still
+    /// holding its output open.
+    pub exited: bool,
+}
+
+impl std::fmt::Display for TimedOut {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let limit = self.limit.as_secs();
+        write!(
+            f,
+            "`{}` timed out: `{}` ran past its deadline of {limit} s and was killed after {:.1} s, \
+             and nothing was committed.",
+            self.step,
+            self.argv,
+            self.elapsed.as_secs_f64()
+        )?;
+        if self.exited {
+            f.write_str(
+                "\n  The step's own process had exited. Something it started was still running \
+                 and holding its output open.",
+            )?;
+        }
+        f.write_str(if cfg!(unix) {
+            "\n  Every process in the step's process group was killed with it."
+        } else {
+            "\n  Only the step's own process was killed: on Windows what it started runs on."
+        })?;
+        if self.declared {
+            write!(
+                f,
+                "\n  The deadline is this capability's `deadline_seconds = {limit}` in \
+                 .yidam/capabilities.toml."
+            )
+        } else {
+            write!(
+                f,
+                "\n  {limit} s is the default. A step that needs longer declares \
+                 `deadline_seconds` on its capability in .yidam/capabilities.toml."
+            )
+        }
+    }
+}
+
+impl std::error::Error for TimedOut {}
+
+/// What a step's process left: how it exited, and what it wrote to stderr.
+struct Exited {
+    status: std::process::ExitStatus,
+    stderr: Vec<u8>,
+}
+
+/// Run `command` to its end or to `deadline`, whichever is first.
+///
+/// The process is started in a group of its own and both of its output pipes are read on
+/// threads, so a deadline is a clock this thread watches and not a read it is blocked in. The
+/// step is finished when its process has exited **and** both pipes have closed. A process the
+/// step started and left running holds them open, and before #2698 that held `yidam run` for as
+/// long as it lived.
+///
+/// Past the deadline the group is killed, the process reaped, and the pipes given a moment to
+/// close. `Err` carries how long it ran and whether its own process had already exited.
+fn wait(
+    mut command: Command,
+    deadline: Option<Duration>,
+) -> std::io::Result<std::result::Result<Exited, (Duration, bool)>> {
+    use std::io::Read;
+    use std::sync::mpsc;
+
+    command.stdout(Stdio::piped()).stderr(Stdio::piped());
+    crate::process_tree::own_group(&mut command);
+    let started = Instant::now();
+    let mut child = command.spawn()?;
+    let watch = crate::process_tree::Watch::over(&child);
+
+    // Stdout is drained and dropped, as `Command::output` collected and this function's caller
+    // discarded it. A step that filled an unread pipe would block.
+    let (said, heard) = mpsc::channel::<Option<Vec<u8>>>();
+    if let Some(mut out) = child.stdout.take() {
+        let said = said.clone();
+        std::thread::spawn(move || {
+            let _ = std::io::copy(&mut out, &mut std::io::sink());
+            let _ = said.send(None);
+        });
+    }
+    if let Some(mut err) = child.stderr.take() {
+        let said = said.clone();
+        std::thread::spawn(move || {
+            let mut bytes = Vec::new();
+            let _ = err.read_to_end(&mut bytes);
+            let _ = said.send(Some(bytes));
+        });
+    }
+    drop(said);
+
+    let left = |started: Instant| deadline.map(|d| d.saturating_sub(started.elapsed()));
+    let mut stderr = Vec::new();
+    // Both pipes first: they close when the last process holding them is gone, which is when
+    // the step is over. A closed channel is both readers finished.
+    let mut pipes_closed = true;
+    loop {
+        let message = match left(started) {
+            None => heard
+                .recv()
+                .map_err(|_| mpsc::RecvTimeoutError::Disconnected),
+            Some(left) => heard.recv_timeout(left),
+        };
+        match message {
+            Ok(Some(bytes)) => stderr = bytes,
+            Ok(None) => {}
+            Err(mpsc::RecvTimeoutError::Disconnected) => break,
+            Err(mpsc::RecvTimeoutError::Timeout) => {
+                pipes_closed = false;
+                break;
+            }
+        }
+    }
+    // Then the process, which can outlive its pipes by closing them.
+    let mut pause = Duration::from_millis(1);
+    let status = loop {
+        if let Some(status) = child.try_wait()? {
+            break Some(status);
+        }
+        if !pipes_closed || left(started).is_some_and(|left| left.is_zero()) {
+            break None;
+        }
+        std::thread::sleep(pause.min(left(started).unwrap_or(pause)));
+        pause = (pause * 2).min(Duration::from_millis(50));
+    };
+    if let (Some(status), true) = (status, pipes_closed) {
+        drop(watch);
+        return Ok(Ok(Exited { status, stderr }));
+    }
+    let elapsed = started.elapsed();
+    crate::process_tree::end_group(&mut child);
+    drop(watch);
+    // The readers end when the pipes close, which the kill has just arranged for every process
+    // still in the group. One that left the group may hold them still, and is not waited for.
+    while heard.recv_timeout(PIPE_GRACE).is_ok() {}
+    Ok(Err((elapsed, status.is_some())))
+}
+
+/// How long the pipes of a killed step are given to close before its readers are left behind.
+const PIPE_GRACE: Duration = Duration::from_secs(2);
 
 /// The shell arm: a process, standing in the input tree, writing into a scratch output tree.
 ///
@@ -550,6 +752,7 @@ fn process(
     commit: &str,
     extra: &[(&str, &str)],
     pass_env: &[String],
+    deadline: Option<Deadline>,
 ) -> Result<Produced> {
     let out = Scratch::new("out")?;
     let mut command = Command::new(&argv[0]);
@@ -583,9 +786,24 @@ fn process(
     if let Some(t) = &inputs.tables_file {
         command.env(env::STEP_TABLES.name, &t.path);
     }
-    let status = command
-        .output()
-        .with_context(|| format!("invoking `{}`", argv.join(" ")))?;
+    let status = match wait(command, deadline.map(|d| d.limit))
+        .with_context(|| format!("invoking `{}`", argv.join(" ")))?
+    {
+        Ok(exited) => exited,
+        Err((elapsed, exited)) => {
+            // `Err` only where there was a deadline to pass.
+            let d = deadline.context("a step with no deadline was reported as past it")?;
+            return Err(TimedOut {
+                step: step.to_string(),
+                argv: argv.join(" "),
+                limit: d.limit,
+                declared: d.declared,
+                elapsed,
+                exited,
+            }
+            .into());
+        }
+    };
 
     let stderr = String::from_utf8_lossy(&status.stderr).trim().to_string();
     if !status.status.success() {
@@ -975,5 +1193,139 @@ mod scratch_tests {
         ] {
             assert!(!scratch_of(7, other), "{other}");
         }
+    }
+}
+
+#[cfg(all(test, unix))]
+mod deadline_tests {
+    use super::{deadline_of, wait, TimedOut, DEFAULT_DEADLINE};
+    use crate::process_tree::tests::left_after;
+    use std::process::{Command, Stdio};
+    use std::time::{Duration, Instant};
+
+    fn sh(script: &str) -> Command {
+        let mut c = Command::new("sh");
+        c.args(["-c", script]).stdin(Stdio::null());
+        c
+    }
+
+    /// A sleep no other test starts, so the process table can be asked about it by name.
+    fn marked(seconds: u32, test: u32) -> String {
+        format!("sleep {seconds}.{:07}{test}", std::process::id())
+    }
+
+    /// A step that never exits is stopped at its deadline, and the answer says how long it ran.
+    #[test]
+    fn a_process_past_its_deadline_is_killed() {
+        let sleep = marked(60, 1);
+        let start = Instant::now();
+        let (elapsed, exited) = wait(sh(&sleep), Some(Duration::from_millis(300)))
+            .unwrap()
+            .err()
+            .expect("a 60 s sleep finished inside 300 ms");
+        assert!(!exited, "the sleep was still the step's own process");
+        assert!(elapsed >= Duration::from_millis(300), "{elapsed:?}");
+        assert!(start.elapsed() < Duration::from_secs(30), "the kill waited");
+        assert_eq!(left_after(&sleep, Duration::from_secs(5)), []);
+    }
+
+    /// The reason for the group. The step's own process exits at once and leaves a job behind
+    /// that holds its output open. `Child::kill` cannot reach that job, and nothing in the
+    /// process table ties it to the step any more.
+    #[test]
+    fn a_process_the_step_left_running_is_killed_with_it() {
+        let sleep = marked(60, 2);
+        let start = Instant::now();
+        let (_, exited) = wait(
+            sh(&format!("{sleep} & exit 0")),
+            Some(Duration::from_millis(500)),
+        )
+        .unwrap()
+        .err()
+        .expect("the job held the step's output open past the deadline");
+        assert!(exited, "the step's own process had exited");
+        assert!(start.elapsed() < Duration::from_secs(30), "the kill waited");
+        assert_eq!(left_after(&sleep, Duration::from_secs(5)), []);
+    }
+
+    /// A step inside its deadline is read as it always was: its exit and what it said.
+    #[test]
+    fn a_process_inside_its_deadline_is_unaffected() {
+        for deadline in [Some(Duration::from_secs(60)), None] {
+            let done = wait(sh("echo said >&2; echo ignored; exit 3"), deadline)
+                .unwrap()
+                .ok()
+                .expect("a step that exits at once was stopped");
+            assert_eq!(done.status.code(), Some(3));
+            assert_eq!(String::from_utf8_lossy(&done.stderr).trim(), "said");
+        }
+    }
+
+    /// More output than a pipe holds does not block the step, on either stream.
+    #[test]
+    fn a_step_that_says_a_great_deal_is_not_blocked() {
+        let script = "i=0; while [ $i -lt 4000 ]; do \
+                      echo 0123456789012345678901234567890123456789; \
+                      echo 0123456789012345678901234567890123456789 >&2; i=$((i+1)); done";
+        let done = wait(sh(script), Some(Duration::from_secs(60)))
+            .unwrap()
+            .ok()
+            .expect("a step that only writes was stopped");
+        assert!(done.status.success());
+        assert_eq!(done.stderr.len(), 4000 * 41);
+    }
+
+    /// The default is ten minutes and applies where nothing is declared. A declaration wins, and
+    /// a caller with no default (a cluster pod) sets no deadline of its own.
+    #[test]
+    fn the_default_applies_where_none_is_declared() {
+        let cap = |text: &str| {
+            let m = crate::capabilities::Manifest::parse(
+                &format!(
+                    "[capability.slow]\nkind = \"calculator\"\nrun = [\"sh\", \"slow.sh\"]\n\
+                     writes = [\".yidam/computed/**\"]\nverb = \"compute\"\n{text}"
+                ),
+                &crate::kuten::Registers::corpus_only(),
+            )
+            .unwrap();
+            m.get("slow").unwrap().clone()
+        };
+        assert_eq!(DEFAULT_DEADLINE, Duration::from_secs(600));
+        let undeclared = deadline_of(&cap(""), Some(DEFAULT_DEADLINE)).unwrap();
+        assert_eq!(
+            (undeclared.limit, undeclared.declared),
+            (DEFAULT_DEADLINE, false)
+        );
+        let declared =
+            deadline_of(&cap("deadline_seconds = 7200\n"), Some(DEFAULT_DEADLINE)).unwrap();
+        assert_eq!(
+            (declared.limit, declared.declared),
+            (Duration::from_secs(7200), true)
+        );
+        assert!(deadline_of(&cap(""), None).is_none());
+        assert!(deadline_of(&cap("deadline_seconds = 5\n"), None).is_some());
+    }
+
+    /// The sentence names the step, the deadline, how long it ran, and where the number came from.
+    #[test]
+    fn the_refusal_names_the_step_the_deadline_and_its_source() {
+        let mut e = TimedOut {
+            step: "slow".into(),
+            argv: "sh slow.sh".into(),
+            limit: Duration::from_secs(600),
+            declared: false,
+            elapsed: Duration::from_millis(600_240),
+            exited: false,
+        };
+        let said = e.to_string();
+        assert!(said.starts_with("`slow` timed out: `sh slow.sh` ran past its deadline of 600 s"));
+        assert!(said.contains("killed after 600.2 s"), "{said}");
+        assert!(said.contains("600 s is the default"), "{said}");
+        assert!(!said.contains("had exited"), "{said}");
+        e.declared = true;
+        e.exited = true;
+        let said = e.to_string();
+        assert!(said.contains("`deadline_seconds = 600`"), "{said}");
+        assert!(said.contains("had exited"), "{said}");
     }
 }
