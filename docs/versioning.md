@@ -313,6 +313,65 @@ Below 1.0.0 a breaking change takes a minor. So a 0.x client should read the con
 the minor moves. The contract becomes 1.0.0 in the release that makes the CLI 1.0.0. After that, a
 contract major needs a CLI major. A CLI major needs no contract major.
 
+### Every file yidam writes has a rule for a later one
+
+A repository can meet two releases of the CLI: one person upgrades, and another has not yet. So
+yidam states what each file it writes does under an older CLI. The rule for a committed file is that
+an older yidam never drops what a later one wrote. It stops, and names the release to install.
+
+A version moves when an older reader would misread the file. A new field alone does not move it. A
+file whose version is "none" is known by its keys instead. A row that says "Open" does not follow the
+rule yet, and links its issue.
+
+<!-- GENERATED: file formats -->
+
+**Committed**
+
+| File | Version | Read by | One that a later yidam wrote |
+|---|---|---|---|
+| `.yidam/runs/**/*.yml` | 3 | `run`, `gather`, `dispatch`, `phase`, `cluster` and `lint` | A command that would write over the receipt stops. `lint` says it was not compared. |
+| `.yidam/phases/*.yml` | 1 | `phase` | `phase` stops, and leaves the record as it is. |
+| `.yidam/runs/intersect/**/*.json` | 1 | `derive check` | `derive check` does not read the version. `intersect --land` replaces the record. Open: [#3301](https://github.com/goedelsoup/yidam/issues/3301). |
+| `.yidam/index.lock` | 1 | `vault` | It is refused. A key this yidam does not know stops a push that would change the file. |
+| `.yidam/tonpa/tonpa.lock` | none | `tonpa`, and each command that reads a dependency | It is read. A key this yidam does not know stops a command that would change the file. |
+| `.yidam/lint-baseline.yml` | none | `lint` | It is read. A key this yidam does not know stops a command that would change the file. |
+| `.yidam/consumption.json` | none | `record` | It is read. `record --fold` writes the file again without a key it does not know. Open: [#3300](https://github.com/goedelsoup/yidam/issues/3300). |
+| `.yidam/migrations/*.yml` | none | `migrate` | Only `unfinished:` is read, and a finished record is never rewritten. |
+| `.yidam.toml` | none | each command that reads the pin | It is read. A table this yidam does not know is kept when the pin moves. |
+| `.yidam/computed/*.yml` | 1 | `embed`, `signal` and `status`. A calculator writes it | The table is reported, and its signals are not read. |
+| `.yidam/bench/goals.yml` | 1 | `bench` and `lint`. A person writes it; `rename` and `migrate` edit it | `bench` refuses it, `lint` reports it, and nothing rewrites it. |
+| `.yidam/bench/questions.yml` | 1 | `bench`. A person writes it; `rename` and `migrate` edit it | `bench` refuses it, and nothing rewrites it. |
+| `acts/` on the branch `yidam/acts` | 1 | `cycle` | The entry is counted as one that could not be read. No entry is ever rewritten. |
+| notes on `refs/notes/yidam-runs` | 1 | `run` | The note is read as no note, so the step runs again. Nothing is added to it. |
+
+**Kept in one checkout, or on one machine**
+
+| File | Version | Read by | One that a later yidam wrote |
+|---|---|---|---|
+| `.yidam/index/` | 3 | `retrieve`, `query`, `serve`, `bundle`, `index push` and `doctor` | The index is not loaded, and `doctor` says so. The version is in `embed.config.json`. |
+| `.yidam/embeddings/**/*.json` | none | `index build` | It is read, without a key this yidam does not know. `embed` writes all of them again. |
+| `.yidam/loop/session.ledger` | 1 | `cycle` and `hook` | It is reported and left. A fresh session sets it aside. |
+| `.yidam/loop/<branch>.json` | 1 | `cycle` and `hook` | It is reported and not read. The next `cycle --record` replaces it. |
+| `.yidam/loop/template.releases` | none | `hook` | One that does not parse is read as none, so the origin is asked again. |
+| `.yidam/record/calls.jsonl` | none | `record` | A line is read without a key this yidam does not know. No line is ever rewritten. |
+| one file for each running `serve`, in the user's state directory | 1 | `serve --list` | The server is listed as unread, and its file is left. |
+| `contract.json` of `export --format warehouse` | 1 | the next export to that folder | The export stops, and leaves the folder as it is. |
+| `.yidam-export.json` of `export --format warehouse` | 1 | the next export to that folder | The export stops, and leaves the folder as it is. |
+
+**Passed from one process to another**
+
+| File | Version | Read by | One that a later yidam wrote |
+|---|---|---|---|
+| the report of `--format json` | 1 | both editor clients, and scripts | An editor says it does not know the version, and turns its verdicts off. |
+| `manifest.yml` of a bundle | 1 | `tonpa`, `serve --bundle` and `lint` | The bundle is refused. A copy that is already unpacked is read as stating nothing. |
+| what one `cluster` pod tells the next | 1 | the next pod, and `cluster status` | The pod stops. `cluster status` does not compare the version. |
+| a peer's answer to a `gather` on a cluster | 1 | the pod that gathers | That peer is reported as refused, and the others are read. |
+| a draft that `serve --drafts` leaves in the vault | 1 | the lander, and the server that asks what became of it | The draft is refused with its reason. A later outcome is said to be one. |
+| the resolved graph at `$YIDAM_GRAPH` | 1 | a capability's own program | The program decides. A new kind of line does not move the version. |
+| `web.config.json` of `export --format web` | 1 | the page exported beside it | The two are always written together. |
+
+<!-- /GENERATED -->
+
 ### Text output is not a contract
 
 Text is for a person and may change in any release. A script reads `--format json`. One line is
