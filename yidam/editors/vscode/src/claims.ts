@@ -14,7 +14,8 @@
  * That disagreement is invisible and permanent, which is the worst kind.
  *
  * Exact rather than a loose bracket match, for the same reason the CLI is exact: corpus
- * prose is dense with markdown links, and `[open questions](…)` is not an open claim.
+ * prose is dense with markdown links, and `[open questions](…)` is not an open claim. Nor is a
+ * token that is itself a link's label, `[open](…)` or `[open][ref]`.
  *
  * # Where the colours come from
  *
@@ -71,8 +72,9 @@ export function findClaims(text: string): Hit[] {
       for (;;) {
         const at = lines[line].indexOf(token, from)
         if (at === -1) break
-        hits.push({ tag, line, start: at, end: at + token.length })
         from = at + token.length
+        if ('(['.includes(lines[line][from] ?? ' ')) continue
+        hits.push({ tag, line, start: at, end: from })
       }
     }
   }

@@ -1,0 +1,11 @@
+{
+  "tool": "claims",
+  "corpus": "corpus-tagged",
+  "why": "The node makes one claim. Its file also holds `[open]` in a comment and as a link's label, and quotes another node's open claim in `cites`. Serving any of them reports a standing this node never gave, and the quotation's belongs to the node it was copied from.",
+  "call": { "node": "reading/first-period" },
+  "expect": {
+    "count": { "claims": 1 },
+    "equals": { "returned": 1, "total": 1 },
+    "equalsAt": { "claims.0.standing": "verified" }
+  }
+}
