@@ -27,7 +27,7 @@
 //! names commands it does not specify: every RFC here mentions `lint` or `vault` somewhere, and
 //! a scan over those would flag two thirds of the directory. So an RFC that specifies commands
 //! now declares them in its header, as a `- **Commands:**` bullet, and the checks below
-//! read that line against the built binary's own `--help-all`. The README's "The Commands line"
+//! read that line against the clap tree this build parses with. The README's "The Commands line"
 //! section is the rule those checks enforce.
 //!
 //! The gate is one-directional by construction: it fires on a status that lags behind a shipped
@@ -59,7 +59,6 @@
 use crate::common;
 use crate::common::repo_root;
 
-use crate::common::yidam;
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
 
@@ -289,31 +288,10 @@ fn commands_in_title(text: &str) -> Vec<String> {
     found
 }
 
-/// The subcommands a group's own `--help` lists, or an empty set where it is not a group.
-///
-/// A group's `--help` is clap's flat document, not [`yidam::help`]'s template, so this reads a
-/// different shape from [`common::commands_from_help`]: a `Commands:` heading, then one row per
-/// subcommand indented two spaces, ending at the first blank line. `help` is clap's own and is
-/// dropped, as it is from the top-level roster. A name that exits nonzero, being no command at
-/// all, has no subcommands.
+/// The subcommands of `group`, or an empty set where it is not a group or not a command at all:
+/// clap's own list, through [`common::subcommands_of`].
 fn subcommands_of(group: &str) -> BTreeSet<String> {
-    let out = yidam()
-        .args([group, "--help"])
-        .output()
-        .unwrap_or_else(|e| panic!("running `yidam {group} --help` ({e})"));
-    if !out.status.success() {
-        return BTreeSet::new();
-    }
-    let help = String::from_utf8(out.stdout).expect("--help is utf-8");
-    let Some((_, rows)) = help.split_once("\nCommands:\n") else {
-        return BTreeSet::new();
-    };
-    rows.lines()
-        .take_while(|l| !l.trim().is_empty())
-        .filter_map(|l| l.strip_prefix("  ")?.split_whitespace().next())
-        .filter(|name| *name != "help")
-        .map(str::to_string)
-        .collect()
+    common::subcommands_of(&[group]).into_iter().collect()
 }
 
 /// Every entry a `- **Commands:**` line could name that this binary has.
@@ -322,7 +300,7 @@ fn subcommands_of(group: &str) -> BTreeSet<String> {
 /// subcommand of. One set, so the checks below ask `contains` of a bare name and a pair alike.
 /// Only declared groups are asked, because each one costs a run of the binary.
 fn built_surface(declaring: &BTreeMap<String, (PathBuf, Vec<String>)>) -> BTreeSet<String> {
-    let mut built = common::commands_from_help();
+    let mut built = common::commands();
     let groups: BTreeSet<&str> = declaring
         .values()
         .flat_map(|(_, commands)| commands)
@@ -587,22 +565,9 @@ impl Shipped {
             .iter()
             .filter_map(|t| t["name"].as_str().map(str::to_string))
             .collect();
-        let out = yidam()
-            .args(["export", "--help"])
-            .output()
-            .unwrap_or_else(|e| panic!("running `yidam export --help` ({e})"));
-        let help = String::from_utf8(out.stdout).expect("--help is utf-8");
-        let exports = help
-            .split_once("Possible values:\n")
-            .map(|(_, rows)| {
-                rows.lines()
-                    .take_while(|l| !l.trim().is_empty())
-                    .filter_map(|l| l.trim().strip_prefix("- "))
-                    .filter_map(|l| l.split([':', ' ']).next())
-                    .map(str::to_string)
-                    .collect()
-            })
-            .unwrap_or_default();
+        let exports: BTreeSet<String> = common::possible_values(&["export"], "format")
+            .into_iter()
+            .collect();
         Self {
             checks,
             tools,

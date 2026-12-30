@@ -53,7 +53,7 @@ editor diagnostic in all but serialization.
 ### The reports render prose, not data
 
 There is no `--format json` on any command. The full surface is 26 subcommand variants, one feature-gated
-([`main.rs:99-658`](../../yidam/cli/src/main.rs#L99-L658): *"enum Command {"*) and every report writes human text:
+([`cli.rs:95-660`](../../yidam/cli/src/cli.rs#L95-L660): *"enum Command {"*) and every report writes human text:
 `graph-check` and `lint` print findings and exit nonzero, `corpus-index` and `catalog-audit`
 rewrite REGEN blocks in place, `status` and `phases` print tables. The only structured output in
 the tree is written *to disk* for other purposes — `embed.config.json`, `meta.json`, bundle

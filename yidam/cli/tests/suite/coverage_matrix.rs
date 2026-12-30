@@ -4,8 +4,8 @@
 //! Two tables, written to `tests/goldens/coverage-matrix.md` and compared against it, and
 //! written again as `tests/goldens/coverage-matrix.json` from the same value, which is the
 //! form the quality report carries to the docs site's `/quality/tests/` page (#2151):
-//! **command × example**, with the commands read from the built binary's own `--help-all`
-//! ([`common::commands_from_help`]) and the examples from git ([`common::examples`]); and
+//! **command × example**, with the commands read from the clap tree this build parses with
+//! ([`common::commands`]) and the examples from git ([`common::examples`]); and
 //! **feature × example**, with the features read from what each example carries at the top
 //! of its `.yidam/`. Nothing in either axis is listed here, so a new command, a new example or
 //! a new kind of thing under `.yidam/` is a new row or column the next run shows.
@@ -97,7 +97,7 @@ const FEATURES_HEADING: &str = "## Feature × example";
 
 #[test]
 fn the_coverage_matrix_matches_the_suite() {
-    let commands = common::commands_from_help();
+    let commands = common::commands();
     let examples = common::examples();
     let linked = linked_modules();
     let sources: Vec<(String, String)> = tracked_under(&repo_root(), SUITE)

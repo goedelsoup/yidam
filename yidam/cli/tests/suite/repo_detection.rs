@@ -459,7 +459,7 @@ fn files(dir: &Path) -> Vec<String> {
 /// marks all thirty-two. The tests below assert a property of *every* writing command, and
 /// reading the short one would have quietly narrowed that to five.
 fn writing_commands() -> Vec<String> {
-    common::writers_from_help()
+    common::writers()
         .into_iter()
         .filter_map(|(name, writes)| writes.then_some(name))
         .collect()

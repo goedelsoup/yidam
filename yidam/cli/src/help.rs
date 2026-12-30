@@ -23,7 +23,7 @@
 //!
 //! Thirty-five commands accumulated without anyone deciding they should, which is what
 //! happens when adding one costs nothing and shows up nowhere. A command missing from
-//! [`GROUPS`] now fails [`tests::every_subcommand_is_grouped`], so adding one means
+//! [`GROUPS`] now fails `tests/suite/command_roster.rs`, so adding one means
 //! deciding where it goes and whether it writes. That is the maintainable part — not the
 //! rendering.
 //!
@@ -48,7 +48,7 @@
 
 use std::fmt::Write as _;
 
-use yidam::tiers::{self, Kind, Surface, Tier, SURFACES};
+use crate::tiers::{self, Kind, Surface, Tier, SURFACES};
 
 /// One command's placement.
 pub struct Entry {
@@ -531,7 +531,7 @@ mod tests {
     /// The names this binary actually carries, minus clap's own `help`, which belongs
     /// beside `-h` rather than in a group of corpus commands.
     fn compiled() -> Vec<(String, String)> {
-        crate::Cli::command()
+        crate::cli::Cli::command()
             .get_subcommands()
             // A hidden alias is the old spelling of a grouped command (#2446), not a command
             // of its own: `--help` does not list it, so no group places it.
@@ -552,22 +552,8 @@ mod tests {
             .collect()
     }
 
-    /// The point of the whole module. A command added to the CLI and not to a group is a
-    /// command nobody decided the shape of — which is how the flat list reached thirty-five.
-    #[test]
-    fn every_subcommand_is_grouped() {
-        let grouped = grouped();
-        let missing: Vec<String> = compiled()
-            .into_iter()
-            .map(|(name, _)| name)
-            .filter(|name| !grouped.contains(&name.as_str()))
-            .collect();
-        assert!(
-            missing.is_empty(),
-            "not in any --help group: {missing:?} — add them to help::GROUPS \
-             and decide whether each writes"
-        );
-    }
+    // That every command is in a group is `tests/suite/command_roster.rs`'s to hold, with the
+    // other decisions a new command owes, so that one failure names them all (#2692).
 
     /// The other direction: a group naming a command that does not exist prints nothing and
     /// looks fine, so nothing would ever catch the typo.
@@ -619,7 +605,7 @@ mod tests {
     /// left alone. The marker was the other half of that promise, and it said the opposite
     /// for thirteen of them.
     ///
-    /// The list comes from the library, where [`yidam::regen_generator_names`] is in turn held
+    /// The list comes from the library, where [`crate::regen_generator_names`] is in turn held
     /// to the crate's own `update_file_regen` call sites, so a generator cannot be in one list
     /// and not the other.
     ///
@@ -628,8 +614,8 @@ mod tests {
     /// generator's own help says it writes nothing.
     #[test]
     fn no_generator_carries_the_write_marker() {
-        for name in yidam::regen_generator_names() {
-            let command = yidam::regen_generator_command(name);
+        for name in crate::regen_generator_names() {
+            let command = crate::regen_generator_command(name);
             let entry = GROUPS
                 .iter()
                 .flat_map(|g| g.commands)
@@ -740,7 +726,7 @@ mod tests {
             "`regen` is the one row that stands for the twelve generators, and it is not on \
              the short `--help`: {short:?}"
         );
-        let generators: Vec<&str> = yidam::regen_generator_names()
+        let generators: Vec<&str> = crate::regen_generator_names()
             .into_iter()
             .filter(|n| short.contains(n))
             .collect();
@@ -757,7 +743,6 @@ mod tests {
     fn the_rendering_carries_every_compiled_command_under_a_heading() {
         let available = compiled();
         let text = render(&available);
-        assert!(!text.contains("Ungrouped:"), "{text}");
         for (name, _) in &available {
             assert!(
                 text.contains(name.as_str()),

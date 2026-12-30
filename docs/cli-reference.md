@@ -3,6 +3,11 @@
 Run `yidam --help` for common commands or `yidam --help-all` for every command in your build.
 Use `yidam <command> --help` to check flags. A `*` marks commands that can write repository files.
 
+<!-- Each block between `GENERATED: yidam usage` and `/GENERATED` is written from the clap
+     definitions by `UPDATE_GOLDENS=1 cargo test --test suite cli_reference::` in yidam/cli. To change
+     one, edit the flag's doc comment under yidam/cli/src and run that. The prose around a block is
+     written by hand. -->
+
 | Task | Commands and options |
 |---|---|
 | Start or extend a graph | [`init`, `clone` and `overlay`](#deriving-and-maintaining-a-repository) · [Import notes](#import-notes) |
@@ -170,25 +175,73 @@ Read-only, and they [exit 1](#exit-codes) on a problem — which is what makes t
 | `graph-check` | The graph gate: orphans, broken links, missing labels. `--staged` checks the index instead of the working tree. `--format` as [`lint`](#findings-on-a-pull-request) |
 | `lint` | Check for errors outside the [lint baseline](vocabulary.md#checks-and-revisions) |
 | `index verify` | Does an embedding provider reproduce this index's contract? `--remote` reads the contract from the vector index `[index.remote]` declares |
-| `gates run [gate]…` | Every gate a derived repository inherits, in one command for any CI. See [below](#the-gates-from-any-ci) |
+| `gates run` | Every gate a derived repository inherits, in one command for any CI. See [below](#the-gates-from-any-ci) |
 | `samudaya-audit` | Inspect and validate `samudaya/` seed files *(no flags)*. A constitutional augmentation with no `.rego` rule, or a rule with no cases, is a note and not a problem |
 | `derive check` | Does each argument under `[derive] paths` hold to the corpus it cites? See [below](#derive) |
 
+Each command's usage, arguments and flags are written from its `--help`:
+
+<!-- GENERATED: yidam usage group: Checks and gates -->
+`yidam derive [OPTIONS] <COMMAND>`
+
+| Argument or flag | Effect |
+|---|---|
+| `--root <DIR>` | The corpus to act on. Defaults to `YIDAM_ROOT`, then to wherever this process started |
+
+`yidam derive check [OPTIONS]`
+
+| Argument or flag | Effect |
+|---|---|
+| `--format <FORMAT>` | Values: `text` (Human-readable prose, byte-identical to what this CLI has always printed), `json` (The machine-readable contract in this module). Default: `text` |
+
+`yidam doctor [OPTIONS]`
+
+| Argument or flag | Effect |
+|---|---|
+| `--root <DIR>` | The corpus to act on. Defaults to `YIDAM_ROOT`, then to wherever this process started |
+| `--strict` | Treat warnings as failures. For a CI job that wants the strictest reading |
+| `--only <ID>` | Report only this check, by its id. Repeat to name more than one |
+| `--remote` | Also ask the questions that open a connection: the key exchange each `s3://` vault negotiates. Without it `doctor` makes no network call |
+| `--format <FORMAT>` | Output format. `json` emits the machine-readable report contract (RFC-0016); `text` is unchanged and remains the default. Values: `text` (Human-readable prose, byte-identical to what this CLI has always printed), `json` (The machine-readable contract in this module). Default: `text` |
+
+`yidam graph-check [OPTIONS]`
+
+| Argument or flag | Effect |
+|---|---|
+| `--root <DIR>` | The corpus to act on. Defaults to `YIDAM_ROOT`, then to wherever this process started |
+| `--staged` | Check the tree the next commit would hold — the index — not the working tree. Needs a commit at HEAD |
+| `--format <FORMAT>` | Output format. `github` and `sarif` put each finding where a pull request shows it; `json` is the machine-readable report contract (RFC-0016). Values: `text` (Human-readable prose), `json` (The machine-readable report contract (RFC-0016)), `github` (One line per finding for the job log, then a GitHub Actions annotation for each), `sarif` (SARIF 2.1.0, for a code-scanning upload). Default: `text` |
+
+`yidam samudaya-audit [OPTIONS]`
+
+| Argument or flag | Effect |
+|---|---|
+| `--root <DIR>` | The corpus to act on. Defaults to `YIDAM_ROOT`, then to wherever this process started |
+<!-- /GENERATED -->
+
 `lint` carries the most flags of any command, because it is the one with a ratchet:
 
-| Flag | Effect |
+<!-- GENERATED: yidam usage lint -->
+`yidam lint [OPTIONS]`
+
+| Argument or flag | Effect |
 |---|---|
-| `--commits` | Also check the git log against the [commit vocabulary](what-yidam-is.md#two-kinds-of-commits-and-no-others) |
-| `--range <RANGE>` | Restrict `--commits` to a revision range, e.g. `main..HEAD`. One that names no commit here is refused |
-| `--explain` | Print each check's rationale beside its findings |
+| `--root <DIR>` | The corpus to act on. Defaults to `YIDAM_ROOT`, then to wherever this process started |
 | `--warn` | Report findings but always exit 0 |
-| `--bless` | Rewrite `.yidam/lint-baseline.yml` from this run instead of gating on it |
-| `--init-baseline` | Write the baseline only if absent, then exit — safe to run unconditionally |
-| `--resolve` | Merge both sides of a baseline a merge left in conflict, then lint |
-| `--staged` | Check the tree the next commit would hold, not the working tree |
-| `--fix` | Make the repairs that have exactly one correct edit, then lint again |
-| `--dry-run` | With `--fix`, print the edits as a diff and write nothing |
-| `--format <FORMAT>` | `text`, `json`, `github` or `sarif`. `graph-check` takes the same four. See [below](#findings-on-a-pull-request) |
+| `--explain` | Print each check's rationale alongside its findings |
+| `--commits` | Also check the git log against the commit vocabulary in GRAPH.md |
+| `--range <RANGE>` | Restrict --commits to a revision range (e.g. main..HEAD). One that names no commit here is refused |
+| `--bless` | Rewrite .yidam/lint-baseline.yml from this run instead of gating on it |
+| `--init-baseline` | Write .yidam/lint-baseline.yml only if it does not exist, then exit. Safe to run unconditionally — this is the adoption path, called by `mise run yidam-vendor-update` |
+| `--staged` | Check the tree the next commit would hold — the index — not the working tree. Needs a commit at HEAD |
+| `--fix` | Make the repairs with exactly one correct edit, then lint again. Never writes the baseline |
+| `--dry-run` | With --fix, print the edits as a diff and write nothing |
+| `--resolve` | Merge both sides of a .yidam/lint-baseline.yml in conflict, then lint. Keeps every `since` and `note`, and stages nothing |
+| `--format <FORMAT>` | Output format. `github` and `sarif` put each finding where a pull request shows it; `json` is the machine-readable report contract (RFC-0016). Values: `text` (Human-readable prose), `json` (The machine-readable report contract (RFC-0016)), `github` (One line per finding for the job log, then a GitHub Actions annotation for each), `sarif` (SARIF 2.1.0, for a code-scanning upload). Default: `text` |
+<!-- /GENERATED -->
+
+`--commits` checks against the [commit vocabulary](what-yidam-is.md#two-kinds-of-commits-and-no-others).
+`graph-check` takes the same four `--format` values. See [below](#findings-on-a-pull-request).
 
 **`--staged` checks what a commit would hold** ([RFC-0070](rfcs/0070-a-gate-reads-the-staged-tree.md)).
 `graph-check`, `lint` and `regen --check` each take it. The index is checked out over a scratch
@@ -307,11 +360,19 @@ A gate that fails does not stop the next one. The last line names each gate that
 exit code is then 1. A gate that could not run is named on a line of its own. The exit code is then
 2, whatever the others said. Name gates to run only those: `yidam gates run lint regen`.
 
-| Flag | Effect |
+<!-- GENERATED: yidam usage gates run -->
+`yidam gates run [OPTIONS] [GATE]...`
+
+| Argument or flag | Effect |
 |---|---|
-| `--private` | The forge says this repository is private. Without it, `private-paths` takes the repository to be public |
-| `--range <RANGE>` | The commits whose verbs `lint` checks. That check reports and never fails |
-| `--format github` | `graph-check` and `lint` print [annotations](#findings-on-a-pull-request) |
+| `[GATE]...` | The gates to run; all of them when none is named. Values: `private-paths` (No path in `.yidam/private-paths` sits in a public repository), `graph-check` (Every edge resolves, and every node has a class, a label and a link), `lint` (No lint error the baseline does not hold), `regen` (Every REGEN block is current) |
+| `--private` | The forge says this repository is private, so `private-paths` refuses nothing. Without it the repository is taken to be public. Pass it only where the forge itself says so, such as `github.event.repository.private`. |
+| `--range <RANGE>` | The commits `lint` checks against the commit vocabulary, such as `origin/main..HEAD`. Defaults to what HEAD adds to the first of its upstream, `origin/HEAD` and `origin/main` that is here, and to the whole log when none is. That check reports and never fails. |
+| `--format <FORMAT>` | Values: `text` (Human-readable prose), `github` (`graph-check` and `lint` also annotate the file each finding is about, on GitHub Actions). Default: `text` |
+| `--root <DIR>` | The corpus to act on. Defaults to `YIDAM_ROOT`, then to wherever this process started |
+<!-- /GENERATED -->
+
+With `--format github`, `graph-check` and `lint` print [annotations](#findings-on-a-pull-request).
 
 The scaffold's `ci.yml` calls it once per gate. `mise run ci` calls it once, and then checks
 `crates/`.
@@ -422,10 +483,92 @@ corpus has drifted, and however a contribution reads.
 |---|---|
 | `due` | Check ten [clocks](vocabulary.md#checks-and-revisions) for work that needs attention — index staleness, catalog TTL, unanswered questions, phases in flight, superseded citations, stale asks, universe coverage, template releases, dates a node carries, an ontology nobody has reviewed. `--strict` exits nonzero on a due clock |
 | `cycle` | Where is this repository in its loop, and what is the next act? Owed, in flight, blocked, next — composed from `due`, `phases`, `lint` and `graph-check`. `--strict` exits nonzero on owed or blocked |
-| `hook <event>` | The loop's session hooks, for Claude Code, Codex and Antigravity. `session-start` prints the brief; `stop` says what a turn moved. Always exits zero |
+| `hook` | The loop's session hooks, for Claude Code, Codex and Antigravity. `session-start` prints the brief; `stop` says what a turn moved. Always exits zero |
 | `kuten` | What is this corpus's practice aimed at? Prints the declaration's `AGENTS.md` block; `regen kuten` writes it. `kuten check` reads the history against it; `kuten adopt <name>` declares one |
 | `practice` | What has this corpus practiced? Prints a sampled series of its conduct for `PRACTICE.md`, which `regen practice` writes, each point read against the kuten that point's own tree held. Regenerated, never authored |
-| `score <range>` | How did this session's work read? One row per declared criterion, with its evidence |
+| `score` | How did this session's work read? One row per declared criterion, with its evidence |
+
+Each command's usage, arguments and flags are written from its `--help`:
+
+<!-- GENERATED: yidam usage group: The practice -->
+`yidam due [OPTIONS]`
+
+| Argument or flag | Effect |
+|---|---|
+| `--root <DIR>` | The corpus to act on. Defaults to `YIDAM_ROOT`, then to wherever this process started |
+| `--strict` | Exit nonzero when a clock is due. For a cron or CI job that wants a signal |
+| `--format <FORMAT>` | Output format. `json` emits the machine-readable report contract (RFC-0016); `text` is unchanged and remains the default. Values: `text` (Human-readable prose, byte-identical to what this CLI has always printed), `json` (The machine-readable contract in this module). Default: `text` |
+
+`yidam cycle [OPTIONS]` or `yidam cycle <COMMAND>`
+
+| Argument or flag | Effect |
+|---|---|
+| `--root <DIR>` | The corpus to act on. Defaults to `YIDAM_ROOT`, then to wherever this process started |
+| `--strict` | Exit nonzero when anything is owed or blocked. For a cron or CI job that wants a signal off the whole loop rather than off one of its halves |
+| `--record` | Record this round under `.yidam/loop/<branch>.json`, after any comparison. Local state, never committed: the directory ignores itself |
+| `--since-last` | Report what arrived and what left since the round last recorded on this branch. With no record, says so — that is not the same as nothing having moved |
+| `--brief` | A short text rendering cut to `--budget` tokens, to open a session with. Includes the delta whenever a round is recorded |
+| `--budget <TOKENS>` | The brief's ceiling, in `pack`'s tokens (one per four bytes) |
+| `--format <FORMAT>` | Output format. `json` emits the machine-readable report contract (RFC-0016); `text` is unchanged and remains the default. Values: `text` (Human-readable prose, byte-identical to what this CLI has always printed), `json` (The machine-readable contract in this module). Default: `text` |
+
+`yidam cycle settle [OPTIONS] <OUTCOME> -- <ARGV>...`
+
+| Argument or flag | Effect |
+|---|---|
+| `<OUTCOME>` | What became of the act. Values: `kept` (Its result stands), `undone` (It ran, and its result was taken back), `refused` (It did not run, or ran and changed nothing: the command or a rule refused it) |
+| `<ARGV>...` | The act, as `next` gave it |
+| `--root <DIR>` | The corpus to act on. Defaults to `YIDAM_ROOT`, then to wherever this process started |
+| `--reason <TEXT>` | Why, in one line of your own words. Required unless the act was kept. It is published with the branch, so quote no output, argument or person |
+
+`yidam cycle acts [OPTIONS]`
+
+| Argument or flag | Effect |
+|---|---|
+| `--root <DIR>` | The corpus to act on. Defaults to `YIDAM_ROOT`, then to wherever this process started |
+| `--format <FORMAT>` | Output format. `json` emits the machine-readable report contract (RFC-0016); `text` is unchanged and remains the default. Values: `text` (Human-readable prose, byte-identical to what this CLI has always printed), `json` (The machine-readable contract in this module). Default: `text` |
+
+`yidam hook [OPTIONS] <EVENT>`
+
+| Argument or flag | Effect |
+|---|---|
+| `<EVENT>` | Which hook is firing. Values: `session-start` (The harness's SessionStart: put the brief into the session's context), `stop` (The harness's Stop: record the round and tell the person what moved), `vendor-guard` (Before a file is written: refuse a path under `.yidam/.vendor/`), `commit-subject` (Before a shell command runs: refuse a `git commit` subject outside the vocabulary), `lint-edit` (After a file is edited: tell the agent what lint finds in it) |
+| `--root <DIR>` | The corpus to act on. Defaults to `YIDAM_ROOT`, then to wherever this process started |
+| `--harness <HARNESS>` | The agent harness running the hook; read from the hook's input when not given. Values: `claude-code`, `antigravity` |
+| `--unless-wired` | For a plugin's `session-start`: say nothing where the repository's `.agents/hooks.json` already runs it |
+
+`yidam kuten [OPTIONS] [COMMAND]`
+
+| Argument or flag | Effect |
+|---|---|
+| `--root <DIR>` | The corpus to act on. Defaults to `YIDAM_ROOT`, then to wherever this process started |
+
+`yidam kuten check [OPTIONS]`
+
+| Argument or flag | Effect |
+|---|---|
+| `--format <FORMAT>` | Values: `text` (Human-readable prose, byte-identical to what this CLI has always printed), `json` (The machine-readable contract in this module). Default: `text` |
+
+`yidam kuten adopt <NAME>`
+
+| Argument or flag | Effect |
+|---|---|
+| `<NAME>` | The profile to adopt, by its directory name under the vendored `kuten/` |
+
+`yidam practice [OPTIONS]`
+
+| Argument or flag | Effect |
+|---|---|
+| `--root <DIR>` | The corpus to act on. Defaults to `YIDAM_ROOT`, then to wherever this process started |
+
+`yidam score [OPTIONS] <RANGE>`
+
+| Argument or flag | Effect |
+|---|---|
+| `<RANGE>` | Git range, e.g. `main..HEAD`, `HEAD~5`, `abc123..def456`. Required, as `diff`'s is. A default range would produce a number about a scope nobody chose. |
+| `--root <DIR>` | The corpus to act on. Defaults to `YIDAM_ROOT`, then to wherever this process started |
+| `--brief` | Also print the questions a person answers and nothing scores |
+| `--format <FORMAT>` | Output format. `json` emits the machine-readable report contract (RFC-0016); `text` is unchanged and remains the default. Values: `text` (Human-readable prose, byte-identical to what this CLI has always printed), `json` (The machine-readable contract in this module). Default: `text` |
+<!-- /GENERATED -->
 
 ### `cycle` gives the loop an object
 
@@ -1085,7 +1228,7 @@ index-status` refreshes the second.
 
 | Command | Block content |
 |---|---|
-| `regen [block]` * | Refresh every REGEN block in one pass, or one generator's. `--check` reports staleness and writes nothing, and `--check --staged` reports it for the index; `--commit` authors the `regen:` commit for exactly the files that changed; `--fold` amends them into an unpushed HEAD; `--resolve` regenerates the blocks a merge left in conflict |
+| `regen` * | Refresh every REGEN block in one pass, or one generator's. `--check` reports staleness and writes nothing, and `--check --staged` reports it for the index; `--commit` authors the `regen:` commit for exactly the files that changed; `--fold` amends them into an unpushed HEAD; `--resolve` regenerates the blocks a merge left in conflict |
 | `status` | Repository overview: nodes, open questions, catalog, index freshness, genesis |
 | `open-questions` | Unresolved questions, newest first |
 | `corpus-index` | Every corpus node by class, with label and link count |
@@ -1099,6 +1242,98 @@ index-status` refreshes the second.
 | `bundle-status` | Freshness of `.yidam/bundle.yiz` against the corpus it was built from *(no flags)* |
 | `gates` | The gate table: every `run:` step of every job in `.github/workflows/ci.yml`, in order *(no flags)*. `gates run` [runs them](#the-gates-from-any-ci) |
 | `routes` | The reading routes in `AGENTS.md`, by occasion, from the vendored `routes.yml` *(no flags)* |
+
+Each command's usage, arguments and flags are written from its `--help`:
+
+<!-- GENERATED: yidam usage group: README blocks -->
+`yidam regen [OPTIONS] [BLOCK]`
+
+| Argument or flag | Effect |
+|---|---|
+| `[BLOCK]` | Refresh only this generator's blocks, e.g. `status`. Every flag below applies to it alone. Omit it for every block |
+| `--root <DIR>` | The corpus to act on. Defaults to `YIDAM_ROOT`, then to wherever this process started |
+| `--check` | Report which blocks are stale and write nothing. Exits nonzero when any is |
+| `--commit` | Refresh the blocks and author the `regen:` commit for exactly the files that changed. Refuses if one of those files has uncommitted edits |
+| `--fold` | Refresh the blocks into HEAD by amending it, keeping its author and subject and adding a `Regen:` trailer. Refuses a merge, a commit any other ref holds, or a block file with uncommitted edits |
+| `--resolve` | Resolve a merge's conflicts that lie wholly inside a REGEN block, by regenerating it. Every other conflict stays as it is and is listed, and the exit is nonzero while one remains. Refuses while a file the blocks are generated from is unresolved. Stages nothing: `git add` the files yourself |
+| `--staged` | Check the tree the next commit would hold — the index — not the working tree. Needs a commit at HEAD |
+| `--format <FORMAT>` | Output format. `json` emits the machine-readable report contract (RFC-0016); `text` is unchanged and remains the default. Values: `text` (Human-readable prose, byte-identical to what this CLI has always printed), `json` (The machine-readable contract in this module). Default: `text` |
+
+`yidam status [OPTIONS]`
+
+| Argument or flag | Effect |
+|---|---|
+| `--root <DIR>` | The corpus to act on. Defaults to `YIDAM_ROOT`, then to wherever this process started |
+| `--format <FORMAT>` | Output format. `json` emits the machine-readable report contract (RFC-0016); `text` is unchanged and remains the default. Values: `text` (Human-readable prose, byte-identical to what this CLI has always printed), `json` (The machine-readable contract in this module). Default: `text` |
+
+`yidam open-questions [OPTIONS]`
+
+| Argument or flag | Effect |
+|---|---|
+| `--root <DIR>` | The corpus to act on. Defaults to `YIDAM_ROOT`, then to wherever this process started |
+| `--format <FORMAT>` | Output format. `json` emits the machine-readable report contract (RFC-0016); `text` is unchanged and remains the default. Values: `text` (Human-readable prose, byte-identical to what this CLI has always printed), `json` (The machine-readable contract in this module). Default: `text` |
+
+`yidam corpus-index [OPTIONS]`
+
+| Argument or flag | Effect |
+|---|---|
+| `--root <DIR>` | The corpus to act on. Defaults to `YIDAM_ROOT`, then to wherever this process started |
+| `--format <FORMAT>` | Output format. `json` emits the machine-readable report contract (RFC-0016); `text` is unchanged and remains the default. Values: `text` (Human-readable prose, byte-identical to what this CLI has always printed), `json` (The machine-readable contract in this module). Default: `text` |
+
+`yidam agents-index [OPTIONS]`
+
+| Argument or flag | Effect |
+|---|---|
+| `--root <DIR>` | The corpus to act on. Defaults to `YIDAM_ROOT`, then to wherever this process started |
+
+`yidam skills-index [OPTIONS]`
+
+| Argument or flag | Effect |
+|---|---|
+| `--root <DIR>` | The corpus to act on. Defaults to `YIDAM_ROOT`, then to wherever this process started |
+
+`yidam native-skills [OPTIONS]`
+
+| Argument or flag | Effect |
+|---|---|
+| `--root <DIR>` | The corpus to act on. Defaults to `YIDAM_ROOT`, then to wherever this process started |
+
+`yidam crates-index [OPTIONS]`
+
+| Argument or flag | Effect |
+|---|---|
+| `--root <DIR>` | The corpus to act on. Defaults to `YIDAM_ROOT`, then to wherever this process started |
+
+`yidam packages-index [OPTIONS]`
+
+| Argument or flag | Effect |
+|---|---|
+| `--root <DIR>` | The corpus to act on. Defaults to `YIDAM_ROOT`, then to wherever this process started |
+
+`yidam bundle-status [OPTIONS]`
+
+| Argument or flag | Effect |
+|---|---|
+| `--root <DIR>` | The corpus to act on. Defaults to `YIDAM_ROOT`, then to wherever this process started |
+
+`yidam vault-status [OPTIONS]`
+
+| Argument or flag | Effect |
+|---|---|
+| `--root <DIR>` | The corpus to act on. Defaults to `YIDAM_ROOT`, then to wherever this process started |
+
+`yidam gates [OPTIONS]` or `yidam gates <COMMAND>`
+
+| Argument or flag | Effect |
+|---|---|
+| `--root <DIR>` | The corpus to act on. Defaults to `YIDAM_ROOT`, then to wherever this process started |
+
+`yidam routes [OPTIONS]`
+
+| Argument or flag | Effect |
+|---|---|
+| `--root <DIR>` | The corpus to act on. Defaults to `YIDAM_ROOT`, then to wherever this process started |
+<!-- /GENERATED -->
 
 Four more generators are filed by what they report, not by the fact that they generate.
 They are [`vault-status`](#artifacts), [`decisions-log`](#the-corpus-and-its-history),
@@ -1192,34 +1427,610 @@ only mean to read. `yidam doctor` is the read-only check.
 | Command | What it does |
 |---|---|
 | `graph` | The corpus graph: nodes, resolved edges, and the classes that license them |
-| `neighbors <node>` | One node's neighbourhood — the traversal `serve --mcp` performs. `--depth`, `--in` or `--out`, `--rel` |
-| `show <node>` | One node — what `serve --mcp`'s `get_node` answers. `--select` prints only the named fields: `id`, `class`, `label`, `description`, `links`, `aliases`, `origin`, `body`, `properties.<name>`. One field prints bare, so `--select body` is the file's text |
+| `neighbors` | One node's neighbourhood — the traversal `serve --mcp` performs. `--depth`, `--in` or `--out`, `--rel` |
+| `show` | One node — what `serve --mcp`'s `get_node` answers. `--select` prints only the named fields: `id`, `class`, `label`, `description`, `links`, `aliases`, `origin`, `body`, `properties.<name>`. One field prints bare, so `--select body` is the file's text |
 | `claims` | The claims the corpus makes and the standing each is made at — what `serve --mcp`'s `claims` tool answers. `--node`, `--standing`, `--class`, `--k` |
-| `retrieve <words>` | Search over corpus nodes, fusing vector and keyword rankings — the retrieval `serve --mcp` performs. `--k`, `--class` (a class name or one of its aliases), `--corpora`, `--where`, `--text` (`snippet`, the default, or `passage`) |
-| `query <query>` | A typed path over the resolved graph |
-| `pack <query>` | A query's full answer filled to a token budget, with an account of what did not fit |
-| `estimate <query>` | What a query would cost before you run it |
-| `covers <question>` | Which words of a plain-language question the corpus names, and which it does not. The check `serve --mcp`'s `covers` tool makes. `--across` says which installed dependency names each word. Advisory: exits 0 either way |
-| `count [query]` | How many nodes a query matches. With no query, reads every `<!-- REGEN: yidam count <query> -->` block in the tracked markdown set and names the stale ones; `regen count` writes them ([RFC-0043](rfcs/0043-inline-regen-and-count.md)) |
-| `signal [<node-ref> <name>]` | A computed signal's value. `percent`, `places=N`, `grouped` follow the name. With nothing, reads every `<!-- REGEN: yidam signal … -->` block in the tracked markdown and node files and names the stale ones; `regen signal` writes them ([RFC-0058](rfcs/0058-signal-citations.md)) |
-| `diff <range>` | Node and edge changes between two git refs |
-| `check-diff [range]` | What a code diff names that the ontology does not ([RFC-0021](rfcs/0021-diff-alignment.md)). The ontology includes every installed dependency's classes. Defaults to the merge-base with `main` — this branch's work. An `unmodelled-concept` row may carry a `nearest` declared name: one whose `-`-separated word shares a root of at least five characters with a word of the type's name, the two words' lengths within three. A word that ends three or more of the report's type names and appears nowhere else in them, such as `error` in `FetchError`, is the code's suffix and is not compared. More shared words win, then the longer root, then the name. It is a lead to check, not a match — no model reads either name |
-| `log [range]` | Commit history classified as testimony or pipeline work. `--epistemic`, `--operational` |
+| `retrieve` | Search over corpus nodes, fusing vector and keyword rankings — the retrieval `serve --mcp` performs. `--k`, `--class` (a class name or one of its aliases), `--corpora`, `--where`, `--text` (`snippet`, the default, or `passage`) |
+| `query` | A typed path over the resolved graph |
+| `pack` | A query's full answer filled to a token budget, with an account of what did not fit |
+| `estimate` | What a query would cost before you run it |
+| `covers` | Which words of a plain-language question the corpus names, and which it does not. The check `serve --mcp`'s `covers` tool makes. `--across` says which installed dependency names each word. Advisory: exits 0 either way |
+| `count` | How many nodes a query matches. With no query, reads every `<!-- REGEN: yidam count <query> -->` block in the tracked markdown set and names the stale ones; `regen count` writes them ([RFC-0043](rfcs/0043-inline-regen-and-count.md)) |
+| `signal` | A computed signal's value. `percent`, `places=N`, `grouped` follow the name. With nothing, reads every `<!-- REGEN: yidam signal … -->` block in the tracked markdown and node files and names the stale ones; `regen signal` writes them ([RFC-0058](rfcs/0058-signal-citations.md)) |
+| `diff` | Node and edge changes between two git refs |
+| `check-diff` | What a code diff names that the ontology does not ([RFC-0021](rfcs/0021-diff-alignment.md)). The ontology includes every installed dependency's classes. Defaults to the merge-base with `main` — this branch's work. An `unmodelled-concept` row may carry a `nearest` declared name: one whose `-`-separated word shares a root of at least five characters with a word of the type's name, the two words' lengths within three. A word that ends three or more of the report's type names and appears nowhere else in them, such as `error` in `FetchError`, is the code's suffix and is not compared. More shared words win, then the longer root, then the name. It is a lead to check, not a match — no model reads either name |
+| `log` | Commit history classified as testimony or pipeline work. `--epistemic`, `--operational` |
 | `phases` | Active inquiry phases — `ma/*`, `rigpa/*` and `phase/*` branches. `State` is `active`, `interrupted`, `settled`, `rewritten` or `position`. `Source` says which evidence decided it |
 | `replay` | Corpus health reconstructed across the repository's whole history. `--every` |
-| `cohort <repo>…` | What a set of derived repositories says about the prelude they inherited: per norm, how many kept it. `--paths` |
-| `intersect <sub>` * | A dependency's rules read against a corpus through a role ([RFC-0079](rfcs/0079-rules-read-another-corpus-through-a-role.md)). `run <name>` reports which nodes each norm applies to, the verdict of each norm's `judges` module on each of them, the quantities its `measures` script gives them, and every gap the binding leaves. A role may declare `[norms.parameters]`, numbers a norm holds as its own properties ([RFC-0087](rfcs/0087-a-formula-reads-its-parameters-from-its-norm.md)). The norm's script reads them beside `selected`, and its row lists them as `parameters`. A role may also name a `reads` property under `[norms]`, where a norm lists the role properties its rule reads. A class that leaves one unbound is `unasked`, and the norm is `partial` ([RFC-0079 §4](rfcs/0079-rules-read-another-corpus-through-a-role.md#4-translating-selects)). It writes nothing unless `--land` is given; `run <name> --land` commits the rows as `.yidam/runs/intersect/<name>/record.json`, each with the files and pins it rests on, and is refused unless every seat is pinned or committed ([the landed record](rfcs/0079-rules-read-another-corpus-through-a-role.md#amendment--the-landed-record-2026-12-05)). A binding may read several layers. Each is evaluated alone, and `[[precedence]]` marks a verdict `preempted_by` without removing it, and a quantity on a node both sides measure. A side that names only a layer stands for the norm of the same name as the other side's, whatever its class. An unrelated norm preempts nothing ([RFC-0079](rfcs/0079-rules-read-another-corpus-through-a-role.md#amendment--a-bare-layer-name-pairs-norms-by-name-2026-12-25)). To pair two norms of different names, name a norm on each side as `<layer>:<norm>`. Names match exactly, by case and by separator. An entry that pairs no norm at all prints a warning on stderr and changes no exit status. Entries that preempt each other in a circle are refused, and the command exits 2. A narrower entry against a wider one on the same norm is a circle, not an exception ([RFC-0079](rfcs/0079-rules-read-another-corpus-through-a-role.md#amendment--precedence-may-not-form-a-circle-2026-12-25)). Nodes two layers select with no precedence are listed under `overlaps`. A `violated` verdict leaves the exit status at zero. A binding with `fail_on_violated = true` above its `[subject]` makes `run` exit 1 on one instead, after the whole report is printed and any record is landed. The report then lists each as `violations`, with its layer, norm and node. A verdict that is `preempted_by` another does not count, whatever the other says, `undetermined` included ([RFC-0079](rfcs/0079-rules-read-another-corpus-through-a-role.md#amendment--a-binding-may-fail-on-a-violated-verdict-2026-12-25)). `check [name]` also runs every role against its fixtures and every `_test.rego`, and fails on a gap. A module or script whose rows change with how the subject was encoded is a failure, and gives no rows. A build without `calculators-gluon` reports a measure as `declined` and does not fail. `diff <name> <base>..<head>` reads the binding at two commits of the host, checking neither out ([RFC-0085](rfcs/0085-a-change-is-read-at-two-revisions.md)). It lists each seat, and whether it moved. Each layer lists its bound nodes as `entered`, `left`, `moved` and `carried`. A `moved-from:` that pairs nothing is listed under `unresolved_moves`. It refuses a live path seat. A pinned path seat whose pin moved is read at each pin, from its sibling. Each read is held to that commit's lock. A fetched bundle is read only from its installed copy. A bundle pin that moved is refused, naming the archive that is missing. It evaluates each commit as `run` does, and joins the two on identity. Each norm lists the nodes it `applies` to at one commit only, and each verdict and quantity that differs. A row with no value at one commit says why: `absent`, `not-selected`, `not-evaluated` or `no-value`. The gaps are listed as `opened` and `closed`. A norm that failed at either commit is not joined, and neither is its own gap. A `missing-property` gap it found at the other commit only is listed under its failure as `withheld`, unless a norm that did not fail selects the node there. It exits non-zero on a load error or a failure at either commit, and names the commit. A transition to `violated` leaves the exit status at zero. It writes nothing. `collate <name>` reads one role against many corpora and prints one table, a row per norm and a column per seat ([RFC-0086](rfcs/0086-a-role-is-read-against-many-subjects.md)). A collation is a file beside the bindings with `[template]` and `[[seats]]`, each seat with its own maps. Each column is what `run` would say of that seat alone. A norm a seat cannot be asked is `unaligned`, and has no count. A seat that cannot be read has its cells withheld, and a failure names it. It exits non-zero on a load error, a seat not read, or a rule failure, and not on a gap. `run` refuses a collation, and `collate` a binding. `check` reads every collation too. It writes nothing unless `--land` is given; `collate <name> --land` commits the table as `.yidam/runs/intersect/<name>/record.json`, a row per cell with the files and pins it rests on. It is refused unless every seat is pinned or committed and every cell was evaluated ([the Phase 6 amendment](rfcs/0086-a-role-is-read-against-many-subjects.md#amendment--a-collation-is-landed-whole-and-runs-one-pod-per-seat-2026-12-21)) |
+| `cohort` | What a set of derived repositories says about the prelude they inherited: per norm, how many kept it. `--paths` |
+| `intersect` * | A dependency's rules read against a corpus through a role ([RFC-0079](rfcs/0079-rules-read-another-corpus-through-a-role.md)). `run <name>` reports which nodes each norm applies to, the verdict of each norm's `judges` module on each of them, the quantities its `measures` script gives them, and every gap the binding leaves. A role may declare `[norms.parameters]`, numbers a norm holds as its own properties ([RFC-0087](rfcs/0087-a-formula-reads-its-parameters-from-its-norm.md)). The norm's script reads them beside `selected`, and its row lists them as `parameters`. A role may also name a `reads` property under `[norms]`, where a norm lists the role properties its rule reads. A class that leaves one unbound is `unasked`, and the norm is `partial` ([RFC-0079 §4](rfcs/0079-rules-read-another-corpus-through-a-role.md#4-translating-selects)). It writes nothing unless `--land` is given; `run <name> --land` commits the rows as `.yidam/runs/intersect/<name>/record.json`, each with the files and pins it rests on, and is refused unless every seat is pinned or committed ([the landed record](rfcs/0079-rules-read-another-corpus-through-a-role.md#amendment--the-landed-record-2026-12-05)). A binding may read several layers. Each is evaluated alone, and `[[precedence]]` marks a verdict `preempted_by` without removing it, and a quantity on a node both sides measure. A side that names only a layer stands for the norm of the same name as the other side's, whatever its class. An unrelated norm preempts nothing ([RFC-0079](rfcs/0079-rules-read-another-corpus-through-a-role.md#amendment--a-bare-layer-name-pairs-norms-by-name-2026-12-25)). To pair two norms of different names, name a norm on each side as `<layer>:<norm>`. Names match exactly, by case and by separator. An entry that pairs no norm at all prints a warning on stderr and changes no exit status. Entries that preempt each other in a circle are refused, and the command exits 2. A narrower entry against a wider one on the same norm is a circle, not an exception ([RFC-0079](rfcs/0079-rules-read-another-corpus-through-a-role.md#amendment--precedence-may-not-form-a-circle-2026-12-25)). Nodes two layers select with no precedence are listed under `overlaps`. A `violated` verdict leaves the exit status at zero. A binding with `fail_on_violated = true` above its `[subject]` makes `run` exit 1 on one instead, after the whole report is printed and any record is landed. The report then lists each as `violations`, with its layer, norm and node. A verdict that is `preempted_by` another does not count, whatever the other says, `undetermined` included ([RFC-0079](rfcs/0079-rules-read-another-corpus-through-a-role.md#amendment--a-binding-may-fail-on-a-violated-verdict-2026-12-25)). `check [name]` also runs every role against its fixtures and every `_test.rego`, and fails on a gap. A module or script whose rows change with how the subject was encoded is a failure, and gives no rows. A build without `calculators-gluon` reports a measure as `declined` and does not fail. `diff <name> <base>..<head>` reads the binding at two commits of the host, checking neither out ([RFC-0085](rfcs/0085-a-change-is-read-at-two-revisions.md)). It lists each seat, and whether it moved. Each layer lists its bound nodes as `entered`, `left`, `moved` and `carried`. A `moved-from:` that pairs nothing is listed under `unresolved_moves`. It refuses a live path seat. A pinned path seat whose pin moved is read at each pin, from its sibling. Each read is held to that commit's lock. A fetched bundle is read only from its installed copy. A bundle pin that moved is refused, naming the archive that is missing. It evaluates each commit as `run` does, and joins the two on identity. Each norm lists the nodes it `applies` to at one commit only, and each verdict and quantity that differs. A row with no value at one commit says why: `absent`, `not-selected`, `not-evaluated` or `no-value`. The gaps are listed as `opened` and `closed`. A norm that failed at either commit is not joined, and neither is its own gap. A `missing-property` gap it found at the other commit only is listed under its failure as `withheld`, unless a norm that did not fail selects the node there. It exits non-zero on a load error or a failure at either commit, and names the commit. A transition to `violated` leaves the exit status at zero. It writes nothing. `collate <name>` reads one role against many corpora and prints one table, a row per norm and a column per seat ([RFC-0086](rfcs/0086-a-role-is-read-against-many-subjects.md)). A collation is a file beside the bindings with `[template]` and `[[seats]]`, each seat with its own maps. Each column is what `run` would say of that seat alone. A norm a seat cannot be asked is `unaligned`, and has no count. A seat that cannot be read has its cells withheld, and a failure names it. It exits non-zero on a load error, a seat not read, or a rule failure, and not on a gap. `run` refuses a collation, and `collate` a binding. `check` reads every collation too. It writes nothing unless `--land` is given; `collate <name> --land` commits the table as `.yidam/runs/intersect/<name>/record.json`, a row per cell with the files and pins it rests on. It is refused unless every seat is pinned or committed and every cell was evaluated ([the Phase 6 amendment](rfcs/0086-a-role-is-read-against-many-subjects.md#amendment--a-collation-is-landed-whole-and-runs-one-pod-per-seat-2026-12-21)) |
 | `decisions-log` | Decision records in `.yidam/decisions/`, newest first. Prints the `<!-- REGEN: yidam decisions-log -->` block; `regen decisions-log` writes it where that directory has a README carrying one *(no flags)* |
 | `sangha` | Electors, positions, and settled resolutions |
 | `vocabulary` | The closed commit vocabulary. `--check <subject>` tests a subject line before the commit exists, and exits 1 on a violation. A subject git wraps is judged by what it holds: the reverted subject inside `Revert "…"` or `Reapply "…"`, the target after `fixup!` or `squash!`, and an `amend!`'s replacement subject. A merge in progress and a change staging only `[object] paths` are exempt |
-| `rename <old> <new>` * | Rename a node or a catalog entry (`catalog/old`), rewriting every edge into it. `--dry-run` |
-| `migrate <sub>` * | Change an ontology and every instance that adopted it, as one event. `--dry-run` |
+| `rename` * | Rename a node or a catalog entry (`catalog/old`), rewriting every edge into it. `--dry-run` |
+| `migrate` * | Change an ontology and every instance that adopted it, as one event. `--dry-run` |
 | `propose` * | Draft findings as proposed epistemic commits on a `propose/<head>` branch |
-| `run [step]` * | Invoke the stale capabilities declared in `.yidam/capabilities.toml`, in dependency order, and commit what each produced with a receipt. Named with a step, runs that step and everything it declares it comes `after`; with nothing, the whole manifest. `--dry-run` plans and writes nothing |
-| `phase <sub>` * | `start` opens a phase and snapshots what it begins from. `run` invokes its plan, recording each step. `settle` checks it produced outputs and drafts the merge — a person runs it |
-| `cluster <sub>` * | The same run on Argo Workflows, one pod per act. `workflow` generates the manifest. `network-policy` writes the egress fence. `pin` bundles the branch tip into a vault. `step` runs one capability against a bundle. `land` is the one command that moves a ref. `admit` says whether a run is owed. `survey`, `ask` and `gather` run a gather. `status` reports recent runs |
-| `gather <name>` * | Ask pinned peers the question in `.yidam/gathers/<name>.toml`. Their answers land as one cited `?` node on a `propose/*` branch. `--dry-run` asks and writes nothing |
-| `dispatch <question>` * | Run the agent electors named by `--seat`, each as its seat declares. Each position lands on a `propose/elector/*` branch with a receipt. `--dry-run` runs them and writes nothing |
+| `run` * | Invoke the stale capabilities declared in `.yidam/capabilities.toml`, in dependency order, and commit what each produced with a receipt. Named with a step, runs that step and everything it declares it comes `after`; with nothing, the whole manifest. `--dry-run` plans and writes nothing |
+| `phase` * | `start` opens a phase and snapshots what it begins from. `run` invokes its plan, recording each step. `settle` checks it produced outputs and drafts the merge — a person runs it |
+| `cluster` * | The same run on Argo Workflows, one pod per act. `workflow` generates the manifest. `network-policy` writes the egress fence. `pin` bundles the branch tip into a vault. `step` runs one capability against a bundle. `land` is the one command that moves a ref. `admit` says whether a run is owed. `survey`, `ask` and `gather` run a gather. `status` reports recent runs |
+| `gather` * | Ask pinned peers the question in `.yidam/gathers/<name>.toml`. Their answers land as one cited `?` node on a `propose/*` branch. `--dry-run` asks and writes nothing |
+| `dispatch` * | Run the agent electors named by `--seat`, each as its seat declares. Each position lands on a `propose/elector/*` branch with a receipt. `--dry-run` runs them and writes nothing |
+
+Each command's usage, arguments and flags are written from its `--help`:
+
+<!-- GENERATED: yidam usage group: The corpus and its history -->
+`yidam graph [OPTIONS]`
+
+| Argument or flag | Effect |
+|---|---|
+| `--root <DIR>` | The corpus to act on. Defaults to `YIDAM_ROOT`, then to wherever this process started |
+| `--format <FORMAT>` | Output format. `json` emits the machine-readable report contract (RFC-0016); `text` is unchanged and remains the default. Values: `text` (Human-readable prose, byte-identical to what this CLI has always printed), `json` (The machine-readable contract in this module). Default: `text` |
+
+`yidam show [OPTIONS] <NODE>`
+
+| Argument or flag | Effect |
+|---|---|
+| `<NODE>` | Node id, e.g. `concept/tailwater` or `concept/tailwater.yml` |
+| `--root <DIR>` | The corpus to act on. Defaults to `YIDAM_ROOT`, then to wherever this process started |
+| `--select <SELECT>` | Fields to print, comma-separated: id, class, label, description, links, aliases, origin, body (or content), properties.&lt;name> |
+| `--format <FORMAT>` | Output format. `json` emits the machine-readable report contract (RFC-0016); `text` is unchanged and remains the default. Values: `text` (Human-readable prose, byte-identical to what this CLI has always printed), `json` (The machine-readable contract in this module). Default: `text` |
+
+`yidam claims [OPTIONS]`
+
+| Argument or flag | Effect |
+|---|---|
+| `--root <DIR>` | The corpus to act on. Defaults to `YIDAM_ROOT`, then to wherever this process started |
+| `--node <NODE>` | Only the claims one node makes, e.g. `concept/tailwater` |
+| `--standing <STANDING>` | Only claims made at this standing. Values: `verified`, `inference`, `open` |
+| `--class <CLASS>` | Only claims made by nodes of this class, by its name or one of its aliases |
+| `--k <K>` | Maximum claims to print. Default: `50` |
+| `--format <FORMAT>` | Output format. `json` emits the machine-readable report contract (RFC-0016); `text` is unchanged and remains the default. Values: `text` (Human-readable prose, byte-identical to what this CLI has always printed), `json` (The machine-readable contract in this module). Default: `text` |
+
+`yidam retrieve [OPTIONS] <QUERY>`
+
+| Argument or flag | Effect |
+|---|---|
+| `<QUERY>` | What to search for, in words |
+| `--root <DIR>` | The corpus to act on. Defaults to `YIDAM_ROOT`, then to wherever this process started |
+| `--k <K>` | Number of results. Default: `5` |
+| `--class <CLASS>` | Restrict results to one class, by its name or by one of its aliases. A name no class declares or aliases is rejected rather than searched |
+| `--corpora <NAME>` | Also search these corpora, by a name `[index.remote.corpora]` declares or by a genesis hash. Only a shared remote index can answer one; `yidam index push --dry-run` lists the corpora an index holds |
+| `--where <PREDICATES>` | Keep only rows whose declared date or number properties satisfy a predicate, in `query`'s filter grammar: `began<=1893,ended>?1893`. Rejected as `query` would reject it. Over an index it is answered from the index's typed property columns; with no index, the keyword search applies it to each candidate before ranking |
+| `--text <TEXT>` | How much of each hit's text to show: `snippet`, about 320 characters around the query, or `passage`, the whole passage that scored. `yidam show` reads a node whole. Values: `snippet`, `passage`. Default: `snippet` |
+| `--format <FORMAT>` | Output format. `json` emits the machine-readable report contract (RFC-0016); `text` is unchanged and remains the default. Values: `text` (Human-readable prose, byte-identical to what this CLI has always printed), `json` (The machine-readable contract in this module). Default: `text` |
+
+`yidam query [OPTIONS] [QUERY]`
+
+| Argument or flag | Effect |
+|---|---|
+| `[QUERY]` | The query. Whitespace around a hop is required: `-rel->` and `<-rel-` are single tokens, which is what makes a hyphenated relationship unambiguous |
+| `--root <DIR>` | The corpus to act on. Defaults to `YIDAM_ROOT`, then to wherever this process started |
+| `--paths <FROM> <TO>...` | Print the typed paths between two nodes, fewest hops first, as runnable queries. Nodes are written `class/name`, as `query` prints them |
+| `--max-hops <MAX_HOPS>` | With `--paths`: the most hops a path may take [default: 4] |
+| `--select <SELECT>` | Fields to project, comma-separated: node, class, label, description, body, or `properties.<name>` |
+| `--limit <LIMIT>` | Maximum results shown. The count reported is always the full one — a limit bounds the projection, not the traversal. With `--paths`, the paths shown [default: 50, or 5 with --paths] |
+| `--anchor-k <ANCHOR_K>` | How many entry nodes a `class~"…"` anchor opens on. An anchor is a starting point, not an answer — widening it walks from every entry. Default: `1` |
+| `--at <REF>` | Answer as of a commit — a sha, tag, or `HEAD~5`. Reconstructed from git objects; the working tree is never touched |
+| `--between <A..B>` | Answer at every commit in `a..b` that touched the corpus, as a series. Git's own range meaning: `a` itself is excluded |
+| `--across` | Query installed dependencies as well. Every result says whose corpus it came from, and no hop crosses a corpus boundary |
+| `--dependency <NAME>` | Answer from a pinned path dependency at its locked commit: `--root <path> --at <rev>`, both read from .yidam/tonpa.toml and the lock |
+| `--format <FORMAT>` | Output format. `json` emits the machine-readable report contract (RFC-0016); `text` is unchanged and remains the default. Values: `text` (Human-readable prose, byte-identical to what this CLI has always printed), `json` (The machine-readable contract in this module). Default: `text` |
+
+`yidam pack [OPTIONS] <QUERY>`
+
+| Argument or flag | Effect |
+|---|---|
+| `<QUERY>` | The query naming the goal, in `yidam query`'s language — including a similarity anchor, e.g. `concept~"hydropeaking" <-exhibits- reach` |
+| `--root <DIR>` | The corpus to act on. Defaults to `YIDAM_ROOT`, then to wherever this process started |
+| `--budget <BUDGET>` | Approximate token budget (1 token ≈ 4 chars). Unbudgeted by default: a default budget would silently truncate the first pack anybody builds |
+| `--anchor-k <ANCHOR_K>` | How many entry nodes a `class~"…"` anchor opens on. Default: `1` |
+| `--format <FORMAT>` | Output format. `text` prints the pack itself, which is the artefact; `json` wraps it in the report contract (RFC-0016) beside the receipt. Values: `text` (Human-readable prose, byte-identical to what this CLI has always printed), `json` (The machine-readable contract in this module). Default: `text` |
+
+`yidam estimate [OPTIONS] <QUERY>`
+
+| Argument or flag | Effect |
+|---|---|
+| `<QUERY>` | The query to price, in `yidam query`'s language |
+| `--root <DIR>` | The corpus to act on. Defaults to `YIDAM_ROOT`, then to wherever this process started |
+| `--select <SELECT>` | A projection to price beside the standard three, comma-separated |
+| `--limit <LIMIT>` | The `--limit` the quoted call would carry. Projections are priced at it; a pack has no limit and is priced whole. Default: `50` |
+| `--budget <BUDGET>` | Token budget to price against. Each row is marked `fits` or `over budget` |
+| `--anchor-k <ANCHOR_K>` | How many entry nodes a `class~"…"` anchor opens on. Default: `1` |
+| `--format <FORMAT>` | Output format. `json` emits the machine-readable report contract (RFC-0016); `text` is unchanged and remains the default. Values: `text` (Human-readable prose, byte-identical to what this CLI has always printed), `json` (The machine-readable contract in this module). Default: `text` |
+
+`yidam covers [OPTIONS] <QUESTION>`
+
+| Argument or flag | Effect |
+|---|---|
+| `<QUESTION>` | The question, in plain language |
+| `--root <DIR>` | The corpus to act on. Defaults to `YIDAM_ROOT`, then to wherever this process started |
+| `--across` | Look each word up in every installed dependency as well, and name the corpora that matched it. `spans` lists the corpora a fully covered answer would need |
+| `--format <FORMAT>` | Output format. `json` emits the machine-readable report contract (RFC-0016); `text` is unchanged and remains the default. Values: `text` (Human-readable prose, byte-identical to what this CLI has always printed), `json` (The machine-readable contract in this module). Default: `text` |
+
+`yidam count [OPTIONS] [QUERY]`
+
+| Argument or flag | Effect |
+|---|---|
+| `[QUERY]` | The query to count, in `yidam query`'s language. Omit it to refresh every `count` block instead — the form `yidam regen` runs |
+| `--root <DIR>` | The corpus to act on. Defaults to `YIDAM_ROOT`, then to wherever this process started |
+| `--format <FORMAT>` | Output format. `json` emits the machine-readable report contract (RFC-0016); `text` is unchanged and remains the default. Values: `text` (Human-readable prose, byte-identical to what this CLI has always printed), `json` (The machine-readable contract in this module). Default: `text` |
+
+`yidam signal [OPTIONS] [WORDS]...`
+
+| Argument or flag | Effect |
+|---|---|
+| `[WORDS]...` | `<node-ref> <name> [modifiers]`. Omit them to refresh every `signal` block instead |
+| `--root <DIR>` | The corpus to act on. Defaults to `YIDAM_ROOT`, then to wherever this process started |
+
+`yidam diff [OPTIONS] <RANGE>`
+
+| Argument or flag | Effect |
+|---|---|
+| `<RANGE>` | Git range, e.g. `main..HEAD`, `HEAD~5`, `abc123..def456` |
+| `--root <DIR>` | The corpus to act on. Defaults to `YIDAM_ROOT`, then to wherever this process started |
+| `--format <FORMAT>` | Output format. `json` emits the machine-readable report contract (RFC-0016); `text` is unchanged and remains the default. Values: `text` (Human-readable prose, byte-identical to what this CLI has always printed), `json` (The machine-readable contract in this module). Default: `text` |
+
+`yidam check-diff [OPTIONS] [RANGE]`
+
+| Argument or flag | Effect |
+|---|---|
+| `[RANGE]` | Git range, e.g. `main..HEAD`, `HEAD~5`, `abc123..def456`. Defaults to the merge-base with `main` (or `master`) — this branch's worth of work |
+| `--root <DIR>` | The corpus to act on. Defaults to `YIDAM_ROOT`, then to wherever this process started |
+| `--format <FORMAT>` | Output format. `json` emits the machine-readable report contract (RFC-0016); `text` is unchanged and remains the default. Values: `text` (Human-readable prose, byte-identical to what this CLI has always printed), `json` (The machine-readable contract in this module). Default: `text` |
+
+`yidam rename [OPTIONS] <OLD> <NEW>`
+
+| Argument or flag | Effect |
+|---|---|
+| `<OLD>` | Node to rename, e.g. `concept/old.yml` or `concept/old`; or a catalog entry, `catalog/old` |
+| `<NEW>` | Its new id, e.g. `concept/new` — may move it to another class. For a catalog entry, `new` |
+| `--dry-run` | Print the plan and change nothing |
+| `--format <FORMAT>` | Output format. `json` emits the machine-readable report contract (RFC-0016); `text` is unchanged and remains the default. Values: `text` (Human-readable prose, byte-identical to what this CLI has always printed), `json` (The machine-readable contract in this module). Default: `text` |
+
+`yidam migrate [OPTIONS] <COMMAND>`
+
+| Argument or flag | Effect |
+|---|---|
+| `--dry-run` | Print the plan and change nothing |
+| `--decision <ID>` | The decision record this change belongs to, by id. Drafted if not given; refused for a migration that changes no class |
+| `--format <FORMAT>` | Output format. `json` emits the machine-readable report contract (RFC-0016); `text` is unchanged and remains the default. Values: `text` (Human-readable prose, byte-identical to what this CLI has always printed), `json` (The machine-readable contract in this module). Default: `text` |
+
+`yidam migrate class <OLD> <NEW>`
+
+| Argument or flag | Effect |
+|---|---|
+| `<OLD>` | The class as it is now, e.g. `gage` |
+| `<NEW>` | What it becomes, e.g. `station` |
+
+`yidam migrate property <CLASS> <OLD> <NEW>`
+
+| Argument or flag | Effect |
+|---|---|
+| `<CLASS>` | The class that declares it |
+| `<OLD>` | The property as it is now |
+| `<NEW>` | What it becomes |
+
+`yidam migrate retype <CLASS> <PROPERTY> <NEW_TYPE>`
+
+| Argument or flag | Effect |
+|---|---|
+| `<CLASS>` | The class that declares it |
+| `<PROPERTY>` | The property to retype |
+| `<NEW_TYPE>` | The new type — `string`, `text`, `date`, `number`, `ref`, `claim`, `quotation`, `list`, or one this corpus coined |
+
+`yidam migrate value <CLASS> <PROPERTY> <FROM> <TO>`
+
+| Argument or flag | Effect |
+|---|---|
+| `<CLASS>` | The class that declares it |
+| `<PROPERTY>` | The property whose `values:` list holds it |
+| `<FROM>` | The value as it is now |
+| `<TO>` | What it becomes |
+
+`yidam migrate references`
+
+`yidam migrate findings`
+
+`yidam migrate routes`
+
+`yidam migrate scaffold [OPTIONS]`
+
+| Argument or flag | Effect |
+|---|---|
+| `--entry <ENTRIES>` | Another harness's entry point to create too; repeat for more than one. Values: `gemini` (`GEMINI.md`, importing `AGENTS.md`, for Gemini CLI), `vscode-mcp` (`.vscode/mcp.json`, registering `yidam serve --mcp`, for VS Code), `antigravity-hooks` (`.agents/hooks.json`, running `yidam hook session-start`, for Antigravity), `codex-hooks` (`.codex/hooks.json`, running the loop's two `yidam hook` entries, for Codex), `codex-mcp` (`.codex/config.toml`, registering `yidam serve --mcp` at this root's pin, for Codex), `native-skills` (`.agents/skills/README.md`, listing built skills for Codex and Antigravity), `claude-guard-hooks` (Refuse vendored edits and off-vocabulary commits, in `.claude/settings.json`), `claude-lint-hook` (Lint a corpus file after an edit, in `.claude/settings.json`), `codex-guard-hooks` (Refuse vendored edits and off-vocabulary commits, in `.codex/hooks.json`), `codex-lint-hook` (Lint a corpus file after an edit, in `.codex/hooks.json`), `antigravity-guard-hooks` (Refuse vendored edits and off-vocabulary commits, in `.agents/hooks.json`), `antigravity-lint-hook` (Lint a corpus file after an edit, in `.agents/hooks.json`) |
+
+`yidam migrate locations`
+
+`yidam migrate pins`
+
+`yidam migrate used-by`
+
+`yidam migrate edge <CLASS> <RELATIONSHIP> <NEW_TARGET>`
+
+| Argument or flag | Effect |
+|---|---|
+| `<CLASS>` | The class that declares it |
+| `<RELATIONSHIP>` | The relationship to re-target |
+| `<NEW_TARGET>` | The class it should target instead |
+
+`yidam migrate promote [OPTIONS] <CLASS> <PROPERTY> <TO>`
+
+| Argument or flag | Effect |
+|---|---|
+| `<CLASS>` | The class that declares the list |
+| `<PROPERTY>` | The list property to promote |
+| `<TO>` | The class its entries become, drafted if it does not exist |
+| `--also <CLASS>` | Another class holding the same list, promoted in the same act. Repeatable |
+| `--name-from <KEY>` | The entry key each node is named from, after its owner's name. Default: `name` |
+| `--link <RELATIONSHIP>` | The relationship each node carries to its owner. `<TO>-of` if not given |
+| `--map <KEY=PROPERTY>` | Write an entry's key as a differently named property. Repeatable |
+| `--cites <KEY>` | The entry key holding a catalog entry's name, written as a `cites` link |
+
+`yidam migrate move-property [OPTIONS] <FROM> <PROPERTY> <TO>`
+
+| Argument or flag | Effect |
+|---|---|
+| `<FROM>` | The class that declares the property |
+| `<PROPERTY>` | The property to move |
+| `<TO>` | The class it moves to |
+| `--via <RELATIONSHIP>` | Follow only links by this relationship to find where a value goes |
+| `--assign <FROM=TO>` | Send one instance's value to a named instance of &lt;TO>. Repeatable |
+| `--keep` | Leave the declaration on &lt;FROM>, with every value that has no single destination |
+
+`yidam migrate move-edge [OPTIONS] <FROM> <RELATIONSHIP> <TO>`
+
+| Argument or flag | Effect |
+|---|---|
+| `<FROM>` | The class that declares the edge and authors its links |
+| `<RELATIONSHIP>` | The relationship to move |
+| `<TO>` | The class it moves to |
+| `--via <RELATIONSHIP>` | Follow only links by this relationship to find where a link goes |
+| `--assign <FROM=TO>` | Send one instance's links to a named instance of &lt;TO>. Repeatable |
+
+`yidam migrate remove-property <CLASS> <PROPERTY>`
+
+| Argument or flag | Effect |
+|---|---|
+| `<CLASS>` | The class that declares the property |
+| `<PROPERTY>` | The property to remove |
+
+`yidam migrate remove-edge [OPTIONS] <CLASS> <RELATIONSHIP>`
+
+| Argument or flag | Effect |
+|---|---|
+| `<CLASS>` | The class that declares the edge and authors its links |
+| `<RELATIONSHIP>` | The relationship to remove |
+| `--target <CLASS>` | Remove only the declaration that names this class, and the links that land in it |
+
+`yidam migrate split <CLASS> <NEW> <INSTANCE>...`
+
+| Argument or flag | Effect |
+|---|---|
+| `<CLASS>` | The class to split |
+| `<NEW>` | The class to create |
+| `<INSTANCE>...` | The instances that become the new class's, by name |
+
+`yidam migrate merge <CLASS> <INTO>`
+
+| Argument or flag | Effect |
+|---|---|
+| `<CLASS>` | The class that goes |
+| `<INTO>` | The class its instances become |
+
+`yidam migrate retire <CLASS>...`
+
+| Argument or flag | Effect |
+|---|---|
+| `<CLASS>...` | The classes to delete |
+
+`yidam propose [OPTIONS]` or `yidam propose <COMMAND>`
+
+| Argument or flag | Effect |
+|---|---|
+| `--dry-run` | Draft everything and write nothing |
+| `--force` | Replace an existing propose/&lt;head> branch rather than refusing it |
+| `--format <FORMAT>` | Output format. `json` emits the machine-readable report contract (RFC-0016); `text` is unchanged and remains the default. Values: `text` (Human-readable prose, byte-identical to what this CLI has always printed), `json` (The machine-readable contract in this module). Default: `text` |
+
+`yidam propose list [OPTIONS]`
+
+| Argument or flag | Effect |
+|---|---|
+| `--format <FORMAT>` | Output format. `json` emits the machine-readable report contract (RFC-0016); `text` is unchanged and remains the default. Values: `text` (Human-readable prose, byte-identical to what this CLI has always printed), `json` (The machine-readable contract in this module). Default: `text` |
+
+`yidam propose accept <COMMIT>...`
+
+| Argument or flag | Effect |
+|---|---|
+| `<COMMIT>...` | Draft commits to take, as `yidam propose list` names them |
+
+`yidam run [OPTIONS] [STEP]`
+
+| Argument or flag | Effect |
+|---|---|
+| `[STEP]` | The capability to invoke, as named in .yidam/capabilities.toml, with everything it declares it runs `after`. Omit it to run the whole manifest |
+| `--dry-run` | Resolve the plan and report what is stale, invoking nothing and writing nothing — no commit, no ref, no receipt |
+| `--format <FORMAT>` | Output format. `json` emits the machine-readable report contract (RFC-0016); `text` is unchanged and remains the default. Values: `text` (Human-readable prose, byte-identical to what this CLI has always printed), `json` (The machine-readable contract in this module). Default: `text` |
+
+`yidam phase <COMMAND>`
+
+`yidam phase start [OPTIONS] --type <TYPE> <NAME>`
+
+| Argument or flag | Effect |
+|---|---|
+| `<NAME>` | The phase name, in kebab-case — `outcome-axis`, `the-local-half` |
+| `--type <TYPE>` | The phase type, checked against the vendored kuten's list where one is held |
+| `--from <BRANCH>` | The baseline to branch from, by name: `main`, or an elector's `ma/<name>`. For a checkout on a detached HEAD, which has no branch to read the baseline from, and where `main` is checked out in another worktree. HEAD must stand at that branch's tip, because the snapshot is of this checkout. Nothing is switched. |
+| `--format <FORMAT>` | Output format. `json` emits the machine-readable report contract (RFC-0016). Values: `text` (Human-readable prose, byte-identical to what this CLI has always printed), `json` (The machine-readable contract in this module). Default: `text` |
+
+`yidam phase run [OPTIONS]`
+
+| Argument or flag | Effect |
+|---|---|
+| `--dry-run` | Resolve the plan and report what is left, invoking nothing and writing nothing |
+| `--format <FORMAT>` | Output format. `json` emits the machine-readable report contract (RFC-0016). Values: `text` (Human-readable prose, byte-identical to what this CLI has always printed), `json` (The machine-readable contract in this module). Default: `text` |
+
+`yidam phase settle [OPTIONS]`
+
+| Argument or flag | Effect |
+|---|---|
+| `--merge` | Write the merge: the `regen:` commit first when blocks are staged, then the merge, then switch to the baseline and delete the phase branch |
+| `--baseline <BRANCH>` | The baseline to settle onto, by name, where the phase's record cannot say. For a phase that an older yidam opened in a repository with `ma/*` branches, and for one whose baseline has been renamed. Refused where it disagrees with a record whose baseline still exists. |
+| `--summary <TEXT>` | With `--merge`, what the phase produced — replaces the drafted tally in the subject |
+| `--format <FORMAT>` | Output format. `json` emits the machine-readable report contract (RFC-0016). Values: `text` (Human-readable prose, byte-identical to what this CLI has always printed), `json` (The machine-readable contract in this module). Default: `text` |
+
+`yidam cluster <COMMAND>`
+
+`yidam cluster workflow [OPTIONS]`
+
+| Argument or flag | Effect |
+|---|---|
+| `--cron <SCHEDULE>` | Write a CronWorkflow on this schedule (five-field cron), gated by `admit` |
+| `--on-push <SOURCE>` | Also write an Argo Events EventSource and Sensor that submit the run, gated by `admit`, when the branch is pushed. Values: `github` (GitHub's push webhook, checked against its HMAC signature), `webhook` (Any JSON POST with a bearer token and a top-level `ref`: a GitLab or Gitea push webhook, or a `post-receive` hook on a remote of your own) |
+| `--sweep <SCHEDULE>` | Write a CronWorkflow on this schedule that lands what a server drafted, and no run |
+| `--image <IMAGE>` | The container image every pod runs; overrides `[cluster] image` |
+| `--remote <URL>` | The git remote the lander writes; overrides `[cluster] remote` |
+| `--branch <BRANCH>` | The branch a run advances; overrides `[cluster] branch` |
+| `--vault-url <URL>` | The vault url bundles travel through; overrides `[vault.<name>] url` |
+
+`yidam cluster network-policy [OPTIONS]`
+
+| Argument or flag | Effect |
+|---|---|
+| `--flavour <FLAVOUR>` | The policy API to write: `plain` for any enforcing CNI, `cilium` to match hosts. Values: `plain` (`networking.k8s.io/v1` NetworkPolicy, which any enforcing CNI reads. Places are CIDRs), `cilium` (`cilium.io/v2` CiliumNetworkPolicy. The remote and the vault are named by host). Default: `plain` |
+| `--remote <URL>` | The git remote, whose host `--flavour cilium` names; overrides `[cluster] remote` |
+| `--vault-url <URL>` | The vault url bundles travel through; overrides `[vault.<name>] url` |
+| `--executor <CIDR>` | The API server's endpoint addresses; replaces `[cluster.egress] executor` |
+| `--remote-cidr <CIDR>` | Where the git remote is; replaces `[cluster.egress] remote` |
+| `--vault-cidr <CIDR>` | Where an s3:// vault's endpoint is; replaces `[cluster.egress] vault` |
+| `--sts-cidr <CIDR>` | Where STS is, for pods that assume a role; replaces `[cluster.egress] sts` |
+
+`yidam cluster pin [OPTIONS] --remote <URL> --vault-url <URL>`
+
+| Argument or flag | Effect |
+|---|---|
+| `--remote <URL>` | The corpus's git remote — an SSH or HTTPS url, or a path |
+| `--branch <BRANCH>` | The branch a run advances. Default: `main` |
+| `--vault <NAME>` | The vault's name, which decides which credential variables are read. Default: `default` |
+| `--vault-url <URL>` | The vault url — `file:///path` or `s3://bucket/prefix` |
+| `--vault-region <REGION>` | The S3 region, where the url is an S3 one |
+| `--vault-endpoint <URL>` | An S3-compatible endpoint, for a store that is not AWS |
+| `--vault-path-style` | Address the bucket in the path rather than the host, for endpoints that need it |
+| `--out <FILE>` | Write the pin record — `{branch, sha, bundle}` — to this file, for the next task |
+| `--format <FORMAT>` | Output format. `json` emits the machine-readable report contract (RFC-0016). Values: `text` (Human-readable prose, byte-identical to what this CLI has always printed), `json` (The machine-readable contract in this module). Default: `text` |
+
+`yidam cluster step [OPTIONS] --bundle <DIGEST> --vault-url <URL> <NAME>`
+
+| Argument or flag | Effect |
+|---|---|
+| `<NAME>` | The capability to invoke, as `.yidam/capabilities.toml` names it, or `intersect/<name>` to build a binding's or a collation's landed record |
+| `--bundle <DIGEST>` | The vault digest of the bundle to run against — a `pin` or a `land` wrote it |
+| `--seat <SEAT>` | For `intersect/<collation>`: evaluate this one seat and put its column in the vault, emitting `{seat, input, column}` for the pod that collates. Lands nothing |
+| `--columns <JSON|@FILE>` | For `intersect/<collation>`: build the record from the seats' columns, which `--seat` pods emitted, instead of evaluating every seat here — a JSON array, or `@path` |
+| `--image <REF>` | The image reference this pod was started from. Recorded in the receipt only when it pins a digest (`…@sha256:<hex>`); a tag is not read and records nothing |
+| `--vault <NAME>` | The vault's name, which decides which credential variables are read. Default: `default` |
+| `--vault-url <URL>` | The vault url — `file:///path` or `s3://bucket/prefix` |
+| `--vault-region <REGION>` | The S3 region, where the url is an S3 one |
+| `--vault-endpoint <URL>` | An S3-compatible endpoint, for a store that is not AWS |
+| `--vault-path-style` | Address the bucket in the path rather than the host, for endpoints that need it |
+| `--out <FILE>` | Write the step record to this file, for the lander |
+| `--format <FORMAT>` | Output format. `json` emits the machine-readable report contract (RFC-0016). Values: `text` (Human-readable prose, byte-identical to what this CLI has always printed), `json` (The machine-readable contract in this module). Default: `text` |
+
+`yidam cluster land [OPTIONS] --remote <URL> --vault-url <URL>`
+
+| Argument or flag | Effect |
+|---|---|
+| `--step-output <JSON|@FILE>` | The step record — JSON inline, or `@path` to read it from a file |
+| `--drafts` | Land the proposals a server left in the vault's drafts area, instead of a step's commit: each on its own `propose/<head>`, or refused with a recorded reason |
+| `--remote <URL>` | The corpus's git remote — an SSH or HTTPS url, or a path |
+| `--branch <BRANCH>` | The branch a run advances. Default: `main` |
+| `--git-auth <GIT_AUTH>` | The push credential: `deploy-key` uses the SSH key `GIT_SSH_COMMAND` names, and `github-app` mints an hour-long installation token from an App's private key. Values: `deploy-key` (An SSH deploy key, which has no expiry), `github-app` (A GitHub App installation token, minted in the lander pod, which expires in an hour). Default: `deploy-key` |
+| `--github-app-id <ID>` | The GitHub App's id, with `--git-auth github-app` |
+| `--github-app-key <FILE>` | The GitHub App's private key, PEM, with `--git-auth github-app` |
+| `--github-api <URL>` | GitHub's REST API, with `--git-auth github-app`. GitHub Enterprise Server's is `https://<host>/api/v3` |
+| `--vault <NAME>` | The vault's name, which decides which credential variables are read. Default: `default` |
+| `--vault-url <URL>` | The vault url — `file:///path` or `s3://bucket/prefix` |
+| `--vault-region <REGION>` | The S3 region, where the url is an S3 one |
+| `--vault-endpoint <URL>` | An S3-compatible endpoint, for a store that is not AWS |
+| `--vault-path-style` | Address the bucket in the path rather than the host, for endpoints that need it |
+| `--out <FILE>` | Write the landing record — what moved, and the next pin — to this file |
+| `--format <FORMAT>` | Output format. `json` emits the machine-readable report contract (RFC-0016). Values: `text` (Human-readable prose, byte-identical to what this CLI has always printed), `json` (The machine-readable contract in this module). Default: `text` |
+
+`yidam cluster survey [OPTIONS] --bundle <DIGEST> --vault-url <URL> <GATHER>`
+
+| Argument or flag | Effect |
+|---|---|
+| `<GATHER>` | The gather, as `.yidam/gathers/<name>.toml` names it |
+| `--bundle <DIGEST>` | The vault digest of the pinned bundle to plan from |
+| `--vault <NAME>` | The vault's name, which decides which credential variables are read. Default: `default` |
+| `--vault-url <URL>` | The vault url — `file:///path` or `s3://bucket/prefix` |
+| `--vault-region <REGION>` | The S3 region, where the url is an S3 one |
+| `--vault-endpoint <URL>` | An S3-compatible endpoint, for a store that is not AWS |
+| `--vault-path-style` | Address the bucket in the path rather than the host, for endpoints that need it |
+| `--out <FILE>` | Write the plan to this file, for the askers |
+| `--format <FORMAT>` | Output format. `json` emits the machine-readable report contract (RFC-0016). Values: `text` (Human-readable prose, byte-identical to what this CLI has always printed), `json` (The machine-readable contract in this module). Default: `text` |
+
+`yidam cluster ask [OPTIONS] --ask <JSON|@FILE> --vault-url <URL>`
+
+| Argument or flag | Effect |
+|---|---|
+| `--ask <JSON|@FILE>` | One ask, as `survey` emits it — JSON inline, or `@path` |
+| `--image <REF>` | The image reference this pod was started from. Recorded in the peer's receipt only when it pins a digest (`…@sha256:<hex>`) |
+| `--vault <NAME>` | The vault's name, which decides which credential variables are read. Default: `default` |
+| `--vault-url <URL>` | The vault url — `file:///path` or `s3://bucket/prefix` |
+| `--vault-region <REGION>` | The S3 region, where the url is an S3 one |
+| `--vault-endpoint <URL>` | An S3-compatible endpoint, for a store that is not AWS |
+| `--vault-path-style` | Address the bucket in the path rather than the host, for endpoints that need it |
+| `--out <FILE>` | Write the ask record to this file, for `gather` |
+| `--format <FORMAT>` | Output format. `json` emits the machine-readable report contract (RFC-0016). Values: `text` (Human-readable prose, byte-identical to what this CLI has always printed), `json` (The machine-readable contract in this module). Default: `text` |
+
+`yidam cluster gather [OPTIONS] --bundle <DIGEST> --asked <JSON|@FILE> --vault-url <URL> <GATHER>`
+
+| Argument or flag | Effect |
+|---|---|
+| `<GATHER>` | The gather, as `.yidam/gathers/<name>.toml` names it |
+| `--bundle <DIGEST>` | The vault digest of the pinned bundle `survey` planned from |
+| `--asked <JSON|@FILE>` | The askers' records, as a JSON array — inline, or `@path` |
+| `--vault <NAME>` | The vault's name, which decides which credential variables are read. Default: `default` |
+| `--vault-url <URL>` | The vault url — `file:///path` or `s3://bucket/prefix` |
+| `--vault-region <REGION>` | The S3 region, where the url is an S3 one |
+| `--vault-endpoint <URL>` | An S3-compatible endpoint, for a store that is not AWS |
+| `--vault-path-style` | Address the bucket in the path rather than the host, for endpoints that need it |
+| `--out <FILE>` | Write the step record to this file, for the lander |
+| `--format <FORMAT>` | Output format. `json` emits the machine-readable report contract (RFC-0016). Values: `text` (Human-readable prose, byte-identical to what this CLI has always printed), `json` (The machine-readable contract in this module). Default: `text` |
+
+`yidam cluster admit [OPTIONS] --remote <URL>`
+
+| Argument or flag | Effect |
+|---|---|
+| `--remote <URL>` | The corpus's git remote — an SSH or HTTPS url, or a path |
+| `--branch <BRANCH>` | The branch a run advances. Default: `main` |
+| `--out <FILE>` | Write the admission record to this file, for the workflow's `when:` |
+| `--format <FORMAT>` | Output format. `json` emits the machine-readable report contract (RFC-0016). Values: `text` (Human-readable prose, byte-identical to what this CLI has always printed), `json` (The machine-readable contract in this module). Default: `text` |
+
+`yidam cluster status [OPTIONS]`
+
+| Argument or flag | Effect |
+|---|---|
+| `--workflows <FILE>` | Read `kubectl get workflows,cronworkflows -o json` output from this file instead of running kubectl |
+| `--namespace <NAMESPACE>` | The namespace to read; overrides `[cluster] namespace` |
+| `--context <CONTEXT>` | The kubeconfig context to read |
+| `--remote <URL>` | The git remote whose refs are read; overrides `[cluster] remote` |
+| `--branch <BRANCH>` | The branch a run advances; overrides `[cluster] branch` |
+| `--corpus <NAME>` | The corpus's name in the cluster's objects; defaults to the root directory's |
+| `--limit <N>` | How many runs to show, newest first. Default: `5` |
+| `--format <FORMAT>` | Output format. `json` emits the machine-readable report contract (RFC-0016). Values: `text` (Human-readable prose, byte-identical to what this CLI has always printed), `json` (The machine-readable contract in this module). Default: `text` |
+
+`yidam gather [OPTIONS] <NAME>`
+
+| Argument or flag | Effect |
+|---|---|
+| `<NAME>` | The gather to run, as .yidam/gathers/&lt;name>.toml names it |
+| `--dry-run` | Ask every peer and report, writing no branch |
+| `--force` | Replace an existing gather branch at this HEAD that holds a different answer |
+| `--format <FORMAT>` | Output format. `json` emits the machine-readable report contract (RFC-0016); `text` is unchanged and remains the default. Values: `text` (Human-readable prose, byte-identical to what this CLI has always printed), `json` (The machine-readable contract in this module). Default: `text` |
+
+`yidam dispatch [OPTIONS] --seat <SEATS> <QUESTION>`
+
+| Argument or flag | Effect |
+|---|---|
+| `<QUESTION>` | The question, as the slug positions/&lt;seat>-&lt;question>.md is named by |
+| `--seat <SEATS>` | A seat to dispatch, by name (`auditor` for `ma/auditor`); repeat for several |
+| `--dry-run` | Run every elector and report, writing no branch |
+| `--force` | Replace an existing proposal at this tip that holds a different position |
+| `--format <FORMAT>` | Output format. `json` emits the machine-readable report contract (RFC-0016); `text` is unchanged and remains the default. Values: `text` (Human-readable prose, byte-identical to what this CLI has always printed), `json` (The machine-readable contract in this module). Default: `text` |
+
+`yidam log [OPTIONS] [RANGE]`
+
+| Argument or flag | Effect |
+|---|---|
+| `[RANGE]` | Git range, e.g. `main..HEAD`, `HEAD~20`. Defaults to the current ref's history |
+| `--root <DIR>` | The corpus to act on. Defaults to `YIDAM_ROOT`, then to wherever this process started |
+| `--epistemic` | Show only epistemic commits — the testimony |
+| `--operational` | Show only operational commits — the pipeline |
+| `--format <FORMAT>` | Output format. `json` emits the machine-readable report contract (RFC-0016); `text` is unchanged and remains the default. Values: `text` (Human-readable prose, byte-identical to what this CLI has always printed), `json` (The machine-readable contract in this module). Default: `text` |
+
+`yidam phases [OPTIONS]`
+
+| Argument or flag | Effect |
+|---|---|
+| `--root <DIR>` | The corpus to act on. Defaults to `YIDAM_ROOT`, then to wherever this process started |
+| `--format <FORMAT>` | Output format. `json` emits the machine-readable report contract (RFC-0016); `text` is unchanged and remains the default. Values: `text` (Human-readable prose, byte-identical to what this CLI has always printed), `json` (The machine-readable contract in this module). Default: `text` |
+
+`yidam replay [OPTIONS]`
+
+| Argument or flag | Effect |
+|---|---|
+| `--root <DIR>` | The corpus to act on. Defaults to `YIDAM_ROOT`, then to wherever this process started |
+| `--every <EVERY>` | Rows to print. 0 prints every commit that touched the corpus. Ignored by `--format json`, which always carries the whole series. Default: `12` |
+| `--format <FORMAT>` | Output format. `json` carries every row and the per-class breakdown. Values: `text` (Human-readable prose, byte-identical to what this CLI has always printed), `json` (The machine-readable contract in this module). Default: `text` |
+
+`yidam cohort [OPTIONS] <REPOS>...`
+
+| Argument or flag | Effect |
+|---|---|
+| `<REPOS>...` | Paths to derived repositories. The nearest `.yidam/` at or above each is the corpus, so pointing at a subdirectory works |
+| `--root <DIR>` | The corpus to act on. Defaults to `YIDAM_ROOT`, then to wherever this process started |
+| `--paths` | Print each repository's path beside its letter |
+| `--format <FORMAT>` | Output format. `json` emits the machine-readable report contract (RFC-0016); `text` is unchanged and remains the default. Values: `text` (Human-readable prose, byte-identical to what this CLI has always printed), `json` (The machine-readable contract in this module). Default: `text` |
+
+`yidam intersect [OPTIONS] <COMMAND>`
+
+| Argument or flag | Effect |
+|---|---|
+| `--root <DIR>` | The corpus to act on. Defaults to `YIDAM_ROOT`, then to wherever this process started |
+
+`yidam intersect check [OPTIONS] [NAME]`
+
+| Argument or flag | Effect |
+|---|---|
+| `[NAME]` | A binding or a collation under `.yidam/intersections/`, without `.toml` |
+| `--format <FORMAT>` | Values: `text` (Human-readable prose, byte-identical to what this CLI has always printed), `json` (The machine-readable contract in this module). Default: `text` |
+
+`yidam intersect run [OPTIONS] <NAME>`
+
+| Argument or flag | Effect |
+|---|---|
+| `<NAME>` | A binding under `.yidam/intersections/`, without `.toml` |
+| `--land` | Commit the rows as `.yidam/runs/intersect/<name>/record.json`, each with the files and pins it rests on. Refused unless every seat is pinned or committed |
+| `--format <FORMAT>` | Values: `text` (Human-readable prose, byte-identical to what this CLI has always printed), `json` (The machine-readable contract in this module). Default: `text` |
+
+`yidam intersect diff [OPTIONS] <NAME> <RANGE>`
+
+| Argument or flag | Effect |
+|---|---|
+| `<NAME>` | A binding under `.yidam/intersections/`, without `.toml` |
+| `<RANGE>` | Two commits of the host, `<base>..<head>` |
+| `--format <FORMAT>` | Values: `text` (Human-readable prose, byte-identical to what this CLI has always printed), `json` (The machine-readable contract in this module). Default: `text` |
+
+`yidam intersect collate [OPTIONS] <NAME>`
+
+| Argument or flag | Effect |
+|---|---|
+| `<NAME>` | A collation under `.yidam/intersections/`, without `.toml` |
+| `--land` | Commit the table as `.yidam/runs/intersect/<name>/record.json`, a row per cell with the files and pins it rests on. Refused unless every seat is pinned or committed, and every cell was evaluated |
+| `--format <FORMAT>` | Values: `text` (Human-readable prose, byte-identical to what this CLI has always printed), `json` (The machine-readable contract in this module). Default: `text` |
+
+`yidam decisions-log [OPTIONS]`
+
+| Argument or flag | Effect |
+|---|---|
+| `--root <DIR>` | The corpus to act on. Defaults to `YIDAM_ROOT`, then to wherever this process started |
+
+`yidam sangha [OPTIONS]`
+
+| Argument or flag | Effect |
+|---|---|
+| `--root <DIR>` | The corpus to act on. Defaults to `YIDAM_ROOT`, then to wherever this process started |
+| `--format <FORMAT>` | Output format. `json` emits the machine-readable report contract (RFC-0016); `text` is unchanged and remains the default. Values: `text` (Human-readable prose, byte-identical to what this CLI has always printed), `json` (The machine-readable contract in this module). Default: `text` |
+
+`yidam vocabulary [OPTIONS]`
+
+| Argument or flag | Effect |
+|---|---|
+| `--root <DIR>` | The corpus to act on. Defaults to `YIDAM_ROOT`, then to wherever this process started |
+| `--check <SUBJECT>` | Check this subject line against the vocabulary, the way `lint --commits` checks a committed one — but before the commit exists |
+| `--format <FORMAT>` | Output format. `json` emits the machine-readable report contract (RFC-0016); `text` is unchanged and remains the default. Values: `text` (Human-readable prose, byte-identical to what this CLI has always printed), `json` (The machine-readable contract in this module). Default: `text` |
+<!-- /GENERATED -->
 
 ### Retrieval, and the corpora it can reach
 
@@ -1276,13 +2087,21 @@ your request did not take effect.
 
 [Trace a claim to its sources](trace-a-claim.md) or [check a newsroom finding](walkthroughs/investigative-journalism.md#the-question-a-folder-cannot-answer).
 
-`neighbors` follows every link both ways. Three flags restrict it, at every hop:
+`neighbors` follows every link both ways. `--in`, `--out` and `--rel` restrict it, at every hop:
 
-| Flag | Follows |
+<!-- GENERATED: yidam usage neighbors -->
+`yidam neighbors [OPTIONS] <NODE>`
+
+| Argument or flag | Effect |
 |---|---|
-| `--in` | Links in only: the nodes that point here, then what points at those |
-| `--out` | Links out only |
-| `--rel <relationship>` | Only that relationship. Repeatable, and any one named is followed |
+| `<NODE>` | Node id, e.g. `concept/tailwater.yml` or `concept/tailwater` |
+| `--root <DIR>` | The corpus to act on. Defaults to `YIDAM_ROOT`, then to wherever this process started |
+| `--depth <DEPTH>` | Maximum hops (default 1). Default: `1` |
+| `--in` | Follow links in only, at every hop: the nodes that point here, then what points at those |
+| `--out` | Follow links out only, at every hop |
+| `--rel <RELATIONSHIP>` | Follow only this relationship, at every hop. Repeatable: any one named is followed |
+| `--format <FORMAT>` | Output format. `json` emits the machine-readable report contract (RFC-0016); `text` is unchanged and remains the default. Values: `text` (Human-readable prose, byte-identical to what this CLI has always printed), `json` (The machine-readable contract in this module). Default: `text` |
+<!-- /GENERATED -->
 
 `--in` with `--rel` lists the dependents of a node. This one is from `examples/streamflow`:
 
@@ -2585,6 +3404,66 @@ The [language documentation walkthrough](walkthroughs/language-documentation.md)
 | `index push` | Mirror `.yidam/index/` into the vector bucket `[index.remote]` declares. `--dry-run`, `--create`. Needs `vector-read`, which is in the default set |
 | `model fetch` * | Put the embedding model in the corpus's model cache and check it loads. `--from <dir>` copies it from a directory instead of downloading; `--model`. Needs `vector-read` |
 
+Each command's usage, arguments and flags are written from its `--help`:
+
+<!-- GENERATED: yidam usage group: Index and embeddings -->
+`yidam embed [OPTIONS]`
+
+| Argument or flag | Effect |
+|---|---|
+| `--root <DIR>` | The corpus to act on. Defaults to `YIDAM_ROOT`, then to wherever this process started |
+| `--no-catalog` | Do not embed `.yidam/catalog/` — corpus nodes only. The catalog is walked by default: in a real derived corpus it was 51.3% of the indexable text against the corpus's 41.9%, and leaving it out was a scope decision nobody had made on purpose. |
+| `--dry-run` | Compose every record, write nothing, and report the metadata footprint a push would carry — against the 40 KB per-vector and 2 KB filterable ceilings |
+
+`yidam index <COMMAND>`
+
+`yidam index build [OPTIONS]`
+
+| Argument or flag | Effect |
+|---|---|
+| `--root <DIR>` | The corpus to act on. Defaults to `YIDAM_ROOT`, then to wherever this process started |
+| `--model <MODEL>` | Embedding model to use (overrides .yidam/config.toml [index] model and the default) |
+
+`yidam index push [OPTIONS]`
+
+| Argument or flag | Effect |
+|---|---|
+| `--root <DIR>` | The corpus to act on. Defaults to `YIDAM_ROOT`, then to wherever this process started |
+| `--dry-run` | Report what would be written and deleted, print the canonical request, send nothing |
+| `--create` | Create the vector index if it does not exist yet. Its dimension, distance metric and non-filterable metadata keys are fixed at creation and cannot be changed afterwards, so this is deliberately not the default. |
+
+`yidam index verify [OPTIONS]`
+
+| Argument or flag | Effect |
+|---|---|
+| `--root <DIR>` | The corpus to act on. Defaults to `YIDAM_ROOT`, then to wherever this process started |
+| `--index <INDEX>` | Index directory (default: `.yidam/index`) |
+| `--provider <CMD>` | Command that embeds the probe: reads it on stdin, writes a JSON array of floats on stdout |
+| `--runtime <NAME>` | Name this runtime, so a `known_delta` declared for it can apply |
+| `--remote` | Read the contract from the vector index `[index.remote]` declares, not from a directory. A remote index carries the same `embed.config.json` as the metadata of a reserved record. Everything downstream — the verdict, the tolerance, `--provider` — is unchanged. |
+| `--format <FORMAT>` | Output format. `json` emits the machine-readable report contract (RFC-0016); `text` is unchanged and remains the default. Values: `text` (Human-readable prose, byte-identical to what this CLI has always printed), `json` (The machine-readable contract in this module). Default: `text` |
+
+`yidam index status [OPTIONS]`
+
+| Argument or flag | Effect |
+|---|---|
+| `--root <DIR>` | The corpus to act on. Defaults to `YIDAM_ROOT`, then to wherever this process started |
+| `--format <FORMAT>` | Output format. `json` emits the machine-readable report contract (RFC-0016); `text` is unchanged and remains the default. Values: `text` (Human-readable prose, byte-identical to what this CLI has always printed), `json` (The machine-readable contract in this module). Default: `text` |
+
+`yidam model [OPTIONS] <COMMAND>`
+
+| Argument or flag | Effect |
+|---|---|
+| `--root <DIR>` | The corpus to act on. Defaults to `YIDAM_ROOT`, then to wherever this process started |
+
+`yidam model fetch [OPTIONS]`
+
+| Argument or flag | Effect |
+|---|---|
+| `--from <FROM>` | Copy the model from this directory instead of downloading it. A Hugging Face cache (holding `models--<org>--<name>/`), one model's folder within one, or a directory holding the model's files themselves. |
+| `--model <MODEL>` | The model to fetch (overrides [index] model and the default) |
+<!-- /GENERATED -->
+
 `embed` walks `.yidam/catalog/` by default. In a real derived corpus the catalog was 51.3% of
 the indexable text, against the corpus's 41.9%. Leaving it out had been a scope decision nobody
 made on purpose.
@@ -2655,9 +3534,9 @@ knowledge claim, only the time to re-fetch.
 | Command | What it does |
 |---|---|
 | `vault list` | Every store this repository declares — its `audience`, what it `holds`, how many artifacts route to it |
-| `vault put <path>` * | Hash a file into the local cache; prints the content address on stdout |
-| `vault get <sha256>` * | From the cache, else from the vault. `--out` also writes a named copy |
-| `vault path <sha256>` | Where the artifact sits locally, or exit 1 — so `… \|\| fetch` works |
+| `vault put` * | Hash a file into the local cache; prints the content address on stdout |
+| `vault get` * | From the cache, else from the vault. `--out` also writes a named copy |
+| `vault path` | Where the artifact sits locally, or exit 1 — so `… \|\| fetch` works |
 | `vault verify` | Re-hash every cached artifact; exits 1 if any is not what it claims. A [selection](#selecting-artifacts) narrows |
 | `vault push` * | Upload what the corpus names and the vaults lack. `--dry-run` prints the exact string that would be signed; a [selection](#selecting-artifacts) and `--vault` narrow; `--index`/`--embeddings`/`--bundle` send what this repository *computed* instead, and `--commit` authors the `index:` or `bundle:` commit for the lock entry it wrote. `--allow-uncommitted` sends a bundle that says `uncommitted: true` |
 | `vault pull` * | Fetch what the corpus names and the cache lacks; a [selection](#selecting-artifacts) and `--vault` narrow; `--verify` re-hashes each cached artifact first and replaces a damaged one; `--index`/`--embeddings`/`--bundle` fetch and unpack what `.yidam/index.lock` records |
@@ -2665,14 +3544,195 @@ knowledge claim, only the time to re-fetch.
 | `vault gc` | Report cached artifacts no committed file names; `--yes` deletes them; `--damaged` re-hashes the whole cache and acts only on copies whose bytes do not match their digest |
 | `vault materialize` | Hardlink cached artifacts into `.yidam/vault/<slug>/` under names a person can open; a [selection](#selecting-artifacts) narrows |
 | `vault-status` | Prints the `<!-- REGEN: yidam vault-status -->` block of README.md; `regen vault-status` writes it. Committed files only — never the cache, never the network. `yidam vault status`, a hyphen apart, asks the stores |
-| `catalog fetch [entry]` * | Follow a catalog entry's declared address, cache the bytes under their digest, record them in `artifacts:`, and commit it as `refresh:`. `--location` narrows to one address; `--bind name=value` fills a `url_template` slot; `--archive` adds the Wayback capture nearest the retrieved date of each identifier whose pack allows it, and `--archive=url` of each url location too; `--dry-run` resolves and writes nothing. Exits nonzero if a publisher refused a location |
-| `catalog extract [entry]` * | Take each reading an artifact lacks — a PDF's text, a [source pack](#source-packs)'s `extract`, or a zip member its location lists under `members:` — file it in the cache, record it under the artifact in `readings:`, and commit it as `extract:`. `--dry-run` reports and reads nothing |
-| `catalog profile <entry>` | Read a `dataset` entry's tracked TSV or CSV whole and print a draft of its `columns:` and `key:`, each line commented with its counts. The draft is held to the file before it is printed, and one `lint` would reject is refused. Writes nothing |
+| `catalog fetch` * | Follow a catalog entry's declared address, cache the bytes under their digest, record them in `artifacts:`, and commit it as `refresh:`. `--location` narrows to one address; `--bind name=value` fills a `url_template` slot; `--archive` adds the Wayback capture nearest the retrieved date of each identifier whose pack allows it, and `--archive=url` of each url location too; `--dry-run` resolves and writes nothing. Exits nonzero if a publisher refused a location |
+| `catalog extract` * | Take each reading an artifact lacks — a PDF's text, a [source pack](#source-packs)'s `extract`, or a zip member its location lists under `members:` — file it in the cache, record it under the artifact in `readings:`, and commit it as `extract:`. `--dry-run` reports and reads nothing |
+| `catalog profile` | Read a `dataset` entry's tracked TSV or CSV whole and print a draft of its `columns:` and `key:`, each line commented with its counts. The draft is held to the file before it is printed, and one `lint` would reject is refused. Writes nothing |
 | `source check` | Hold every [source pack](#source-packs) and every `prelude_sources` pin to the pack format, offline, and run each transform over its fixtures. Exits nonzero on an error |
 | `source list` | Print each enabled pack, its schemes, and what its transport needs: `YIDAM_CONTACT` and any auth variables, each marked set or not. Never prints a value |
-| `source search <pack> <query>` | Ask the pack's `[search]` endpoint and print the identifiers it answers with. `--limit` caps them; `--offline` answers from the pack's fixtures. Writes nothing |
-| `source add <scheme:id>…` * | Resolve each identifier through its pack and commit a draft catalog entry, `obtained: false`, as `catalog:`. `--fetch` then runs `catalog fetch` on it; `--offline` answers from fixtures; `--dry-run` writes nothing |
-| `source import <file>` * | Draft a catalog entry per record of a BibTeX or CSL-JSON file, and commit them as one `catalog:` on a `propose/import/…` branch. The checkout is not touched. `--from` names the format; `--dry-run` writes nothing; `--force` replaces an earlier import's branch. Exits nonzero if a record was refused |
+| `source search` | Ask the pack's `[search]` endpoint and print the identifiers it answers with. `--limit` caps them; `--offline` answers from the pack's fixtures. Writes nothing |
+| `source add` * | Resolve each identifier through its pack and commit a draft catalog entry, `obtained: false`, as `catalog:`. `--fetch` then runs `catalog fetch` on it; `--offline` answers from fixtures; `--dry-run` writes nothing |
+| `source import` * | Draft a catalog entry per record of a BibTeX or CSL-JSON file, and commit them as one `catalog:` on a `propose/import/…` branch. The checkout is not touched. `--from` names the format; `--dry-run` writes nothing; `--force` replaces an earlier import's branch. Exits nonzero if a record was refused |
+
+Each command's usage, arguments and flags are written from its `--help`:
+
+<!-- GENERATED: yidam usage group: Artifacts -->
+`yidam vault [OPTIONS] <COMMAND>`
+
+| Argument or flag | Effect |
+|---|---|
+| `--root <DIR>` | The corpus to act on. Defaults to `YIDAM_ROOT`, then to wherever this process started |
+
+`yidam vault list`
+
+`yidam vault put <PATH>`
+
+| Argument or flag | Effect |
+|---|---|
+| `<PATH>` | The file to take in |
+
+`yidam vault get [OPTIONS] <SHA256>`
+
+| Argument or flag | Effect |
+|---|---|
+| `<SHA256>` | The artifact's sha256, as 64 lowercase hex characters |
+| `--out <OUT>` | Write a copy here as well, with a name a person can use |
+
+`yidam vault path <SHA256>`
+
+| Argument or flag | Effect |
+|---|---|
+| `<SHA256>` | The artifact's sha256, as 64 lowercase hex characters |
+
+`yidam vault verify [OPTIONS] [TARGET]...`
+
+| Argument or flag | Effect |
+|---|---|
+| `[TARGET]...` | What to act on: a content address, or a catalog entry's slug or path. Several are a union; none is everything the catalog names |
+| `--media-type <TYPE>` | Keep only artifacts of this media type, or `type/*` for every subtype |
+| `--readings` | Keep only the readings of what the catalog names |
+| `--no-readings` | Keep only the bytes the catalog names, without their readings |
+
+`yidam vault push [OPTIONS] [TARGET]...`
+
+| Argument or flag | Effect |
+|---|---|
+| `[TARGET]...` | What to act on: a content address, or a catalog entry's slug or path. Several are a union; none is everything the catalog names |
+| `--dry-run` | Show what would be sent — including the exact string that would be signed — and send nothing |
+| `--artifact <ARTIFACT>` | One more target, as a positional one is read. It must still be named by a catalog entry: `--artifact` narrows what is pushed, it never bypasses the guard |
+| `--media-type <TYPE>` | Keep only artifacts of this media type, or `type/*` for every subtype |
+| `--readings` | Keep only the readings of what the catalog names |
+| `--no-readings` | Keep only the bytes the catalog names, without their readings |
+| `--vault <VAULT>` | Restrict to one vault. Narrows what is sent; never re-routes an artifact into a store its record did not send it to |
+| `--index` | Send the built index (`.yidam/index/`) instead of the catalog's artifacts, and record it in `.yidam/index.lock` |
+| `--embeddings` | Send the embeddings the index was built from |
+| `--bundle` | Send `.yidam/bundle.yiz` |
+| `--allow-uncommitted` | Send the bundle though its manifest says `uncommitted: true`, which is refused otherwise: the commit it names does not hold its contents |
+| `--commit` | Commit `.yidam/index.lock` once it records what was sent: an `index:` commit for the index or its embeddings, a `bundle:` commit for the bundle, one per artifact. Only with `--index`, `--embeddings` or `--bundle` |
+
+`yidam vault pull [OPTIONS] [TARGET]...`
+
+| Argument or flag | Effect |
+|---|---|
+| `[TARGET]...` | What to act on: a content address, or a catalog entry's slug or path. Several are a union; none is everything the catalog names |
+| `--media-type <TYPE>` | Keep only artifacts of this media type, or `type/*` for every subtype |
+| `--readings` | Keep only the readings of what the catalog names |
+| `--no-readings` | Keep only the bytes the catalog names, without their readings |
+| `--vault <VAULT>` | Restrict to one vault — useful where one store is reachable and another is not |
+| `--index` | Fetch the index `.yidam/index.lock` records and unpack it into `.yidam/index/` |
+| `--embeddings` | Fetch the recorded embeddings |
+| `--bundle` | Fetch the recorded bundle |
+| `--verify` | Re-hash each cached artifact first, and fetch a fresh copy of any that is damaged |
+
+`yidam vault gc [OPTIONS]`
+
+| Argument or flag | Effect |
+|---|---|
+| `--yes` | Actually delete. Without it this reports and removes nothing |
+| `--damaged` | Re-hash every cached artifact, and act only on those whose bytes do not match their digest |
+
+`yidam vault materialize [OPTIONS] [TARGET]...`
+
+| Argument or flag | Effect |
+|---|---|
+| `[TARGET]...` | What to act on: a content address, or a catalog entry's slug or path. Several are a union; none is everything the catalog names |
+| `--entry <ENTRY>` | One more target, as a positional one is read |
+| `--media-type <TYPE>` | Keep only artifacts of this media type, or `type/*` for every subtype |
+| `--readings` | Keep only the readings of what the catalog names |
+| `--no-readings` | Keep only the bytes the catalog names, without their readings |
+
+`yidam vault status [OPTIONS] [TARGET]...`
+
+| Argument or flag | Effect |
+|---|---|
+| `[TARGET]...` | What to act on: a content address, or a catalog entry's slug or path. Several are a union; none is everything the catalog names |
+| `--remote` | Ask each vault about the artifacts routed to it. One HEAD per record — bounded by the catalog, never by the bucket, because nothing here lists a store |
+| `--vault <VAULT>` | Restrict to one vault |
+| `--media-type <TYPE>` | Keep only artifacts of this media type, or `type/*` for every subtype |
+| `--readings` | Keep only the readings of what the catalog names |
+| `--no-readings` | Keep only the bytes the catalog names, without their readings |
+
+`yidam catalog <COMMAND>`
+
+`yidam catalog audit [OPTIONS]`
+
+| Argument or flag | Effect |
+|---|---|
+| `--root <DIR>` | The corpus to act on. Defaults to `YIDAM_ROOT`, then to wherever this process started |
+| `--format <FORMAT>` | Output format. `json` emits the machine-readable report contract (RFC-0016); `text` is unchanged and remains the default. Values: `text` (Human-readable prose, byte-identical to what this CLI has always printed), `json` (The machine-readable contract in this module). Default: `text` |
+
+`yidam catalog fetch [OPTIONS] [ENTRY]`
+
+| Argument or flag | Effect |
+|---|---|
+| `[ENTRY]` | One entry, by file stem or `name:`. Absent means every entry with an address |
+| `--location <LOCATION>` | One location, by its index in that entry's own `location:` list — the same index an artifact record's `from:` carries |
+| `--bind <NAME=VALUE>` | Fill a `url_template` slot: `--bind site=09380000`. Repeatable. Every slot must be bound. A template fetched with a slot still in it would retrieve whatever the server makes of a literal `{site}`, and that would be committed as something this corpus obtained. |
+| `--dry-run` | Resolve every address and report what would be fetched. Writes nothing |
+| `--archive <url>` | Look each identifier up in the Wayback Machine, where its source pack says `archive = "wayback"`, and add the capture nearest its bytes' `retrieved:` date as a `wayback:` location. `--archive=url` looks each `kind: url` location up as well. A read of the availability API: it never asks the archive to capture anything. Needs an enabled pack declaring the `wayback` scheme. Values: `url` |
+| `--format <FORMAT>` | Output format. `json` emits the machine-readable report contract (RFC-0016); `text` is unchanged and remains the default. Values: `text` (Human-readable prose, byte-identical to what this CLI has always printed), `json` (The machine-readable contract in this module). Default: `text` |
+
+`yidam catalog extract [OPTIONS] [ENTRY]`
+
+| Argument or flag | Effect |
+|---|---|
+| `[ENTRY]` | One entry, by file stem or `name:`. Absent means every entry recording an artifact |
+| `--dry-run` | Report which artifacts would be read. Reads and writes nothing |
+| `--format <FORMAT>` | Output format. `json` emits the machine-readable report contract (RFC-0016); `text` is unchanged and remains the default. Values: `text` (Human-readable prose, byte-identical to what this CLI has always printed), `json` (The machine-readable contract in this module). Default: `text` |
+
+`yidam catalog profile <ENTRY>`
+
+| Argument or flag | Effect |
+|---|---|
+| `<ENTRY>` | The `dataset` entry: its stem, as a node links to it, or its repository-relative path |
+
+`yidam source [OPTIONS] <COMMAND>`
+
+| Argument or flag | Effect |
+|---|---|
+| `--root <DIR>` | The corpus to act on. Defaults to `YIDAM_ROOT`, then to wherever this process started |
+
+`yidam source check [OPTIONS]`
+
+| Argument or flag | Effect |
+|---|---|
+| `--format <FORMAT>` | Values: `text` (Human-readable prose, byte-identical to what this CLI has always printed), `json` (The machine-readable contract in this module). Default: `text` |
+
+`yidam source list [OPTIONS]`
+
+| Argument or flag | Effect |
+|---|---|
+| `--format <FORMAT>` | Values: `text` (Human-readable prose, byte-identical to what this CLI has always printed), `json` (The machine-readable contract in this module). Default: `text` |
+
+`yidam source search [OPTIONS] <PACK> <QUERY>`
+
+| Argument or flag | Effect |
+|---|---|
+| `<PACK>` | The pack, by name |
+| `<QUERY>` | What to search for |
+| `--limit <LIMIT>` | The most candidates to print, and the `{limit}` the endpoint is asked for. Default: `10` |
+| `--offline` | Answer from the pack's recorded `[search] fixtures`, and ask nothing |
+| `--format <FORMAT>` | Values: `text` (Human-readable prose, byte-identical to what this CLI has always printed), `json` (The machine-readable contract in this module). Default: `text` |
+
+`yidam source add [OPTIONS] <IDENTIFIERS>...`
+
+| Argument or flag | Effect |
+|---|---|
+| `<IDENTIFIERS>...` | One or more `scheme:local-id` |
+| `--fetch` | Then run `catalog fetch` on each new entry, as a second commit |
+| `--offline` | Answer each describe from the pack's recorded `[fixtures]`, and ask nothing |
+| `--dry-run` | Resolve and report; write nothing, commit nothing |
+| `--format <FORMAT>` | Values: `text` (Human-readable prose, byte-identical to what this CLI has always printed), `json` (The machine-readable contract in this module). Default: `text` |
+
+`yidam source import [OPTIONS] <FILE>`
+
+| Argument or flag | Effect |
+|---|---|
+| `<FILE>` | A `.bib` file, or a CSL-JSON `.json` file |
+| `--from <FROM>` | The file's format, when its extension does not say. Values: `bibtex` (`.bib`, as BibTeX and BibLaTeX write it), `csl-json` (A CSL-JSON array, as Zotero and pandoc write it) |
+| `--force` | Replace the proposal branch when it already holds a different import |
+| `--dry-run` | Read and draft every record, and report; write nothing |
+| `--format <FORMAT>` | Values: `text` (Human-readable prose, byte-identical to what this CLI has always printed), `json` (The machine-readable contract in this module). Default: `text` |
+<!-- /GENERATED -->
 
 ### Following an address
 
@@ -3313,8 +4373,49 @@ evaluated in-process — there is no daemon, no sidecar, and no network.
 |---|---|
 | `policy check` | Compile every rule; report each decision and whether it is inherited or this repository's own. Exits 1 if a rule names a builtin this build does not carry, and 2 if a rule does not compile |
 | `policy eval --decision <name>` | Ask one decision about one situation. Reads the input as JSON from `--input <file>` or stdin; `--explain` names the rule that fired |
-| `policy gate <name>` | Ask a decision about *this repository* and exit 1 if it refuses. The form a workflow calls. With `--kind bundle` it also refuses a `.yidam/bundle.yiz` that says `uncommitted: true`, unless `--allow-uncommitted` is passed |
+| `policy gate` | Ask a decision about *this repository* and exit 1 if it refuses. The form a workflow calls. With `--kind bundle` it also refuses a `.yidam/bundle.yiz` that says `uncommitted: true`, unless `--allow-uncommitted` is passed |
 | `policy test` | Run every `test_*` rule in every `*_test.rego` |
+
+Each command's usage, arguments and flags are written from its `--help`:
+
+<!-- GENERATED: yidam usage group: The rules this repository writes about itself -->
+`yidam policy [OPTIONS] <COMMAND>`
+
+| Argument or flag | Effect |
+|---|---|
+| `--root <DIR>` | The corpus to act on. Defaults to `YIDAM_ROOT`, then to wherever this process started |
+
+`yidam policy check [OPTIONS]`
+
+| Argument or flag | Effect |
+|---|---|
+| `--format <FORMAT>` | Values: `text` (Human-readable prose, byte-identical to what this CLI has always printed), `json` (The machine-readable contract in this module). Default: `text` |
+
+`yidam policy eval [OPTIONS] --decision <DECISION>`
+
+| Argument or flag | Effect |
+|---|---|
+| `--decision <DECISION>` | `family/name` — see `yidam policy check` for the set |
+| `--input <INPUT>` | The decision input, as JSON. Reads stdin when absent |
+| `--explain` | Name every rule that fired, not just the verdict |
+| `--format <FORMAT>` | Values: `text` (Human-readable prose, byte-identical to what this CLI has always printed), `json` (The machine-readable contract in this module). Default: `text` |
+
+`yidam policy gate [OPTIONS] <DECISION>`
+
+| Argument or flag | Effect |
+|---|---|
+| `<DECISION>` | `family/name` — see `yidam policy check` for the set |
+| `--kind <KIND>` | Which computed artifact, for `disclose/derived`. Values: `index`, `embeddings`, `bundle` |
+| `--public` | This repository is publicly readable, for `disclose/at_rest`. Absent means private, which refuses nothing. In CI this is `github.event.repository.private`, which the runner already has — no API call, so the job stays hermetic. |
+| `--allow-uncommitted` | Accept a bundle whose manifest says `uncommitted: true`, for `--kind bundle`. `.yidam/bundle.yiz` is refused otherwise, where it is there: the commit it names does not hold its contents. |
+| `--format <FORMAT>` | Values: `text` (Human-readable prose, byte-identical to what this CLI has always printed), `json` (The machine-readable contract in this module). Default: `text` |
+
+`yidam policy test [OPTIONS]`
+
+| Argument or flag | Effect |
+|---|---|
+| `--format <FORMAT>` | Values: `text` (Human-readable prose, byte-identical to what this CLI has always printed), `json` (The machine-readable contract in this module). Default: `text` |
+<!-- /GENERATED -->
 
 `check`, `eval` and `test` need no repository. The default policy is compiled in. Somebody
 working out why a push was refused can ask without a checkout. `gate` is the exception. It builds
@@ -3383,6 +4484,41 @@ deciding *quietly*.
 | `bundle` * | Alias for `export --format bundle`, kept for compatibility *(no flags)* |
 | `schema` * | Emit JSON Schema for the corpus shapes into `.yidam/schemas/`. A file it did not write is left alone, and the run refuses; `--force` replaces it. `--settings` prints the editor `yaml.schemas` mapping instead |
 
+Each command's usage, arguments and flags are written from its `--help`:
+
+<!-- GENERATED: yidam usage group: Export -->
+`yidam export [OPTIONS]`
+
+| Argument or flag | Effect |
+|---|---|
+| `--root <DIR>` | The corpus to act on. Defaults to `YIDAM_ROOT`, then to wherever this process started |
+| `--format <FORMAT>` | Output format (use --list to see available formats and their status). Values: `bundle`, `web`, `rdf`, `graphml`, `sqlite`, `llms`, `warehouse` (RFC-0049: the ontology as a warehouse contract (DDL and `contract.json`), in BigQuery's dialect or, with `--dialect duckdb`, DuckDB's (RFC-0074)), `textql` (RFC-0049: Markdown and CSV for TextQL's git-synced Ontology folder) |
+| `--out <OUT>` | Output path (default: format-specific, e.g. .yidam/bundle.yiz for bundle; stdout for llms) |
+| `--webllm-model <MODEL_ID>` | WebLLM model id for the web format's chat panel (default: Llama-3.2-1B-Instruct) |
+| `--rdf-format <FORMAT>` | RDF serialization for the rdf format (default: both Turtle and JSON-LD). Values: `turtle`, `jsonld` |
+| `--token-budget <TOKENS>` | Approximate token budget for the llms format (1 token ≈ 4 chars; default: unlimited) |
+| `--force` | Overwrite generated files edited since the last export (warehouse, textql). A file yidam did not generate is never touched |
+| `--prefix <DIR>` | Where the folder sits in the TextQL repository, for the navigation row the textql format prints (default: the output folder's name) |
+| `--allow-breaking` | Write a breaking contract change (a removed or retyped column, a removed value) to ddl/&lt;dialect>/breaking/ for review instead of refusing it (warehouse) |
+| `--with-corpus` | Add the corpus's own nodes as the feed `corpus`: NDJSON rows, their load scripts and load.sh, under feeds/corpus/ (warehouse) |
+| `--dialect <DIALECT>` | SQL dialect for the warehouse format: bigquery or duckdb (default: bigquery). Values: `bigquery`, `duckdb` |
+| `--list` | List available export formats and their implementation status |
+
+`yidam bundle [OPTIONS]`
+
+| Argument or flag | Effect |
+|---|---|
+| `--root <DIR>` | The corpus to act on. Defaults to `YIDAM_ROOT`, then to wherever this process started |
+
+`yidam schema [OPTIONS]`
+
+| Argument or flag | Effect |
+|---|---|
+| `--root <DIR>` | The corpus to act on. Defaults to `YIDAM_ROOT`, then to wherever this process started |
+| `--settings` | Print the editor `yaml.schemas` mapping instead of writing schema files |
+| `--force` | Replace a schema file `yidam schema` did not write, rather than refusing the run. For files an earlier release wrote before it marked its output; a repository that compiles its own schemas into .yidam/schemas/ should not run this at all |
+<!-- /GENERATED -->
+
 `yidam export --list` reports each format and its implementation status in *your* build. That is
 the reliable answer, because two of the nine are feature-gated:
 
@@ -3424,6 +4560,47 @@ a `serve --mcp --http` that others can reach refuse the same way. See
 | `record` | What `serve --mcp` was asked, read from the record `[serve] record` keeps. Reads only, and exits 0 |
 | `record --node <id>` | The recorded calls that returned one node or asked for it by id, and how many more may have. Reads only, and exits 0 |
 | `record --fold` | Commits the record's new lines into `.yidam/consumption.json` as one `refresh:` commit, naming each question by a keyed digest. Commits nothing when nothing is new |
+
+Each command's usage, arguments and flags are written from its `--help`:
+
+<!-- GENERATED: yidam usage group: Serving the domain computer -->
+`yidam serve [OPTIONS]`
+
+| Argument or flag | Effect |
+|---|---|
+| `--root <DIR>` | The corpus to act on. Defaults to `YIDAM_ROOT`, then to wherever this process started |
+| `--mcp` | Serve MCP over stdio — the agent surface. In the light default; `retrieve` fuses vector and keyword rankings, or degrades to keyword search without an index |
+| `--lsp` | Serve LSP over stdio — the editor surface. In the light default |
+| `--profile <NAME>` | Serve a profile's tools instead of the canonical ones (RFC-0027). `openai` serves `search` and `fetch`, for ChatGPT deep research and company knowledge. A rendering of `retrieve` and `get_node`, not a second implementation; every canonical tool refuses with `not-in-profile`. Read-only, so a corpus declaring `[serve] act = true` is refused. Needs a public base. Values: `openai` (`search` and `fetch`, for ChatGPT deep research and company knowledge) |
+| `--public-base <URL>` | The absolute URL every `url` a profile renders sits under, for this run. Overrides a top-level `public_base` in `.yidam/config.toml`. A loopback base such as `http://localhost:8787` is accepted, so a tunnel or a local test needs no deployment. |
+| `--tools <NAMES>` | Serve only these canonical tools, comma-separated, for this run (#2442). Every other canonical tool refuses with `not-in-profile`, and the handshake lists the ones served. Overrides `[serve] tools` in `.yidam/config.toml`. A consulting repository needs only `retrieve,get_node,open_questions`. |
+| `--http` | Serve MCP over HTTP instead of stdio — the remote agent surface (#423). Every platform that reaches a corpus by URL needs this; none of them can spawn a subprocess on someone else's machine. It serves the tiers the server declares; `act` needs RFC-0029's conditions, loopback bind among them. One corpus. With no token it authenticates nobody; set YIDAM_SERVE_TOKEN or `--token-file` to require one. |
+| `--bind <BIND>` | IP address to bind `--http` to; a name such as `localhost` is refused. Defaults to loopback, which the MCP spec asks for: a server on 0.0.0.0 is reachable by anything on the network, and this one authenticates nobody. Any other address prints a warning naming the tools it exposes. Default: `127.0.0.1` |
+| `--port <PORT>` | Port for `--http`. Default: `8787` |
+| `--allow-origin <URL>` | A browser origin that may reach `--http`. Repeatable. The spec requires Origin validation against DNS rebinding, where a page on another site drives a server bound to localhost. A request carrying no Origin — curl, and every server-to-server client — is not a cross-origin request and passes without this flag. |
+| `--token-file <PATH>` | A file holding the bearer token `--http` requires on every request. Or set YIDAM_SERVE_TOKEN; not both. There is no flag taking the token itself, because argv is visible in `ps` and in shell history. A token does not lift the loopback rule for `[serve] act`. |
+| `--oauth <PATH>` | A TOML file naming the OAuth issuer whose access tokens `--http` accepts. yidam is the resource server and never issues a token. The file names this server's `resource`, the `issuer` and its `jwks_uri`. Not with a static token. |
+| `--drafts` | Leave what `propose` drafts in `--vault-url`, for `yidam cluster land --drafts` to land. For a server other machines reach. Each call drafts as the person `[serve.oauth.authors]` maps its verified subject to. The server writes no branch and holds no git key, and it does not serve `doubt`. The corpus must declare `[serve] act`. |
+| `--bundle <DIGEST|PATH>` | Serve a bundle instead of a checkout: a file, or its sha256 to fetch from `--vault-url`. Either a `.yiz` or the branch bundle `yidam cluster pin` makes. It is unpacked into scratch and served read-only, unless `--drafts` is given with a branch bundle. A digest is verified before anything is unpacked. |
+| `--vault-url <URL>` | The vault a `--bundle` digest is fetched from and `--drafts` are left in — `file:///path` or `s3://bucket/prefix` |
+| `--vault <NAME>` | The vault's name, which decides which credential variables are read. Default: `default` |
+| `--announce` | [experimental] Announce this server to other programs you run, whatever its bind (RFC-0104). A server on loopback announces without this. It writes one file in a directory only you can read, naming its endpoint, corpus, pid, version and whether it needs a token, and never the token. `serve --list` reads those files. |
+| `--no-announce` | [experimental] Do not announce this server. Overrides `[serve] announce` and YIDAM_SERVE_ANNOUNCE |
+| `--list` | [experimental] List the `serve --http` servers you are running on this machine, and serve nothing. Each announced server is asked whether it is still there. One that is gone is reported as stale and its file removed. `--format json` is for a program. |
+| `--format <FORMAT>` | [experimental] Output format. `json` emits the machine-readable report contract (RFC-0016); `text` is unchanged and remains the default. Values: `text` (Human-readable prose, byte-identical to what this CLI has always printed), `json` (The machine-readable contract in this module). Default: `text` |
+| `--vault-region <REGION>` | The S3 region, where `--vault-url` is an S3 one |
+| `--vault-endpoint <URL>` | An S3-compatible endpoint, for a store that is not AWS |
+| `--vault-path-style` | Address the bucket in the path rather than the host, for endpoints that need it |
+
+`yidam record [OPTIONS]`
+
+| Argument or flag | Effect |
+|---|---|
+| `--fold` | Commit the file's new lines into `.yidam/consumption.json` as a `refresh:` commit |
+| `--node <ID>` | List the recorded calls that returned this node or asked for it, and count the ones that cannot be told |
+| `--root <DIR>` | The corpus to act on. Defaults to `YIDAM_ROOT`, then to wherever this process started |
+| `--format <FORMAT>` | Output format. `json` emits the machine-readable report contract (RFC-0016); `text` is unchanged and remains the default. Values: `text` (Human-readable prose, byte-identical to what this CLI has always printed), `json` (The machine-readable contract in this module). Default: `text` |
+<!-- /GENERATED -->
 
 **`--root <DIR>` matters most here**, and `serve` is where it started (#421). A client
 configures a command line, not a working directory. Without the flag the corpus depends on
@@ -3503,6 +4680,30 @@ them. Losing it gives repeat questions new ids. See
 |---|---|
 | `bench` | The committed goal set: anchored traversal against flat retrieval. `--budget`, `--scaling`, `--write`, `--corpus`, `--keyword` |
 | `fit` | Where each class and its instances have parted: what is authored and not declared, and declared and not used. Then what was asked for and is not modeled. `--class` |
+
+Each command's usage, arguments and flags are written from its `--help`:
+
+<!-- GENERATED: yidam usage group: Measuring the corpus -->
+`yidam bench [OPTIONS]`
+
+| Argument or flag | Effect |
+|---|---|
+| `--root <DIR>` | The corpus to act on. Defaults to `YIDAM_ROOT`, then to wherever this process started |
+| `--budget <BUDGET>` | The flat arm's budget — `retrieve`'s `k`, defaulting to the 5 `serve --mcp` uses. Default: `5` |
+| `--scaling` | Measure the arms that are functions of N over generated corpora, rather than this repository's corpus. Needs no index: the flat arm is constant in N and is excluded by argument |
+| `--keyword` | Measure keyword search: every arm runs on it, index or not, and needs no model. Reports scores and never fails on them; not comparable with a run without it |
+| `--write <DIR>` | With `--scaling`: write generated corpora as git repositories, each in its own directory under DIR, and measure nothing. For timing a command at a size |
+| `--corpus <NAME>` | With `--write`: the generated corpus to write, or the set of them. Default: `table` |
+| `--format <FORMAT>` | Output format. `json` emits the machine-readable report contract (RFC-0016); `text` is unchanged and remains the default. Values: `text` (Human-readable prose, byte-identical to what this CLI has always printed), `json` (The machine-readable contract in this module). Default: `text` |
+
+`yidam fit [OPTIONS]`
+
+| Argument or flag | Effect |
+|---|---|
+| `--root <DIR>` | The corpus to act on. Defaults to `YIDAM_ROOT`, then to wherever this process started |
+| `--format <FORMAT>` | Output format. `json` emits the machine-readable report contract (RFC-0016); `text` is unchanged and remains the default. Values: `text` (Human-readable prose, byte-identical to what this CLI has always printed), `json` (The machine-readable contract in this module). Default: `text` |
+| `--class <NAME>` | Report one class instead of every class the corpus owns |
+<!-- /GENERATED -->
 
 `--scaling` measures the arms that are functions of N, over generated corpora rather than this
 repository's own. It needs no index. The flat arm is constant in N, and is excluded by argument
@@ -3656,12 +4857,116 @@ Calls from an older yidam kept no reason, and are counted apart. The section is 
 | Command | What it does |
 |---|---|
 | `init` * | Write the smallest runnable corpus into the repository you are standing in. `--class` (repeatable), or `--example <name>` for a worked corpus, committed |
-| `clone <target>` * | Copy the template into a new directory and `git init` it. Target must not exist |
-| `overlay <target>` * | Add yidam infrastructure to an existing git repo. `--backfill`, `--backfill-ref` |
+| `clone` * | Copy the template into a new directory and `git init` it. Target must not exist |
+| `overlay` * | Add yidam infrastructure to an existing git repo. `--backfill`, `--backfill-ref` |
 | `backfill` * | Write a decision record for each epistemic commit in history. `--since` |
-| `import notes <dir>` * | Draft a node of `--class` per Markdown note in a folder, on a `propose/import/…` branch. The checkout is not touched. `--dry-run` writes nothing; `--force` replaces an earlier import's branch. Exits nonzero if a note was refused |
-| `tonpa <sub>` * | Manage bundle dependencies in `.yidam/tonpa/`. **Needs `tonpa`** (a default) |
+| `import notes` * | Draft a node of `--class` per Markdown note in a folder, on a `propose/import/…` branch. The checkout is not touched. `--dry-run` writes nothing; `--force` replaces an earlier import's branch. Exits nonzero if a note was refused |
+| `tonpa` * | Manage bundle dependencies in `.yidam/tonpa/`. **Needs `tonpa`** (a default) |
 | `vendor status` | The yidam commit this repository is pinned to, and whether its origin has a newer release. `--ref <ref>`, `--root`, `--format json` |
+
+Each command's usage, arguments and flags are written from its `--help`:
+
+<!-- GENERATED: yidam usage group: Deriving and maintaining a repository -->
+`yidam init [OPTIONS]`
+
+| Argument or flag | Effect |
+|---|---|
+| `--class <NAME>` | A class to declare; repeat for each. Defaults to `concept` and `observation` |
+| `--example <NAME>` | Write a worked example corpus instead, and commit it; `streamflow` is the quickstart's |
+
+`yidam clone [OPTIONS] <TARGET>`
+
+| Argument or flag | Effect |
+|---|---|
+| `<TARGET>` | Directory to create (must not already exist) |
+| `--ref <REF>` | Copy the template at this tag, branch or commit of the checkout, not at its newest release. `HEAD` is the commit the checkout is on; uncommitted changes are left out |
+
+`yidam overlay [OPTIONS] <TARGET>`
+
+| Argument or flag | Effect |
+|---|---|
+| `<TARGET>` | Root of an existing git repository |
+| `--ref <REF>` | Copy the template at this tag, branch or commit of the checkout, not at its newest release. `HEAD` is the commit the checkout is on; uncommitted changes are left out |
+| `--backfill` | Scan the repo's git history and write a decision record into .yidam/decisions/ for each epistemic commit (heuristic verb classification; corpus nodes are not extracted) |
+| `--backfill-ref <REF>` | Only scan history reachable from HEAD but not from this ref (e.g. v1.0.0, main~100) |
+
+`yidam backfill [OPTIONS]`
+
+| Argument or flag | Effect |
+|---|---|
+| `--since <REF>` | Only scan history reachable from HEAD but not from this ref (e.g. v1.0.0, main~100) |
+
+`yidam import [OPTIONS] <COMMAND>`
+
+| Argument or flag | Effect |
+|---|---|
+| `--root <DIR>` | The corpus to act on. Defaults to `YIDAM_ROOT`, then to wherever this process started |
+
+`yidam import notes [OPTIONS] --class <CLASS> <DIR>`
+
+| Argument or flag | Effect |
+|---|---|
+| `<DIR>` | The folder of notes. Read at any depth; files that are not `.md` are skipped |
+| `--class <CLASS>` | The class every note becomes. It must be one the corpus declares |
+| `--force` | Replace the proposal branch when it already holds a different import |
+| `--dry-run` | Read and draft every note, and report; write nothing |
+| `--format <FORMAT>` | Values: `text` (Human-readable prose, byte-identical to what this CLI has always printed), `json` (The machine-readable contract in this module). Default: `text` |
+
+`yidam tonpa [OPTIONS] <COMMAND>`
+
+| Argument or flag | Effect |
+|---|---|
+| `--root <DIR>` | The corpus to act on. Defaults to `YIDAM_ROOT`, then to wherever this process started |
+
+`yidam tonpa add [OPTIONS] <SOURCE>`
+
+| Argument or flag | Effect |
+|---|---|
+| `<SOURCE>` | Bundle URL (https://...), GitHub shorthand (org/repo[@tag]), or a sibling repository path (../sibling), optionally pinned to a commit (../sibling@&lt;sha>) |
+| `--name <NAME>` | Override the package name derived from the URL |
+| `--export <EXPORT>` | A file in a pinned path dependency's repository to read at the pin, unpack to .yidam/tonpa/&lt;name>/export/ and lock |
+| `--remote <REMOTE>` | A git URL that holds a pinned path dependency's commit, for `tonpa install` to fetch it from on a machine with no sibling at the path, such as a CI runner |
+
+`yidam tonpa install`
+
+`yidam tonpa remove <NAME>`
+
+| Argument or flag | Effect |
+|---|---|
+| `<NAME>` | Package name to remove |
+
+`yidam tonpa list`
+
+`yidam tonpa status`
+
+`yidam tonpa verify`
+
+`yidam tonpa update [NAME]`
+
+| Argument or flag | Effect |
+|---|---|
+| `[NAME]` | Package name to update (omit to update all) |
+
+`yidam tonpa split [OPTIONS] <CLASS>...`
+
+| Argument or flag | Effect |
+|---|---|
+| `<CLASS>...` | The classes to move. Every instance of a named class moves, and no other does |
+| `--dry-run` | Report only. Required: the split that moves files is not built |
+| `--into <DIR>` | Where the new corpus would be written. Optional on a dry run, which reports whether it exists |
+| `--as <SIDE>` | Which side depends on the other, and so holds the seams: `dependent` for the new corpus, `dependency` for this one. Required, with no default. Values: `dependent` (The new corpus depends on the origin, and holds every seam), `dependency` (The origin depends on the new corpus, and holds every seam) |
+| `--format <FORMAT>` | Output format. `json` emits the machine-readable report contract (RFC-0016); `text` is unchanged and remains the default. Values: `text` (Human-readable prose, byte-identical to what this CLI has always printed), `json` (The machine-readable contract in this module). Default: `text` |
+
+`yidam vendor <COMMAND>`
+
+`yidam vendor status [OPTIONS]`
+
+| Argument or flag | Effect |
+|---|---|
+| `--ref <REF>` | Compare the pin with this tag, branch or commit, not the newest `cli/v*` release |
+| `--root <DIR>` | The corpus to act on. Defaults to `YIDAM_ROOT`, then to wherever this process started |
+| `--format <FORMAT>` | Output format. `json` emits the machine-readable report contract (RFC-0016); `text` is unchanged and remains the default. Values: `text` (Human-readable prose, byte-identical to what this CLI has always printed), `json` (The machine-readable contract in this module). Default: `text` |
+<!-- /GENERATED -->
 
 `init` is the one of these that runs anywhere. `clone` and `overlay` copy the template out of
 the yidam checkout the shell is standing in. In your own project neither of them does anything.

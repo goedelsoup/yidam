@@ -56,6 +56,7 @@ mod closed_stderr;
 mod cluster_run;
 mod codex_plugin;
 mod cohort;
+mod command_roster;
 mod commit_registers;
 mod computed_signals;
 mod conformance_cases;
