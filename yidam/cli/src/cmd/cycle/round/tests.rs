@@ -403,3 +403,99 @@ fn the_brief_fits_its_budget_and_says_what_it_cut() {
     // And with no record, the brief says so rather than going quiet about it.
     assert!(roomy.contains("no round is recorded"), "{roomy}");
 }
+
+/// A report with something under every heading: acts, a delta, findings that block and refs in
+/// flight. The last two are the lines a cut used to take first.
+fn busy() -> (tempfile::TempDir, CycleReport, Round) {
+    let tmp = repo();
+    let (mut r, now) = round(tmp.path(), SINCE);
+    r.blocked = (0..7)
+        .map(|i| crate::cmd::cycle::Blocked {
+            gate: "lint",
+            check: "isolated".to_string(),
+            node: Some(format!(".yidam/corpus/concept/stray{i}.yml")),
+            detail: String::new(),
+            remedy: String::new(),
+        })
+        .collect();
+    r.in_flight = (0..2)
+        .map(|i| crate::cmd::cycle::InFlight {
+            name: format!("q{i}"),
+            ref_name: format!("vipassana/q{i}"),
+            owner: String::new(),
+            started: String::new(),
+            commits: 1,
+        })
+        .collect();
+    (tmp, r, now)
+}
+
+/// #3258: a brief whose text fits its budget is printed whole. The note about what was left out
+/// used to be reserved before anything was, and so cut a brief it had no reason to be in.
+#[test]
+fn a_brief_that_fits_exactly_is_printed_whole() {
+    let (_tmp, r, now) = busy();
+    let whole = render_brief(&r, &now, 5000, &[]);
+    assert!(!whole.contains("more line(s)"), "{whole}");
+
+    let exact = whole.len().div_ceil(4);
+    assert_eq!(render_brief(&r, &now, exact, &[]), whole);
+
+    let cut = render_brief(&r, &now, exact - 1, &[]);
+    assert!(cut.contains("more line(s)"), "{cut}");
+    assert!(cut.len() <= (exact - 1) * 4, "{} bytes:\n{cut}", cut.len());
+}
+
+/// #3258: whatever a cut takes, the brief says whether a gate would fail and what is in flight,
+/// and its count of what it left out is the number of lines missing.
+#[test]
+fn a_cut_brief_still_says_what_blocks_and_what_is_in_flight() {
+    let (_tmp, r, now) = busy();
+    let whole = render_brief(&r, &now, 5000, &[]);
+    let exact = whole.len().div_ceil(4);
+    for budget in 80..exact {
+        let text = render_brief(&r, &now, budget, &[]);
+        assert!(text.len() <= budget * 4, "over {budget}:\n{text}");
+        for line in ["blocking: 7", "in flight: 2"] {
+            assert!(text.lines().any(|l| l == line), "{budget}: {line}\n{text}");
+        }
+        let left = whole.lines().count() + 1 - text.lines().count();
+        assert!(text.contains(&format!("({left} more line(s)")), "{text}");
+    }
+
+    // The clean answers are kept too: that nothing blocks is the news.
+    let clean = CycleReport {
+        blocked: vec![],
+        in_flight: vec![],
+        ..r
+    };
+    let text = render_brief(&clean, &now, 80, &[]);
+    assert!(text.contains("more line(s)"), "{text}");
+    assert!(
+        text.contains("\nblocking: nothing\nin flight: nothing\n"),
+        "{text}"
+    );
+}
+
+/// #3258: a planner's refusal that runs to a paragraph is given whole where there is room, since it
+/// can end with the command to run, and by its first line before any other line is cut for it.
+#[test]
+fn an_unread_plan_is_shortened_before_anything_is_cut_for_it() {
+    let (_tmp, mut r, now) = busy();
+    r.stale_steps_unread = Some("`a` cannot run.\n  Its reason.\n  Run `b`".into());
+    let whole = render_brief(&r, &now, 5000, &[]);
+    assert!(whole.contains("(steps unread: `a` cannot run.\n  Its reason.\n  Run `b`)\n"));
+    assert_eq!(render_brief(&r, &now, whole.len().div_ceil(4), &[]), whole);
+
+    let short = render_brief(&r, &now, whole.len().div_ceil(4) - 1, &[]);
+    let expected = whole.replace("\n  Its reason.\n  Run `b`)", " …)");
+    assert_eq!(short, expected, "nothing else is cut, and no note is added");
+
+    // A refusal of one line has nothing to shorten.
+    r.stale_steps_unread = Some("HEAD is detached".into());
+    let text = render_brief(&r, &now, 5000, &[]);
+    assert!(
+        text.contains("\n  (steps unread: HEAD is detached)\n"),
+        "{text}"
+    );
+}
