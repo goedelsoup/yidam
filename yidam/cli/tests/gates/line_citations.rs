@@ -312,8 +312,8 @@ fn resolve_code(lang: Lang, path: &str, lines: &[&str], symbol: &str) -> Option<
     for &(lo, hi) in &ranges {
         // A scope's own opening line is not inside it.
         let from = if scoped { lo + 1 } else { lo };
-        for i in from..=hi {
-            let t = lines[i].trim();
+        for (i, line) in lines.iter().enumerate().take(hi + 1).skip(from) {
+            let t = line.trim();
             if declared(lang, t).is_some_and(|(name, _)| name == *last) {
                 items.push(i);
             } else if scoped && is_member(t, last) {
