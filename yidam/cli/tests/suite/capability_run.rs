@@ -2958,13 +2958,31 @@ fn a_step_running(script: &str, declaration: &str) -> (Example, String) {
 /// A smoke journey, so the Windows job runs it. There the step's own process is killed and the
 /// `sleep` it started runs on, which is the narrower promise `docs/cli-reference.md` states. The
 /// sleep is short for that reason.
+///
+/// The run's stderr goes to a file and not to a pipe. On Windows a process inherits every
+/// inheritable handle of the one that starts it, so the surviving `sleep` holds whatever pipe
+/// `yidam` was given. A caller reading that pipe to its end waits for the sleep, though `yidam`
+/// has exited: the first run of this test on Windows measured 45 s that way.
 #[test]
 fn journey_smoke_a_step_past_its_declared_deadline_is_killed_and_named() {
     let (e, step) = a_step_running("sleep 45\n", "\ndeadline_seconds = 1");
     let before = git(&e.path(), &["rev-parse", "HEAD"]);
+    let said = tempfile::NamedTempFile::new().expect("a file for the run's stderr");
     let start = std::time::Instant::now();
-    let (out, err, code) = e.run(&["run", &step]);
+    let status = common::yidam()
+        .current_dir(e.path())
+        .args(["run", &step])
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::null())
+        .stderr(said.reopen().expect("reopening the stderr file"))
+        .status()
+        .expect("running yidam");
     let took = start.elapsed();
+    let (out, err, code) = (
+        String::new(),
+        std::fs::read_to_string(said.path()).expect("reading the run's stderr"),
+        status.code().unwrap_or(-1),
+    );
     assert_eq!(
         code, 2,
         "a step that timed out is a run that could not finish:\n{out}{err}"

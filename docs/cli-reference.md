@@ -2105,6 +2105,8 @@ two seconds later. It needs `sh`.
 
 On Windows there is no group and no watcher. The step's own process is killed at the deadline.
 What it started runs on. The run still fails at the deadline, and does not wait for those.
+They inherit the pipe `yidam run` writes to, if it has one. A program reading that pipe to its
+end waits for them.
 
 `deadline_seconds` is a whole number of seconds above zero. Any other value is refused when the
 manifest loads. A typed calculator is no process, so it may not declare one. Its `calls` budget
