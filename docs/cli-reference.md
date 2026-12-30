@@ -1535,6 +1535,29 @@ record of what they touched.
 | `pins` | Pin each `file` location to the commit its entry's prose dates a read at |
 | `used-by` | Delete every catalog entry's `used-by:` list, and record what it named that cites nothing |
 
+The last seven change no class. Each is a **one-time lift**. It moves a corpus off a shape an
+earlier release wrote, and a corpus runs it once. `scaffold` is the exception in part, because its
+`--entry` installs stay.
+
+A lift is carried for twelve minor releases, counting the one that introduced it. The next minor
+release drops it. Every lift in the table reaches the end of that window by `cli/v0.39.0`. Run any
+your corpus still needs before you upgrade past the `0.38` series.
+
+| Lift | Introduced in |
+|---|---|
+| `references` | `cli/v0.12.0` |
+| `findings` | `cli/v0.13.0` |
+| `routes` | `cli/v0.16.0` |
+| `scaffold`, the `ci.yml` and `CLAUDE.md` regions | `cli/v0.17.0` |
+| `locations` | `cli/v0.19.0` |
+| `scaffold`, the hooks in `.claude/settings.json` | `cli/v0.24.0` |
+| `pins` | `cli/v0.27.0` |
+| `used-by` | `cli/v0.27.0` |
+
+After a lift is dropped, `yidam doctor` reads the release your `.yidam.toml` pins. Its `retired`
+check names the last release that carried the lift. Install that release, run the lift, commit,
+and upgrade again. [Versioning](versioning.md) states the rule.
+
 `retype` converts an instance value where the two types differ only in how the value is
 written. A `number` is an unquoted YAML number. So retyping to `number` unquotes `"24"`, and
 retyping to `string` quotes a bare `24`. Each is a repair `property-type` already names. A value
