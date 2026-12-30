@@ -276,7 +276,7 @@ the original design put all three in the CLI.
   right about `serve` and wrong about the five report commands this design spawns — `lint`,
   `graph`, `graph-check`, `status`, `open-questions` — which resolved by
   `git rev-parse --show-toplevel` from the working directory
-  ([`git/mod.rs:915-920`](../../yidam/cli/src/git/mod.rs#L915-L920): *"rev-parse", "--show-toplevel"*). They take `--root` since #918
+  ([`git/mod.rs:980-985`](../../yidam/cli/src/git/mod.rs#L980-L985): *"rev-parse", "--show-toplevel"*). They take `--root` since #918
   (cli/v0.16.0), and the surface passes it since #1012; a pinned binary older than that is
   asked again without the flag. See [§ A corpus inside a corpus](#a-corpus-inside-a-corpus).
 - **Loopback only, and not configurable.** The original offered `--bind` for a container; this

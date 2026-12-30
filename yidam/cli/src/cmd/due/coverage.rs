@@ -413,9 +413,15 @@ fn read_pin(
         path: file.clone(),
         contents: true,
     };
+    let unread = |why: String| format!("`{entry}`'s pin ({what}) could not be read: {why}");
     let answer = pins::resolve(&dir, &[query])
-        .and_then(|a| a.into_iter().next())
-        .ok_or_else(|| format!("`{entry}`'s pin ({what}) could not be read: git did not run"))?;
+        .map_err(|why| unread(crate::yaml_text::one_line(&why.to_string())))?
+        .into_iter()
+        .next()
+        .ok_or_else(|| unread("git did not answer".to_string()))?;
+    if let pins::Lookup::Unread(why) = answer.object {
+        return Err(unread(why));
+    }
     let Some(text) = answer.text else {
         return Err(format!(
             "`{entry}`'s pin names {what}, which git does not hold; `yidam lint` says why"

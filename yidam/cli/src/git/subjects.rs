@@ -98,6 +98,47 @@ pub(crate) fn try_read_subjects(root: &Path) -> anyhow::Result<Vec<Subject>> {
     subjects_of(root, &[])
 }
 
+/// [`read_subjects`], or why git could not read `range` (#3138).
+pub(crate) fn try_read_range(root: &Path, range: Option<&str>) -> anyhow::Result<Vec<Subject>> {
+    subjects_of(root, range.as_slice()).map_err(|why| super::said("log", &why))
+}
+
+/// What git says of a `range` that names nothing here, or `None` where it names something or
+/// git could not look (#3138).
+///
+/// Asked before the range is read, because a name that is wrong is the caller's to correct and
+/// git failing is not. `--` keeps a file's name from being read as one.
+pub(crate) fn unknown_range(root: &Path, range: &str) -> Option<String> {
+    let out = crate::git::Git::new(root)
+        .args(["log", "--max-count=0", "--format=", range, "--"])
+        .output()
+        .ok()
+        .filter(|out| !out.status.success())?;
+    let heard = String::from_utf8_lossy(&out.stderr);
+    let words = heard.lines().find_map(|l| l.strip_prefix("fatal: "))?;
+    [
+        "bad revision",
+        "bad object",
+        "Invalid revision range",
+        "unrecognized argument",
+    ]
+    .iter()
+    .any(|w| words.starts_with(w))
+    .then(|| words.trim().to_string())
+}
+
+/// Refuse a `--range` that names nothing here, which used to read as a range of no commits.
+pub(crate) fn refuse_unknown_range(root: &Path, range: Option<&str>) -> anyhow::Result<()> {
+    let Some((range, words)) = range.and_then(|r| Some((r, unknown_range(root, r)?))) else {
+        return Ok(());
+    };
+    let hint = match crate::git::is_shallow(root) {
+        true => ". This is a shallow clone; fetch the full history to read it",
+        false => "",
+    };
+    anyhow::bail!("`--range {range}` names no commits in this repository: git says {words}{hint}")
+}
+
 /// [`read_subjects`] over the ancestry of several revisions, which is what a merge has.
 ///
 /// A log git could not read is no commits here.

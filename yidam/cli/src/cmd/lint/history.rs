@@ -544,10 +544,13 @@ impl Frame<'_> {
 /// `yidam replay` prints — are folds over it, so they cannot come to disagree about what the
 /// graph looked like on a given day.
 ///
-/// A history git could not read is replayed as far as it was read, and nothing says so:
-/// [`Walk::partial`].
-pub(crate) fn replay(root: &Path, frame: impl FnMut(Frame<'_>)) {
-    fold(&Walk::partial(root), &[], frame);
+/// A history git could not read is an error and no frame is made of it (#3138). Where there is
+/// none to read there are no frames.
+pub(crate) fn replay(root: &Path, frame: impl FnMut(Frame<'_>)) -> Result<()> {
+    if let Some(walk) = super::unread::asked(root, Walk::read(root).map(Some))? {
+        fold(&walk, &[], frame);
+    }
+    Ok(())
 }
 
 /// What git said of the corpus's history: every commit that touched it, and each revision of a
@@ -559,7 +562,6 @@ struct Walk {
 
 impl Walk {
     /// The whole of it, or why git could not read it (#3106).
-    #[cfg(test)]
     fn read(root: &Path) -> Result<Self> {
         let commits = change_stream(root)?;
         let blobs = blobs(root, &Self::revisions(&commits))?;
@@ -751,11 +753,13 @@ fn fold(walk: &Walk, live: &[crate::corpus::Class], mut frame: impl FnMut(Frame<
 ///
 /// One subprocess, and the same `git log` the replay already runs — this is the shas of
 /// that walk without the blobs.
-pub fn corpus_commits(root: &Path) -> Vec<String> {
+#[cfg(test)]
+pub(crate) fn corpus_commits(root: &Path) -> Vec<String> {
     read_corpus_commits(root).unwrap_or_default()
 }
 
-/// [`corpus_commits`], or why git could not list them (#3106).
+/// [`corpus_commits`], or why git could not list them (#3106). What decides anything asks this
+/// one: an empty list here is a repository with no history.
 pub(crate) fn read_corpus_commits(root: &Path) -> Result<Vec<String>> {
     Ok(change_stream(root)?.into_iter().map(|c| c.sha).collect())
 }
@@ -780,32 +784,33 @@ pub(crate) struct Landing {
 }
 
 /// The first commit to touch a class file and the last. `None` where none ever has.
-pub(crate) fn class_landings(root: &Path) -> Option<(Landing, Landing)> {
-    let mut touched = change_stream(root)
-        .unwrap_or_default()
+pub(crate) fn class_landings(root: &Path) -> Result<Option<(Landing, Landing)>> {
+    let mut touched = change_stream(root)?
         .into_iter()
         .filter(|c| c.changes.iter().any(|x| is_class(&x.path)))
         .map(|c| Landing {
             sha: c.sha,
             ts: c.ts,
         });
-    let first = touched.next()?;
+    let Some(first) = touched.next() else {
+        return Ok(None);
+    };
     let last = touched.next_back().unwrap_or_else(|| first.clone());
-    Some((first, last))
+    Ok(Some((first, last)))
 }
 
 /// How many corpus-touching commits `HEAD` holds that `sha` does not.
 ///
 /// A range and not a position in [`corpus_commits`]: `sha` need not have touched the corpus,
 /// and a commit on a branch merged after it is one it did not see, wherever its date falls.
-pub(crate) fn corpus_commits_after(root: &Path, sha: &str) -> Option<usize> {
-    crate::git::Git::new(root)
+pub(crate) fn corpus_commits_after(root: &Path, sha: &str) -> Result<usize> {
+    let counted = crate::git::Git::new(root)
         .args(["rev-list", "--count"])
         .rev(format!("{sha}..HEAD"))
         .paths([".yidam/corpus"])
-        .try_run()?
-        .parse()
-        .ok()
+        .run()
+        .map_err(|why| super::unread::said("rev-list", &why))?;
+    Ok(counted.parse()?)
 }
 
 /// What the replay in [`review_landings`] holds for one path under `.yidam/decisions`.
@@ -828,22 +833,21 @@ struct Held {
 pub(crate) fn review_landings(
     root: &Path,
     records: &[&crate::corpus::DecisionRecord],
-) -> Vec<Option<Landing>> {
+) -> Result<Vec<Option<Landing>>> {
     if records.is_empty() {
-        return Vec::new();
+        return Ok(Vec::new());
     }
     // `-m`, because `git log` prints no changes for a merge and a review can be written in
     // one. It repeats what the branches brought, which the replay already holds, and
     // `--topo-order` is what puts their commits before the merge.
-    let commits =
-        changes_under(root, ".yidam/decisions", &["-m", "--topo-order"]).unwrap_or_default();
-    let blobs: std::collections::BTreeSet<String> = commits
+    let commits = changes_under(root, ".yidam/decisions", &["-m", "--topo-order"])?;
+    let ids: std::collections::BTreeSet<String> = commits
         .iter()
         .flat_map(|c| &c.changes)
         .filter(|x| x.status != b'D')
         .map(|x| x.blob.clone())
         .collect();
-    let texts = read_blobs(root, &blobs.into_iter().collect::<Vec<_>>());
+    let texts = blobs(root, &ids.into_iter().collect::<Vec<_>>())?;
 
     let mut held: HashMap<String, Held> = HashMap::new();
     for (at, c) in commits.iter().enumerate() {
@@ -885,7 +889,7 @@ pub(crate) fn review_landings(
 
     // The working tree is one more step of the replay, so a move not yet committed keeps its
     // date and a copy not yet committed has none.
-    records
+    Ok(records
         .iter()
         .map(|r| {
             let marked = match held.get(&r.rel) {
@@ -897,7 +901,7 @@ pub(crate) fn review_landings(
             };
             marked.map(|(_, landing)| landing)
         })
-        .collect()
+        .collect())
 }
 
 /// The date a record answering to `id` brings from the path it was moved from: the path most
@@ -1838,7 +1842,7 @@ mod tests {
         );
 
         let mut seen: Option<HashMap<String, Expectation>> = None;
-        replay(root, |f| seen = Some(f.expectations.clone()));
+        replay(root, |f| seen = Some(f.expectations.clone())).unwrap();
         let e = seen.expect("the replay visited the commit");
         assert_eq!(e.get("concept"), None, "{e:?}");
         assert_eq!(e.get("gauge"), Some(&Expectation::Cited), "{e:?}");
@@ -2448,7 +2452,8 @@ mod tests {
             }
             present = f.text.keys().cloned().collect();
             frames += 1;
-        });
+        })
+        .unwrap();
         since
             .into_iter()
             .map(|(node, (sha, ts, first))| {
