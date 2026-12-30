@@ -1088,6 +1088,27 @@ pub(crate) fn plan(
     Ok((peers, asks))
 }
 
+/// Stop where a later yidam wrote the receipt of a peer this gather would ask (#3292).
+///
+/// Asked once the plan is known, so no peer is asked and no pod starts for an answer that could
+/// not be recorded. The proposal for this head is read too, which `--force` replaces. A dry run
+/// writes no receipt, so it is not held to this.
+fn refuse_later_receipts(root: &Path, name: &str, asks: &[Ask]) -> Result<()> {
+    if asks.is_empty() {
+        return Ok(());
+    }
+    let (_, short) = write::head(root)?;
+    let names: Vec<String> = ["HEAD".to_string(), branch_for(name, &short)]
+        .iter()
+        .flat_map(|rev| {
+            asks.iter()
+                .map(move |ask| format!("{rev}:{}", Receipt::path(&receipt_step(name, &ask.peer))))
+        })
+        .collect();
+    let pin = crate::newer::PinAt::Disk(root.to_path_buf());
+    crate::cmd::run::refuse_later(root, &names, "no peer was asked", &pin)
+}
+
 /// Ask one peer from a root where it is unpacked under `.yidam/tonpa/<peer>/`.
 ///
 /// **Never fails.** Every way asking can go wrong is an outcome for this peer; an asker that
@@ -1249,8 +1270,17 @@ pub(crate) fn settle(
 }
 
 /// The plan, asked in this process against what is unpacked here.
-fn survey(root: &Path, name: &str, spec: &Spec, query: &lang::Query) -> Result<Settled> {
+fn survey(
+    root: &Path,
+    name: &str,
+    spec: &Spec,
+    query: &lang::Query,
+    dry_run: bool,
+) -> Result<Settled> {
     let (peers, asks) = plan(root, name, spec, query, Mode::Local)?;
+    if !dry_run {
+        refuse_later_receipts(root, name, &asks)?;
+    }
     let deps = citations::installed(root)?;
     let foreign: BTreeMap<String, Foreign> = Graph::foreign(root)?
         .into_iter()
@@ -1621,6 +1651,7 @@ pub(crate) fn gather_at(
     let local = Graph::load(root);
     let (spec, query) = load(root, name, &local)?;
     let (peers, asks) = plan(root, name, &spec, &query, Mode::Cluster)?;
+    refuse_later_receipts(root, name, &asks)?;
     let settled = settle(peers, &asks, records);
     let short = write::short_of(root, input);
     let mut tip = None;
@@ -1651,7 +1682,9 @@ pub(crate) fn gather_at(
 pub(crate) fn plan_at(root: &Path, name: &str) -> Result<(Vec<PeerReport>, Vec<Ask>)> {
     let local = Graph::load(root);
     let (spec, query) = load(root, name, &local)?;
-    plan(root, name, &spec, &query, Mode::Cluster)
+    let (peers, asks) = plan(root, name, &spec, &query, Mode::Cluster)?;
+    refuse_later_receipts(root, name, &asks)?;
+    Ok((peers, asks))
 }
 
 fn report(
@@ -1688,7 +1721,7 @@ pub(crate) fn run(root: &Path, opts: &Options) -> Result<GatherReport> {
     write::require_committed_corpus(root)?;
     let local = Graph::load(root);
     let (spec, query) = load(root, &opts.name, &local)?;
-    let settled = survey(root, &opts.name, &spec, &query)?;
+    let settled = survey(root, &opts.name, &spec, &query, opts.dry_run)?;
 
     let landed = match opts.dry_run || settled.cites.is_empty() {
         true => None,

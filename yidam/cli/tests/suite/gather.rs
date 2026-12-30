@@ -183,6 +183,52 @@ fn the_report_names_every_peer_and_the_branch_it_landed() {
 /// **#2225.** A gather's head counts against `[cluster] max_open_proposals`, so a gather is held
 /// to the cap like every other writer: at the cap it opens no new branch, and a repeat onto the
 /// head it opened is not refused.
+/// #3292: a peer's receipt that a later yidam wrote stops the gather and nothing is proposed, on
+/// the branch or on the proposal `--force` would replace. A dry run writes none, so it answers.
+#[test]
+fn a_later_receipt_stops_the_gather_and_is_left_as_it_is() {
+    let rel = ".yidam/runs/gather/peaks/alpha.yml";
+    let later = "format_version: 4\nby: later\n";
+    let install = format!("install {}", crate::intersect::LATER);
+    let commit = |root: &Path| {
+        write(root, rel, later);
+        git(root, &["add", "-A"]);
+        git(
+            root,
+            &["commit", "-q", "-m", "open: a later yidam gathered this"],
+        );
+    };
+    let refused = |root: &Path| {
+        let (stdout, stderr, code) = yidam(root, &["gather", "peaks", "--force"]);
+        assert_eq!(code, 2, "{stdout}{stderr}");
+        let said = format!("{rel} is in format 4, and this yidam reads format 3");
+        for wanted in ["no peer was asked", said.as_str(), install.as_str()] {
+            assert!(stderr.contains(wanted), "no {wanted}: {stderr}");
+        }
+        let dry = json(root, &["gather", "peaks", "--dry-run", "--format", "json"]);
+        assert_eq!(dry["dry_run"], true);
+    };
+
+    let dir = repo();
+    let root = dir.path();
+    crate::intersect::pin_release(root, crate::intersect::LATER);
+    commit(root);
+    refused(root);
+    assert!(out(root, &["branch", "--list", "propose/gather/*"]).is_empty());
+
+    let dir = repo();
+    let root = dir.path();
+    let v = json(root, &["gather", "peaks", "--format", "json"]);
+    let branch = v["landed"]["branch"].as_str().unwrap();
+    git(root, &["switch", "-q", branch]);
+    commit(root);
+    let tip = out(root, &["rev-parse", "HEAD"]);
+    git(root, &["switch", "-q", "main"]);
+    crate::intersect::pin_release(root, crate::intersect::LATER);
+    refused(root);
+    assert_eq!(out(root, &["rev-parse", branch]), tip);
+}
+
 #[test]
 fn a_gather_at_the_proposal_cap_opens_no_new_branch() {
     let dir = repo();
