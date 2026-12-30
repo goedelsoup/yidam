@@ -3108,7 +3108,7 @@
     {"name":"lint:findings-malformed","severity":"error","tier":"stable"},
     {"name":"lint:foundational-field-misspelled","severity":"error","tier":"stable"},
     {"name":"lint:foundational-type-malformed","severity":"error","tier":"stable"},
-    {"name":"lint:goal-node-missing","severity":"warn","tier":"stable"},
+    {"name":"lint:goal-node-missing","severity":"error","tier":"stable"},
     {"name":"lint:interval-gap","severity":"warn","tier":"stable"},
     {"name":"lint:interval-overlap","severity":"error","tier":"stable"},
     {"name":"lint:label-shared","severity":"warn","tier":"stable"},

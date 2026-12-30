@@ -600,10 +600,9 @@ fn stale_goals(c: &Corpus) -> (Vec<String>, bool) {
     (rows.iter().map(row).collect(), ok)
 }
 
-/// `lint` names the goal at the edit, on the line of the id, and passes: it is a warning until
-/// `cli/v0.39.0` (#2902, #3193).
+/// `lint` names the goal at the edit, on the line of the id, and fails (#2902, #3193).
 #[test]
-fn lint_warns_on_a_goal_whose_node_is_gone() {
+fn lint_fails_on_a_goal_whose_node_is_gone() {
     let c = Corpus::with_questions();
     assert_eq!(stale_goals(&c), (vec![], true));
 
@@ -621,7 +620,16 @@ fn lint_warns_on_a_goal_whose_node_is_gone() {
         found[0].starts_with(&format!("{GOALS}:{line}: goal `")) && found[0].ends_with(says),
         "{found:#?}"
     );
-    assert!(passed, "a warning failed the gate");
+    assert!(!passed, "an error passed the gate");
+
+    // No goal was held to the corpus, which is no better than one that failed.
+    std::fs::write(c.path().join(GOALS), "version: 1\ngoals: [\n").unwrap();
+    let (found, passed) = stale_goals(&c);
+    assert!(
+        matches!(&found[..], [one] if one.contains("the goal set cannot be read")),
+        "{found:#?}"
+    );
+    assert!(!passed, "a goal set nobody could read passed the gate");
 }
 
 /// Each command that moves a node moves the goal with it, so none leaves the corpus with a finding.

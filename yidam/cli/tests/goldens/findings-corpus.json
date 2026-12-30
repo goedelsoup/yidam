@@ -481,7 +481,7 @@
     {
       "corpus": "citations",
       "node": ".yidam/bench/goals.yml:11",
-      "severity": "warn"
+      "severity": "error"
     }
   ],
   "interval-gap": [
