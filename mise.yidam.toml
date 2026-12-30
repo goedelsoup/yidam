@@ -1808,10 +1808,9 @@ fi
 # that region is rewritten, the way the `[tools]` block above is. Everything outside the
 # markers is never read here.
 #
-# A file with no markers is reported and left alone: `yidam migrate scaffold` installs them,
-# once, around the part it can show is the template's. A CLAUDE.md with none of the
-# template's headings is the owner's whole, which the migration leaves unmarked, so it is not
-# reported either: the fourth argument is what "the template's" means, and the migration's
+# A file with no markers is reported and left alone, and `yidam doctor` says how to add them. A
+# CLAUDE.md with none of the template's headings is the owner's whole, so it is not reported
+# either: the fourth argument is what "the template's" means, and `doctor`'s
 # `claude_is_template` reads the same three headings. Exit codes, from the program: 3 the
 # scaffold at this pin has no region (an older pin), 4 the file has no markers, 5 an opening
 # marker with no close.
@@ -1865,7 +1864,7 @@ splice_region() {
     4)
       if [ -z "$template" ] || grep -q -E "$template" "$target"; then
         echo "$target: no YIDAM:$name markers, so no re-vendor reaches the part of it that is yidam's"
-        echo "  run 'yidam migrate scaffold', then re-vendor"
+        echo "  'yidam doctor' says how to add them; then re-vendor"
       fi ;;
     *) echo "$target: the YIDAM:$name region has no closing marker; left as it was" ;;
   esac

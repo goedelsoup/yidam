@@ -70,9 +70,9 @@
 //! [`Operation`] is what the command line names. [`Operation::op`] matches each variant to the
 //! type that performs it, and that type answers [`Migration`]: how it plans, what its commit
 //! subject counts, how it writes, how its report reads. None of those has a default, so a new
-//! operation does not build until it has said each (#2702). The seven that lift a corpus off an
-//! old shape also say which release introduced them, and [`super::migrate_lifts`] holds when
-//! each one goes.
+//! operation does not build until it has said each (#2702). One that lifts a corpus off an old
+//! shape also says which release introduced it, and [`super::migrate_lifts`] holds when it goes.
+//! The first eight went in `cli/v0.39.0` (#3229).
 
 use anyhow::Result;
 use std::collections::{BTreeMap, BTreeSet};
@@ -149,51 +149,14 @@ pub enum Operation {
     Merge(super::migrate_reclass::Merge),
     /// Delete classes that have no instances (RFC-0093 §6).
     Retire(super::migrate_reclass::Retire),
-    /// Every reference written inside an evidence tag becomes a `references:` entry.
+    /// Each entry point asked for, written once: another harness's file, or hooks around a tool
+    /// call (#2232, #2555).
     ///
-    /// The one operation here that migrates *data* rather than the ontology over it, and the
-    /// reason it belongs anyway: it is the same event shape — a mechanical rewrite across
-    /// hundreds of files under one commit subject, with a record of what it refused. See
-    /// [`crate::cmd::migrate_references`].
-    References,
-    /// Every paragraph an earlier `propose` spliced into prose becomes a `yidam:` record.
-    ///
-    /// The one-time lift #712 left behind. Like [`Self::References`] it migrates *data* rather
-    /// than the ontology over it, and for the same reason it belongs here: a mechanical rewrite
-    /// across every node under one commit subject, with a record of what it refused. See
-    /// [`crate::cmd::migrate_findings`].
-    Findings,
-    /// `AGENTS.md`'s whole-file reading list becomes the `yidam routes` block (#1135).
-    ///
-    /// Migrates neither the ontology nor the data but the scaffold, and belongs here for the
-    /// same reason the two lifts do: a one-time mechanical rewrite with a record of what it
-    /// refused. See [`crate::cmd::migrate_routes`].
-    Routes,
-    /// `ci.yml` and `CLAUDE.md` get the regions `yidam-vendor-update` rewrites (#1054), and
-    /// `.claude/settings.json` the loop's two hooks (#1444).
-    ///
-    /// Migrates the scaffold, as [`Self::Routes`] does, and for the same reason. See
-    /// [`crate::cmd::migrate_scaffold`].
+    /// Changes neither the ontology nor the data but the scaffold, and belongs here for its shape:
+    /// a mechanical write with a record of what it refused. See [`crate::cmd::migrate_scaffold`].
     Scaffold {
         entries: Vec<super::migrate_scaffold::Entry>,
     },
-    /// Every catalog location of kind `doi` or `pmc` becomes `kind: identifier` (RFC-0048 §2).
-    ///
-    /// Migrates data, as [`Self::References`] does, and for the same reason. See
-    /// [`crate::cmd::migrate_locations`].
-    Locations,
-    /// Every unpinned `file` location whose entry dates its read in prose gains `commit:`, and
-    /// `repo:` for a sibling's commit (RFC-0051 §7).
-    ///
-    /// Migrates data, as [`Self::Locations`] does, and for the same reason. See
-    /// [`crate::cmd::migrate_pins`].
-    Pins,
-    /// Every catalog entry's `used-by:` block is deleted; the citations are the record
-    /// (RFC-0053 §2.2).
-    ///
-    /// Migrates data, as [`Self::Locations`] does, and for the same reason. See
-    /// [`crate::cmd::migrate_used_by`].
-    UsedBy,
 }
 
 impl Operation {
@@ -244,13 +207,7 @@ impl Operation {
             Self::Split(m) => Box::new(m),
             Self::Merge(m) => Box::new(m),
             Self::Retire(m) => Box::new(m),
-            Self::References => Box::new(super::migrate_references::Op),
-            Self::Findings => Box::new(super::migrate_findings::Op),
-            Self::Routes => Box::new(super::migrate_routes::Op),
             Self::Scaffold { entries } => Box::new(super::migrate_scaffold::Op { entries }),
-            Self::Locations => Box::new(super::migrate_locations::Op),
-            Self::Pins => Box::new(super::migrate_pins::Op),
-            Self::UsedBy => Box::new(super::migrate_used_by::Op),
         }
     }
 
@@ -321,7 +278,7 @@ pub struct Violation {
 #[derive(Debug, serde::Serialize)]
 pub struct MigrateReport {
     pub corpus_dir: String,
-    /// The operation, as [`Operation::kind`] names it: `class-rename`, `promote`, `pins`.
+    /// The operation, as [`Operation::kind`] names it: `class-rename`, `promote`, `scaffold`.
     pub operation: Kind,
     pub summary: String,
     /// Whether anything was written. False for `--dry-run`, and false whenever `blocked` is
@@ -379,38 +336,10 @@ pub struct MigrateReport {
     /// the question set is always that set, which a split or a merge reads too.
     #[serde(skip)]
     pub goals_left: usize,
-    /// References lifted out of evidence-tag details. Empty for every ontology operation.
-    #[serde(skip_serializing_if = "Vec::is_empty")]
-    pub lifted: Vec<super::migrate_references::Lift>,
-    /// Evidence-tag details naming nothing addressable.
-    ///
-    /// **A count and not a list.** 614 details across the measured corpora are prose — "owner
-    /// attestation, no document in hand" — and printing them as work to do would tell an author
-    /// to fix 614 details that are correct. What a detail *should* have resolved to is
-    /// `reference-not-in-the-grammar`'s question, not this one.
-    #[serde(skip_serializing_if = "is_zero")]
-    pub prose_details: usize,
-    /// Findings lifted out of legacy `propose` paragraphs. Empty for every other operation.
-    #[serde(skip_serializing_if = "Vec::is_empty")]
-    pub findings: Vec<super::migrate_findings::Lifted>,
-    /// Paragraphs an author has reworded past recognition.
-    ///
-    /// A count and not a list, for the reason [`Self::prose_details`] gives: those sentences are
-    /// somebody's prose now, and listing them would read as work to do.
-    #[serde(skip_serializing_if = "is_zero")]
-    pub prose_findings: usize,
-    /// The reading list `migrate routes` replaces, and the block it writes. `None` for every
-    /// other operation.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub routes: Option<super::migrate_routes::Routes>,
-    /// The two files `migrate scaffold` marks, and what goes inside each region. `None` for
-    /// every other operation.
+    /// The files `migrate scaffold` writes, and what goes in each. `None` for every other
+    /// operation.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub scaffold: Option<super::migrate_scaffold::Scaffold>,
-    /// Names a deleted `used-by` list claimed that carry no citation to the entry. Empty for
-    /// every other operation.
-    #[serde(skip_serializing_if = "Vec::is_empty")]
-    pub claimed: Vec<super::migrate_used_by::Claimed>,
     /// Why this cannot proceed. Non-empty means nothing was touched.
     pub blocked: Vec<String>,
     /// Where the migration record was written, once applied.
@@ -424,10 +353,6 @@ pub struct MigrateReport {
     /// What to stage before that commit: the paths the printed `git add` names. JSON has it on
     /// every run, empty where there is nothing to stage (#2898).
     pub(crate) to_stage: ToStage,
-}
-
-fn is_zero(n: &usize) -> bool {
-    *n == 0
 }
 
 pub(super) fn slash(p: &Path) -> String {
@@ -462,13 +387,7 @@ impl MigrateReport {
             violations: vec![],
             unhandled: vec![],
             goals_left: 0,
-            lifted: vec![],
-            prose_details: 0,
-            findings: vec![],
-            prose_findings: 0,
-            routes: None,
             scaffold: None,
-            claimed: vec![],
             blocked: vec![],
             record: String::new(),
             commit_subject: String::new(),
@@ -2352,7 +2271,7 @@ pub struct MigrationRecord {
     /// it belongs to a run that stopped partway.
     #[serde(flatten)]
     pub unfinished: Option<Unfinished>,
-    /// The operation, as [`Operation::kind`] names it: `class-rename`, `promote`, `pins`.
+    /// The operation, as [`Operation::kind`] names it: `class-rename`, `promote`, `scaffold`.
     pub operation: &'static str,
     pub summary: String,
     /// Files rewritten, repository-relative.
@@ -2363,10 +2282,6 @@ pub struct MigrationRecord {
     /// of this file is the person who has to deal with them.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub violations: Vec<String>,
-    /// For `used-by`: each entry's names the deleted list claimed and nothing cites. Kept
-    /// because the deleted lines are the one thing that migration loses (RFC-0053 §2.2).
-    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
-    pub claimed_not_citing: BTreeMap<String, Vec<String>>,
     /// The decision record this change belongs to, repository-relative. Absent for a migration
     /// that changes no class.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -2418,9 +2333,8 @@ pub(super) fn record_file(stem: &str) -> String {
 /// merge again. The first record may hold the only copy of what that run deleted, and the
 /// decision beside it argues for that run, so the second takes `-2` for both.
 ///
-/// `op.summary()` and not the report's: they are the same string for every ontology operation,
-/// and a reference lift recomputes its summary from what it found, which would put the corpus's
-/// finding counts in the record's filename and change it on every run.
+/// `op.summary()` and not the report's: they are the same string for every ontology operation, and
+/// `scaffold` names in its report the files it was asked for, which are no part of its name.
 fn free_stem(root: &Path, op: &dyn Migration<'_>) -> String {
     // A filename-safe form of the thing being migrated.
     let summary = crate::slug::slug(&op.summary(), crate::slug::Cap::None, "");
@@ -2575,11 +2489,6 @@ pub(super) fn record_text(
             .iter()
             .map(|v| format!("{}: {}", v.node, v.detail))
             .collect(),
-        claimed_not_citing: report
-            .claimed
-            .iter()
-            .map(|c| (c.entry.clone(), c.names.clone()))
-            .collect(),
         decision: report.decision.as_ref().map(|d| d.file.clone()),
         removed: report.removed.clone(),
     };
@@ -2634,13 +2543,7 @@ pub(crate) fn render_migrate(r: &MigrateReport) -> String {
         Kind::Split => <&migrate_reclass::Split>::render(r),
         Kind::Merge => <&migrate_reclass::Merge>::render(r),
         Kind::Retire => <&migrate_reclass::Retire>::render(r),
-        Kind::References => super::migrate_references::Op::render(r),
-        Kind::Findings => super::migrate_findings::Op::render(r),
-        Kind::Routes => super::migrate_routes::Op::render(r),
         Kind::Scaffold => super::migrate_scaffold::Op::render(r),
-        Kind::Locations => super::migrate_locations::Op::render(r),
-        Kind::Pins => super::migrate_pins::Op::render(r),
-        Kind::UsedBy => super::migrate_used_by::Op::render(r),
     }
 }
 
@@ -2867,46 +2770,14 @@ pub enum MigrateCommand {
         /// What it becomes
         to: String,
     },
-    /// Lift every reference written inside an evidence tag into the node's `references:` field
+    /// Create another harness's entry point, or add hooks around an agent's tool calls
     ///
-    /// A detail reading `[verified — #362]` names an issue that no consumer can follow. This
-    /// writes `issue/362` to the node and, where the detail was the reference and nothing else,
-    /// collapses the tag to `[verified]`. Where the reference sits inside a sentence the
-    /// sentence is left exactly as written. Idempotent; run it with `--dry-run` first.
-    References,
-    /// Lift every paragraph an earlier `propose` spliced into prose into a `yidam:` record
-    ///
-    /// Before #712 a finding was an English sentence appended to `description:`, identified on
-    /// the way back out by grepping for its own opening words. It is a record now. This is the
-    /// one-time lift of the paragraphs a released binary already wrote: the check and the
-    /// finding's words become a record under the node's own key, and the paragraph goes.
-    ///
-    /// A paragraph an author has reworded past recognition is left exactly as written — it is
-    /// their prose now, and this will not guess where the tool's sentence ended. Idempotent;
-    /// run it with `--dry-run` first.
-    Findings,
-    /// Put the `yidam routes` block into `AGENTS.md`, in place of its whole-file reading list
-    ///
-    /// A derivation made before RFC-0039 has no markers for `yidam routes` to write between,
-    /// so `yidam regen` leaves its reading list as genesis installed it. This replaces the
-    /// bullet list under *Before taking substantive action* with the block, once, and touches
-    /// no other line. A list holding a line that links no vendored prelude file is refused,
-    /// with the block printed to paste. Idempotent; run it with `--dry-run` first.
-    Routes,
-    /// Mark the part of `ci.yml` and `CLAUDE.md` that a re-vendor updates
-    ///
-    /// Genesis installs both files once, and a derivation made before #1054 has no markers, so
-    /// `mise run yidam-vendor-update` reaches neither and a gate added upstream never reaches
-    /// its CI. This wraps the `privacy` and `corpus` jobs, and the template's `CLAUDE.md`
-    /// sections, in the regions the re-vendor rewrites. A workflow with neither job gets an
-    /// empty region the re-vendor fills. It also adds the loop's two `yidam hook` entries to
-    /// `.claude/settings.json`, creating it if absent, and refuses a file that declares its own
-    /// `hooks`. `--entry gemini` and `--entry vscode-mcp` also create `GEMINI.md` (one line,
-    /// importing `AGENTS.md`) and `.vscode/mcp.json` (the `yidam serve --mcp` server), and
-    /// `--entry antigravity-hooks` creates `.agents/hooks.json` (the session-start hook), and
-    /// `--entry codex-hooks` creates `.codex/hooks.json` (both hooks), and `--entry codex-mcp`
-    /// creates `.codex/config.toml` (the server, at this root's pin). Each is written where
-    /// absent, a file of your own is not edited, and nothing is written unless asked.
+    /// Name each with `--entry`. `gemini` creates `GEMINI.md` (one line, importing `AGENTS.md`),
+    /// and `vscode-mcp` creates `.vscode/mcp.json` (the `yidam serve --mcp` server).
+    /// `antigravity-hooks` creates `.agents/hooks.json` (the session-start hook), `codex-hooks`
+    /// creates `.codex/hooks.json` (both hooks), and `codex-mcp` creates `.codex/config.toml` (the
+    /// server, at this root's pin). Each is written where absent, and a file of your own is not
+    /// edited.
     ///
     /// `--entry claude-guard-hooks` adds two hooks to `.claude/settings.json`: one refuses an
     /// agent's edit under `.yidam/.vendor/`, the other a `git commit` whose subject is outside
@@ -2918,34 +2789,10 @@ pub enum MigrateCommand {
     ///
     /// Idempotent; run it with `--dry-run` first.
     Scaffold {
-        /// Another harness's entry point to create too; repeat for more than one
-        #[arg(long = "entry", value_enum)]
+        /// What to write; repeat for more than one
+        #[arg(long = "entry", value_enum, required = true)]
         entries: Vec<super::migrate_scaffold::Entry>,
     },
-    /// Rewrite every catalog location of kind `doi` or `pmc` as `kind: identifier`
-    ///
-    /// RFC-0048 gave the catalog one kind for every identifier scheme. `kind: doi, value: X`
-    /// becomes `kind: identifier, value: doi:X`, and `pmc` likewise. A value that is a URL, or a
-    /// location written as a flow mapping, is reported and left as written. Idempotent; run it
-    /// with `--dry-run` first.
-    Locations,
-    /// Pin every catalog read of code that its entry dates in prose, as `commit:` and `repo:`
-    ///
-    /// RFC-0051 gave a `file` location a `commit` to be read at. For each one without it, the
-    /// last "read at <commit>" or "read again at <commit>" in the entry's body is written as
-    /// `commit:`, in full, if it resolves here, or as `commit:` and `repo:` if it resolves in
-    /// exactly one `path` dependency, and only if `value` exists at it. The prose is left as
-    /// written. An entry that dates nothing, or a commit that resolves nowhere, is listed with
-    /// the reason. Idempotent; run it with `--dry-run` first.
-    Pins,
-    /// Delete every catalog entry's `used-by:` list; the citations are the record
-    ///
-    /// RFC-0053 stopped storing what cites an entry: `yidam catalog audit` reports it from the
-    /// citations. This deletes each `used-by:` block, `used-by: []` included, and edits no other
-    /// file. A name the list claimed that carries no citation to the entry is listed, and kept
-    /// in the migration record, so the author can add the link if the file should cite it.
-    /// Idempotent; run it with `--dry-run` first.
-    UsedBy,
     /// Point a declared relationship at a different class, and drop the mirror its old target held
     Edge {
         /// The class that declares it
@@ -3113,13 +2960,7 @@ impl From<MigrateCommand> for Operation {
                 from,
                 to,
             },
-            MigrateCommand::References => Self::References,
-            MigrateCommand::Findings => Self::Findings,
-            MigrateCommand::Routes => Self::Routes,
             MigrateCommand::Scaffold { entries } => Self::Scaffold { entries },
-            MigrateCommand::Locations => Self::Locations,
-            MigrateCommand::Pins => Self::Pins,
-            MigrateCommand::UsedBy => Self::UsedBy,
             MigrateCommand::Edge {
                 class,
                 relationship,
@@ -3440,33 +3281,41 @@ mod args_tests {
     fn a_decision_is_read_before_the_subcommand_and_a_map_needs_both_halves() {
         let args = parse(&["--decision", "why", "class", "gage", "station"]);
         assert_eq!(args.decision.as_deref(), Some("why"));
-        assert_eq!(parse(&["routes"]).decision, None);
+        assert_eq!(parse(&["retire", "canyon"]).decision, None);
         for bad in ["tag", "=claim_tag", "tag="] {
             let argv = ["migrate", "promote", "a", "b", "c", "--map", bad];
             assert!(Harness::try_parse_from(argv).is_err(), "{bad}");
         }
     }
 
+    /// The one-time lifts went with their release, and nothing takes their names (#3229).
     #[test]
-    fn each_subcommand_without_operands_names_its_operation() {
-        for (word, want) in [
-            ("references", Operation::References),
-            ("findings", Operation::Findings),
-            ("routes", Operation::Routes),
-            ("scaffold", Operation::Scaffold { entries: vec![] }),
-            ("locations", Operation::Locations),
-            ("pins", Operation::Pins),
-            ("used-by", Operation::UsedBy),
-        ] {
-            assert_eq!(op(&[word]), want, "{word}");
+    fn a_retired_lift_is_not_a_subcommand() {
+        for lift in super::super::migrate_lifts::RETIRED {
+            assert!(
+                Harness::try_parse_from(["migrate", lift.name]).is_err(),
+                "{}",
+                lift.name
+            );
         }
     }
 
     #[test]
+    fn scaffold_takes_the_entries_it_is_to_write_and_needs_one() {
+        use crate::cmd::migrate_scaffold::Entry;
+        let entries = vec![Entry::Gemini];
+        assert_eq!(
+            op(&["scaffold", "--entry", "gemini"]),
+            Operation::Scaffold { entries }
+        );
+        assert!(Harness::try_parse_from(["migrate", "scaffold"]).is_err());
+    }
+
+    #[test]
     fn dry_run_is_off_unless_asked_and_read_before_the_subcommand() {
-        assert!(!parse(&["routes"]).dry_run);
-        assert!(parse(&["--dry-run", "routes"]).dry_run);
-        assert!(parse(&["--format", "json", "routes"])
+        assert!(!parse(&["retire", "canyon"]).dry_run);
+        assert!(parse(&["--dry-run", "retire", "canyon"]).dry_run);
+        assert!(parse(&["--format", "json", "retire", "canyon"])
             .format
             .value
             .is_json());

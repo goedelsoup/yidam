@@ -179,7 +179,8 @@ The line is for commands this RFC **specifies**, not ones it mentions. Every RFC
 `lint` or `vault` somewhere; two thirds of them introduce no command at all and carry no line.
 An RFC whose commands are unbuilt carries the line too — RFC-0098's `answer` is the example — and
 that is the half of the check with a future: the day one of them ships, the status has to move
-with it.
+with it. A command that a later release removes comes off the line, and an `Amended` line in the
+header says which release had it last. RFC-0051's `migrate pins` is the example.
 
 A group can be named one subcommand at a time, as `group sub`, and the check then asks the
 group's own `--help` for each one. RFC-0048 names `source check`, `source list`, `source search`

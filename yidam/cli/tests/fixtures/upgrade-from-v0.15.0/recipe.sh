@@ -16,7 +16,7 @@
 # and its commit. That step is the one place the tag's binary is needed, which is why the
 # binary is an argument here and not something the journey runs. The last commit adds a
 # catalog entry whose prose dates a read by the genesis commit, which is what
-# `yidam migrate pins` reads, and the `regen:` commit the tag's gate asks for after it. The
+# `yidam migrate pins` read until cli/v0.39.0, and the `regen:` commit the tag's gate asks for after it. The
 # recipe ends by running the tag's `regen --check`, so the bundle is clean at its release.
 #
 # Every date, name and setting is fixed, so the commits come out the same on any machine.

@@ -812,7 +812,6 @@ fn a_name_the_contract_shares_is_each_commands_own() {
     assert_eq!(kinds("dispatch"), ["dispatch"]);
     for (path, commands) in [
         ("skipped[].reason", ["cohort", "propose"]),
-        ("findings[].check", ["check-diff", "migrate"]),
         ("violations[].node", ["intersect run", "migrate"]),
         ("seats[].seat", ["dispatch", "intersect diff"]),
         ("norms[].norm", ["cohort", "intersect run"]),

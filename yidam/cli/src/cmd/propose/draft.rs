@@ -205,11 +205,43 @@ impl Live {
     /// The same for a paragraph an earlier release wrote. One a person reworded is kept as such a
     /// record is.
     pub fn holds_paragraph(&self, node: &str, m: &Marked) -> bool {
-        match crate::cmd::migrate_findings::reconstruct(m) {
+        match reconstruct(m) {
             Some(f) => self.holds_record(node, &f),
             None => self.any(&m.check, node),
         }
     }
+}
+
+/// The sentence a released binary wrapped every finding in, before a finding was a record (#712).
+/// Nothing writes it now. It is here to recognise a paragraph that a corpus still carries.
+const FRAMING: &str = "What follows from that is unresolved here: `yidam propose` carries \
+                       findings into the corpus and does not answer them.";
+
+/// The tag that ended that paragraph.
+const OPEN: &str = "[open]";
+
+/// The finding a paragraph carried, or `None` when it is no longer the tool's sentence.
+///
+/// `m.text` is the paragraph joined and whitespace-collapsed, which is what makes this a match
+/// against one line rather than an unwrap of a wrapped block.
+fn reconstruct(m: &Marked) -> Option<crate::findings::Finding> {
+    let at = m.text.find(MARKER)?;
+    let rest = &m.text[at + MARKER.len()..];
+    let (opened_at, rest) = rest.split_once(" [")?;
+    let (check, rest) = rest.split_once("] — ")?;
+    // `marked` read the check out of the same bracket. Disagreement here means the shape is not
+    // the one this understands, whatever else matched.
+    if check != m.check {
+        return None;
+    }
+    // `{detail}. {FRAMING} {OPEN}` — the generator's format string, read backwards. Nothing
+    // else is accepted: a sentence somebody rewrote is theirs.
+    let detail = rest.strip_suffix(&format!(". {FRAMING} {OPEN}"))?;
+    if detail.trim().is_empty() {
+        return None;
+    }
+    // `opened_at` is the commit the paragraph recorded, so the question keeps its age.
+    Some(crate::findings::Finding::open(check, detail, opened_at))
 }
 
 /// Why `e` gets no question in a file whose standing questions of its check are about other

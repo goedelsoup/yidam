@@ -559,56 +559,6 @@ pub fn catalog_unobtained_but_cited(sources: &[Source], cites: &[Vec<String>]) -
     Check::new(&CATALOG_UNOBTAINED_BUT_CITED, violations)
 }
 
-/// How a declared `used-by` list disagrees with the citations, by basename.
-///
-/// Basenames rather than paths because the list is hand-written and a person writing one
-/// writes `tailwater.yml`, not `.yidam/corpus/concept/tailwater.yml`. Comparing full paths
-/// would report drift on every entry whose author spelled the node the way the convention
-/// asks them to.
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub struct UsedByDrift {
-    /// Names the list claims, that no node citing this entry carries.
-    pub claimed_not_citing: Vec<String>,
-    /// Nodes that cite this entry, that the list omits.
-    pub citing_not_claimed: Vec<String>,
-}
-
-/// The disagreement between a declared `used-by` list and the citations, or `None` when the
-/// entry declares no list — **absent is not drift**, and that distinction is the whole
-/// reason this takes an `Option` rather than a slice.
-///
-/// **An empty list is a declaration, not an absence.** `used-by: []` is a value an author
-/// typed, or one the retired `catalog-reconcile` wrote on purpose so that an entry which
-/// claimed something and now claims nothing still said so; either way it asserts that nothing
-/// cites the entry, and an assertion is checkable. It was collapsed
-/// into absence for as long as this took a slice, which made `[]` a silent opt-out of the
-/// check — and the default state of a hand-authored entry, so the check was weakest exactly
-/// where new material enters.
-///
-/// `yidam migrate used-by` asks it what a deleted list claimed that nothing cites
-/// (RFC-0053 §2.2). It used to be shared by the retired drift check, the `drift` field
-/// `catalog audit` had until `cli/v0.37.0`, and `catalog-reconcile`; one function is what kept
-/// them from answering differently.
-pub fn used_by_drift(used_by: Option<&[String]>, citing: &[String]) -> Option<UsedByDrift> {
-    let used_by = used_by?;
-    let claimed: HashSet<&str> = used_by.iter().map(|u| basename(u)).collect();
-    let found: HashSet<&str> = citing.iter().map(|a| basename(a)).collect();
-    let mut claimed_not_citing: Vec<String> = claimed
-        .difference(&found)
-        .map(|s| (*s).to_string())
-        .collect();
-    let mut citing_not_claimed: Vec<String> = found
-        .difference(&claimed)
-        .map(|s| (*s).to_string())
-        .collect();
-    claimed_not_citing.sort_unstable();
-    citing_not_claimed.sort_unstable();
-    Some(UsedByDrift {
-        claimed_not_citing,
-        citing_not_claimed,
-    })
-}
-
 pub const CATALOG_USED_BY_DECLARED: CheckSpec = CheckSpec {
     id: "catalog-used-by-declared",
     title: "Catalog entry storing what cites it",
@@ -625,8 +575,8 @@ pub const CATALOG_USED_BY_DECLARED: CheckSpec = CheckSpec {
 /// list beside them could only drift, and every repair of it was a commit. Any `used-by:` key
 /// is reported, whatever its value — `used-by: []` too, since that was a claim as well.
 ///
-/// Warn and not Error, so upgrading does not fail a repository's gate before it has run the
-/// migration. A lint check and not a parse failure, so the entry's other fields are still read.
+/// Warn and not Error, so upgrading does not fail a repository's gate before the lists are
+/// deleted. A lint check and not a parse failure, so the entry's other fields are still read.
 pub fn catalog_used_by_declared(sources: &[Source]) -> Check {
     let violations = sources
         .iter()
@@ -634,17 +584,13 @@ pub fn catalog_used_by_declared(sources: &[Source]) -> Check {
         .map(|s| {
             Violation::new(
                 &s.rel,
-                "declares `used-by:`; `yidam migrate used-by` deletes it and lists any file it \
-                 named that does not cite the entry"
+                "declares `used-by:`; delete the block, and cite the entry from any file it \
+                 named that should draw on it"
                     .to_string(),
             )
         })
         .collect();
     Check::new(&CATALOG_USED_BY_DECLARED, violations)
-}
-
-pub(crate) fn basename(p: &str) -> &str {
-    p.rsplit('/').next().unwrap_or(p)
 }
 
 pub const CATALOG_ARTIFACT_MALFORMED: CheckSpec = CheckSpec {
@@ -856,8 +802,8 @@ pub fn catalog_location_malformed(
                 None => problems.push("no `kind`".to_string()),
                 Some(k) if CATALOG_LOCATION_KINDS_RETIRED.contains(&k) => {
                     problems.push(format!(
-                        "kind `{k}` is not one of {}; `yidam migrate locations` rewrites it as \
-                         `kind: identifier, value: {k}:…`",
+                        "kind `{k}` is not one of {}; write it as `kind: identifier, \
+                         value: {k}:…`",
                         CATALOG_LOCATION_KINDS.join(", ")
                     ));
                 }
@@ -946,8 +892,8 @@ fn identifier_problem(v: &str) -> Option<String> {
 /// What the enabled packs say is wrong with a well-shaped `identifier` value (RFC-0048 §2).
 ///
 /// Nothing when the repository enables no pack: a corpus that lists none sees no change
-/// (RFC-0048, *Migration & compatibility*), and the `doi:` locations `yidam migrate locations`
-/// wrote are not wrong for want of a pack. Once one is enabled, the packs are the scheme set.
+/// (RFC-0048, *Migration & compatibility*), and the `doi:` locations `migrate locations`
+/// wrote until `cli/v0.39.0` are not wrong for want of a pack. Once one is enabled, the packs are the scheme set.
 fn undeclared(v: &str, packs: &crate::sources::resolve::Enabled) -> Option<String> {
     use crate::sources::resolve::{template_pack, Refusal};
     if packs.is_empty() {
@@ -1047,61 +993,6 @@ mod tests {
             "properties:\n  - name: anchors\n    type: quotation\n  \
              - name: note\n    type: string\n",
         )]
-    }
-
-    /// `None` and an empty drift are different answers: an entry that never claimed anything,
-    /// and one whose claim holds. Collapsing them would make an entry that keeps its list
-    /// current indistinguishable from one that has none.
-    #[test]
-    fn an_absent_used_by_list_is_not_drift_and_an_accurate_one_is_not_either() {
-        assert_eq!(used_by_drift(None, &["a.yml".into()]), None);
-        assert_eq!(
-            used_by_drift(Some(&["a.yml".into()]), &[".yidam/corpus/c/a.yml".into()]),
-            Some(UsedByDrift::default()),
-        );
-    }
-
-    /// The three states the old slice signature could not tell apart, each asserted against
-    /// the same citing node. This is the regression: for as long as an empty `Vec` and an
-    /// absent key arrived here as the same value, `used-by: []` was a silent opt-out of the
-    /// check — and it is the state a hand-authored entry starts in.
-    ///
-    /// Three cases and not two. The empty-declared arm has to be checked both ways round:
-    /// firing when nodes cite the entry, *and* staying silent when none do. A fix that
-    /// dropped the empty check entirely would pass the first assertion alone.
-    #[test]
-    fn an_empty_used_by_list_is_a_claim_and_an_absent_one_is_not() {
-        let citing = [".yidam/corpus/concept/tailwater.yml".to_string()];
-
-        // Absent: undeclared, and exempt. Unchanged.
-        assert_eq!(used_by_drift(None, &citing), None);
-
-        // Declared empty, and cited: a false claim, named in the direction it is false.
-        let drift = used_by_drift(Some(&[]), &citing).expect("`[]` declares a list");
-        assert_eq!(drift.citing_not_claimed, vec!["tailwater.yml"]);
-        assert!(drift.claimed_not_citing.is_empty());
-
-        // Declared empty, and cited by nothing: the sets agree, so no finding — which is
-        // why this needs no special case.
-        let agrees = used_by_drift(Some(&[]), &[]).expect("`[]` declares a list");
-        assert_eq!(agrees, UsedByDrift::default());
-    }
-
-    /// Basenames, because the list is hand-written and a person writes `tailwater.yml`.
-    /// Comparing full paths would report drift on every entry spelled the way the
-    /// convention asks for.
-    #[test]
-    fn drift_is_reported_in_both_directions_and_compared_by_basename() {
-        let drift = used_by_drift(
-            Some(&["mixing-zone.yml".into(), "low-flow.yml".into()]),
-            &[
-                ".yidam/corpus/concept/low-flow.yml".into(),
-                ".yidam/corpus/concept/tailwater.yml".into(),
-            ],
-        )
-        .expect("a list was declared");
-        assert_eq!(drift.claimed_not_citing, vec!["mixing-zone.yml"]);
-        assert_eq!(drift.citing_not_claimed, vec!["tailwater.yml"]);
     }
 
     /// `used_by` is an `Option` and not a slice so that every fixture has to say which of the
@@ -2576,7 +2467,7 @@ mod tests {
         assert!(named.iter().any(|n| n.contains("listed")), "{named:?}");
         assert!(named.iter().any(|n| n.contains("empty")), "{named:?}");
         assert!(
-            c.violations[0].detail.contains("yidam migrate used-by"),
+            c.violations[0].detail.contains("delete the block"),
             "the message names the fix: {}",
             c.violations[0].detail
         );
@@ -2826,7 +2717,7 @@ resolve = { template = "https://api.crossref.org/works/{id}" }
         let c = catalog_location_malformed(&[located("doi", "10.1167/tvst.8.5.14")], &no_packs());
         assert_eq!(c.violations.len(), 1);
         assert!(
-            c.violations[0].detail.contains("yidam migrate locations"),
+            c.violations[0].detail.contains("kind: identifier"),
             "{}",
             c.violations[0].detail
         );
