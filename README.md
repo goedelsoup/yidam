@@ -110,13 +110,13 @@ Most knowledge systems keep the graph in a database and the prose in files, then
 lives keeping the two in agreement. yidam removes the database. In a yidam-derived repository
 the graph is the repository:
 
-| Git | Graph |
+| In Git | In the knowledge graph |
 |---|---|
-| a file | a node — one concept, relation, artifact node, or open question |
-| a `links:` entry | a typed, directional edge |
-| a commit | a knowledge event |
-| a branch | a parallel inquiry thread |
-| a merge | a synthesis |
+| A corpus file such as `gage/canyon-outlet.yml` | A node representing one thing in the study |
+| A `links:` entry | A named, directional relationship between nodes |
+| A commit and its message | A record of what changed and why |
+| A `phase/` branch | A bounded inquiry that can proceed alongside others |
+| A merge into the baseline branch | The point where the inquiry joins the shared record |
 
 Git already keeps provenance, attribution, review, blame and history. yidam adds the model
 that makes a repository legible as knowledge, and the tooling to query, lint and export it.
