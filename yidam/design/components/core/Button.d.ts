@@ -12,12 +12,14 @@ export interface ButtonProps {
   variant?: 'primary' | 'ghost' | 'subtle' | 'danger';
   /** Size */
   size?: 'sm' | 'md' | 'lg';
-  /** Disables click and applies reduced opacity */
+  /** Disables click and applies reduced opacity. A disabled link has no address, and says `aria-disabled` */
   disabled?: boolean;
-  /** HTML type attribute */
+  /** HTML type attribute. Ignored with `href` */
   type?: 'button' | 'submit' | 'reset';
+  /** An address. With one, this renders a link that looks the same, for an action that goes to another page */
+  href?: string;
   children: ReactNode;
-  onClick?: MouseEventHandler<HTMLButtonElement>;
+  onClick?: MouseEventHandler<HTMLButtonElement | HTMLAnchorElement>;
   style?: CSSProperties;
 }
 
