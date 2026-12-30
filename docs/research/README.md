@@ -18,4 +18,11 @@ Then compare [ontology maps](system/notes/ontology-maps.md) with a [focused scan
 The pilot asks whether fewer messages come at the cost of weaker evidence.
 Compare [the instructions given to the agent](unattended-rounds/PROMPT.md) with [the audit procedure](unattended-rounds/AUDIT.md).
 
+## How do references go stale?
+
+A corpus names its nodes and sources by path, and a rename or a merge can leave a name behind.
+Read [the study of link drift](link-drift.md) for what yidam detects and repairs today.
+A claim's standing can lose its ground without any name breaking.
+Read [the study of standing drift](standing-drift.md) for evidence tags, commit verbs and the records that read history.
+
 For the design decisions behind these studies, [browse the RFC index](../rfcs/README.md#index).
