@@ -45,10 +45,11 @@
 //! `lineage.rs`. It does **not** hold for five in `line_citations.rs`. `lib.rs` names
 //! `dead_line_citation`, `slid_line_citation`, `citation_label_not_cited`,
 //! `unverified_line_citation` and `citation_range_stated_twice` in its `pub use cmd::{…}`, so
-//! they are reachable from outside the crate and `dead_code` cannot fire on them. Four are
-//! reached by `tests/gates/line_citations.rs`, which is why they were exported;
-//! `unverified_line_citation` is exported and called by nothing but the registry — a check
-//! that, had it been left out of the registry, nothing would have caught.
+//! they are reachable from outside the crate and `dead_code` cannot fire on them. Four were
+//! exported for `tests/gates/line_citations.rs`, which held this repository's own docs to
+//! them until its citations stopped naming lines of today's tree (#2693). Nothing outside
+//! the crate calls any of the five now, so each is a check that, had it been left out of
+//! the registry, nothing would have caught.
 //!
 //! That is not a bug today: all five are registered. It is the shape of the residual hole, and
 //! it is why [`exported_checks_are_exactly_the_recorded_exceptions`] pins the set. A sixth
@@ -213,9 +214,9 @@ fn exported_from_cmd() -> BTreeSet<String> {
 
 /// Exactly these checks are reachable from outside the crate, and no others.
 ///
-/// Recorded rather than derived, because each one is a deliberate export with a consumer —
-/// `tests/gates/line_citations.rs` for four of them, and nothing at all for
-/// `unverified_line_citation`. An entry here is a check the compiler has stopped guarding, so
+/// Recorded rather than derived, because each one was a deliberate export. Four had a
+/// consumer in `tests/gates/line_citations.rs` until #2693, and `unverified_line_citation`
+/// never had one. An entry here is a check the compiler has stopped guarding, so
 /// the list is the price, and it should get shorter rather than longer.
 const EXPORTED_CHECKS: [&str; 5] = [
     "citation_label_not_cited",
