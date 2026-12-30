@@ -310,6 +310,11 @@ pub(crate) struct DetailTag {
     pub inner: String,
 }
 
+/// Both inline and reference-style Markdown links can have a standing as their label.
+pub(super) fn is_link_label(text: &str, end: usize) -> bool {
+    text[end..].starts_with(['(', '['])
+}
+
 /// Every bracketed tag with a detail, in source order. Links are not tags.
 ///
 /// **Bracket depth over the block, not the first `]` on the line.** The line-scoped scan this
@@ -352,7 +357,7 @@ pub(crate) fn detail_tags(text: &str) -> Vec<DetailTag> {
             continue;
         };
         // `[text](target)` and `[text][ref]` are links; their label is not a claim.
-        if matches!(text[close + 1..].chars().next(), Some('(') | Some('[')) {
+        if is_link_label(text, close + 1) {
             i += 1;
             continue;
         }

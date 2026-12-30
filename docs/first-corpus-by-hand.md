@@ -89,6 +89,7 @@ The concept declares the same relationship as `in`. You can follow the link from
 
 **Mark the evidence.** The `claim` type lets yidam count `verified` as an evidence tag.
 It also counts `[verified]` in prose.
+[Compare the two scopes](anatomy-of-a-tag.md#the-scope-of-a-tag) before marking a whole node.
 
 **Choose how strictly to check relationships.** By default, `lint` warns about an undeclared relationship between instances.
 Set `edge_policy: exhaustive` to make it an error. A missing target fails `graph-check`.

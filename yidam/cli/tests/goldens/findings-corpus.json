@@ -155,11 +155,6 @@
   ],
   "claim-property-undeclared": [
     {
-      "corpus": "citations",
-      "node": ".yidam/corpus/concept/local-citation-tag-drift.yml",
-      "severity": "info"
-    },
-    {
       "corpus": "structure",
       "node": ".yidam/corpus/concept/claim-property-undeclared.yml",
       "severity": "info"

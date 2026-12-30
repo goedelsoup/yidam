@@ -1546,6 +1546,13 @@ fn a_moved_seat_makes_its_own_column_stale() {
     }
 }
 
+#[test]
+fn a_table_in_a_later_format_stops_the_landing_and_is_left_as_it_is() {
+    let (_tmp, root, _) = landable_world();
+    land(&root, "reviewing").ok();
+    crate::intersect::a_later_record_stops(&root, LANDED, |root| land(root, "reviewing"));
+}
+
 /// Decision 2. A live path seat refuses the whole landing, by name, and writes nothing. The
 /// other side: the file without that seat, committed, lands the other columns, and they are
 /// the columns the three-seat table gave.

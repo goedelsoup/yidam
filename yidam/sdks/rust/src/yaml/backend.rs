@@ -271,3 +271,68 @@ where
 {
     Ok(convert::from_value(value)?)
 }
+
+/// Mask comments, flow sequence delimiters and selected top-level fields in a
+/// YAML mapping. Keep byte offsets and line endings for diagnostics and edits.
+/// Returns None for non-mappings and malformed input so callers scanning plain
+/// text can retain their original reading.
+///
+/// Only the scanner knows whether a hash starts a comment, or brackets delimit
+/// a collection. In particular neither is syntax inside a block scalar.
+pub fn mask_syntax(text: &str, excluded: &[&str]) -> Option<String> {
+    use lib::granit_parser::{Event, Parser};
+    let mut bytes = text.as_bytes().to_vec();
+    let mut depth = 0usize;
+    let mut mapping = false;
+    let mut key = true;
+    let mut skip = false;
+    for event in Parser::new_from_str(text) {
+        let (event, span) = event.ok()?;
+        let syntax = matches!(
+            event,
+            Event::Comment { .. } | Event::SequenceStart { .. } | Event::SequenceEnd { .. }
+        );
+        match &event {
+            Event::Comment { .. } => {}
+            Event::SequenceEnd { .. } | Event::MappingEnd { .. } => {
+                depth = depth.checked_sub(1)?;
+            }
+            Event::Scalar { .. }
+            | Event::Alias { .. }
+            | Event::SequenceStart { .. }
+            | Event::MappingStart { .. } => {
+                if depth == 0 {
+                    if mapping || !matches!(event, Event::MappingStart { .. }) {
+                        return None;
+                    }
+                    mapping = true;
+                } else if depth == 1 {
+                    // A nested collection consumes one key/value position in
+                    // the root, regardless of how many descendants it has.
+                    if key {
+                        skip = matches!(&event, Event::Scalar { value, .. } if excluded.contains(&value.as_ref()));
+                    }
+                    key = !key;
+                }
+                if matches!(
+                    event,
+                    Event::SequenceStart { .. } | Event::MappingStart { .. }
+                ) {
+                    depth += 1;
+                }
+            }
+            _ => continue,
+        }
+        if skip || syntax {
+            for byte in bytes.get_mut(span.byte_range()?)? {
+                if !matches!(*byte, b'\r' | b'\n') {
+                    *byte = b' ';
+                }
+            }
+        }
+    }
+    if !mapping {
+        return None;
+    }
+    String::from_utf8(bytes).ok()
+}

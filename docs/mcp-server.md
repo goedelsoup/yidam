@@ -1002,6 +1002,8 @@ call reachable under the profile. The handshake says which vocabulary is live, a
 | `propose` | Drafts the epistemic commits this corpus's findings license, onto a `propose/<head>` branch | You have been told a clock is due and can discharge it |
 | `doubt` | Records your words against one node, as one `open:` commit on a `propose/doubt/<head>` branch | A node you read looks wrong, or says more than its evidence does |
 
+See [Anatomy of a tag](anatomy-of-a-tag.md) for `claim_tags` syntax and a worked `claims` response.
+
 **`claims` returns assertions; every other tool returns documents.** A node is 2–10 sentences by
 the model's own rule. Asking `get_node` what a corpus takes as verified pays node-sized tokens for
 a claim-sized answer. It also leaves you reading the tags out of prose. `claims` gives you the

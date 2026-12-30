@@ -1,0 +1,46 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 600 345" role="img" aria-labelledby="title" aria-describedby="desc">
+  <title id="title">Which assertion carries the tag?</title>
+  <desc id="desc">A verified station node can contain an open question about dates. An inferred link to another station has its own standing. A foreign citation records what the producer asserted.</desc>
+  <style>
+    .fill-status-inference-bg{fill:#fdf4e3}
+    .fill-status-inference-fg{fill:#764800}
+    .fill-status-open-bg{fill:#e6eef9}
+    .fill-status-open-fg{fill:#173670}
+    .fill-status-verified-bg{fill:#eaf5ec}
+    .fill-status-verified-fg{fill:#1a5230}
+    .fill-surface-base{fill:#faf8f4}
+    .fill-surface-overlay{fill:#f5f2eb}
+    .fill-surface-raised{fill:#ffffff}
+    .fill-text-primary{fill:#181614}
+    .fill-text-secondary{fill:#5a5449}
+    .font-mono{font-family:'IBM Plex Mono', 'Courier New', monospace}
+    .font-ui{font-family:'DM Sans', system-ui, -apple-system, sans-serif}
+    .stroke-border-ui{stroke:#d5cfc4}
+    .stroke-status-inference-border{stroke:#f0d090}
+    .stroke-status-open-border{stroke:#9dbde8}
+    .stroke-status-verified-border{stroke:#a8d8b2}
+    .stroke-text-secondary{stroke:#5a5449}
+  </style>
+  <defs>
+    <marker id="tip" markerWidth="7" markerHeight="7" refX="6" refY="3" orient="auto"><path d="M0 0L6 3L0 6Z" class="fill-text-secondary"/></marker>
+  </defs>
+  <rect width="600" height="345" class="fill-surface-base"/>
+  <text x="22" y="34" class="font-ui fill-text-primary" font-size="21" font-weight="700">Which assertion carries the tag?</text>
+  <rect x="20" y="54" width="560" height="119" rx="6" class="fill-surface-raised stroke-border-ui"/>
+  <text x="36" y="85" class="font-ui fill-text-primary" font-size="16" font-weight="700">Node</text>
+  <text x="166" y="85" class="font-ui fill-text-primary" font-size="15" font-weight="400">Canyon Outlet exists.</text>
+  <rect x="440" y="64" width="120" height="32" rx="6" class="fill-status-verified-bg stroke-status-verified-border"/><text x="450" y="85" class="font-mono fill-status-verified-fg" font-size="15" font-weight="600">[verified]</text>
+  <path d="M36 110H562" fill="none" stroke-width="1.5" class="stroke-text-secondary"/>
+  <text x="36" y="145" class="font-ui fill-text-primary" font-size="16" font-weight="700">Statement</text>
+  <text x="166" y="145" class="font-ui fill-text-primary" font-size="15" font-weight="400">When did records begin?</text>
+  <rect x="440" y="124" width="120" height="32" rx="6" class="fill-status-open-bg stroke-status-open-border"/><text x="450" y="145" class="font-mono fill-status-open-fg" font-size="15" font-weight="600">[open]</text>
+  <path d="M90 173V198" fill="none" stroke-width="1.5" class="stroke-text-secondary" marker-end="url(#tip)"/>
+  <rect x="20" y="200" width="560" height="54" rx="6" class="fill-surface-raised stroke-border-ui"/>
+  <text x="36" y="232" class="font-ui fill-text-primary" font-size="16" font-weight="700">Edge</text>
+  <text x="166" y="232" class="font-ui fill-text-primary" font-size="15" font-weight="400">Replaces the old station</text>
+  <rect x="440" y="211" width="120" height="32" rx="6" class="fill-status-inference-bg stroke-status-inference-border"/><text x="450" y="232" class="font-mono fill-status-inference-fg" font-size="15" font-weight="600">[inference]</text>
+  <rect x="20" y="274" width="560" height="54" rx="6" class="fill-surface-overlay stroke-border-ui"/>
+  <text x="36" y="307" class="font-ui fill-text-primary" font-size="16" font-weight="700">Citation</text>
+  <text x="166" y="307" class="font-ui fill-text-primary" font-size="15" font-weight="400">Registry’s own attribution</text>
+  <text x="438" y="307" class="font-mono fill-text-secondary" font-size="14" font-weight="400">tag: verified</text>
+</svg>

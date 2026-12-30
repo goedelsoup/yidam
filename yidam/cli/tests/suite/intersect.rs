@@ -1797,6 +1797,40 @@ fn landing_unchanged_rows_commits_nothing_and_passes() {
     );
 }
 
+/// Put `path` in a later format, commit that under a pin on [`LATER`], and hold `land` to it
+/// (#3301): exit 2, the format and the release named, the record and `HEAD` as they were.
+#[track_caller]
+pub(crate) fn a_later_record_stops(root: &Path, path: &str, land: impl Fn(&Path) -> Run) {
+    let text = std::fs::read_to_string(root.join(path)).unwrap();
+    let mut later: Value = serde_json::from_str(&text).unwrap();
+    later["format_version"] = 2.into();
+    later["ledger"] = "a later yidam's".into();
+    let later = format!("{later:#}\n");
+    write(root, path, &later);
+    pin_release(root, LATER);
+    commit_host(root, "compute: a later yidam landed");
+    let before = head(root);
+
+    let out = land(root);
+    assert_eq!(out.code, 2, "{}", out.said());
+    let found = format!("{path} is in format 2, and this yidam reads format 1");
+    let install = format!("install {LATER}");
+    for wanted in [found.as_str(), &install, "nothing was landed"] {
+        assert!(out.stderr.contains(wanted), "no {wanted}: {}", out.stderr);
+    }
+    assert_eq!(std::fs::read_to_string(root.join(path)).unwrap(), later);
+    assert_eq!(head(root), before);
+}
+
+#[test]
+fn a_record_in_a_later_format_stops_the_landing_and_is_left_as_it_is() {
+    let (_tmp, root, _) = landable_world();
+    land(&root).ok();
+    a_later_record_stops(&root, RECORD, land);
+    // It is the landing that stops: a run that writes nothing goes on.
+    run_json(&root);
+}
+
 /// With no mapping declared, the landing still lands, and says what would hold the record.
 #[test]
 fn land_prints_the_mapping_when_none_holds_the_record() {
