@@ -107,7 +107,11 @@ jobs:
             task: ci-cli-cov
     name: ci (${{ matrix.workspace }})
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    # 30, from 20, since #2834 put the typed arm in the default set. Its first run was cancelled
+    # at 20m with every test passed: the suite took 730s against 474s on `main` the same hour,
+    # because steps and measures that were declined now evaluate, and a cold cache built gluon
+    # three times. A cancelled job saves no cache, so at 20 the next run would be cold again.
+    timeout-minutes: 30
     steps:
       # Full history: the summary's diff-coverage step needs the merge base, and a shallow
       # clone has no commit to diff against.
