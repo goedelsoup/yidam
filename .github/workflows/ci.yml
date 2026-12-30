@@ -29,17 +29,20 @@ on:
   # off until the owner turns it on; until then this key fires nothing. It is here first
   # because a queue whose required checks never report on `merge_group` waits for them forever.
   #
-  # The ruleset requires `ci (cli)` and `ci (quality report)`. `ci` has no condition, and
-  # `quality` is `always()`, so both report on every queue entry. Neither is red because
+  # The ruleset requires four checks: `ci (cli)`, `ci (quality report)`, `ci (cli · full
+  # features)` and `ci (cli · individual features)`. `ci` has no condition, and `quality` is
+  # `always()`, so both run on every pull request and every queue entry. Neither is red because
   # another job is. `quality` fails on its own inputs: no fragments to merge, fragments that
   # disagree about `format_version`, or fragments measured at different commits.
   #
+  # Each of the other two runs on one of those events and is skipped on the other, and GitHub
+  # counts a job its own `if:` skips as passed. `REQUIRED_CHECKS` in
+  # yidam/cli/tests/gates/ci_reporting.rs says what each skip leaves unchecked.
+  #
   # A queue run gets what a push to `main` gets, short of `series`: `cli-full` and
-  # `cli-full-coverage` run, and `cli-features` does not. Their results show on the entry, but
-  # a failure there does not hold it back. Neither is a required check, and `quality` is green
-  # whatever they concluded. They gate the queue only if the owner adds them to the ruleset's
-  # required checks. `quality` needs both, so on a queue entry it reports after them, as it
-  # does on a push to `main`.
+  # `cli-full-coverage` run, and `cli-features` does not. `cli-full` is required, so its failure
+  # holds an entry back. `cli-full-coverage` is not. `quality` needs both, so on a queue entry it
+  # reports after them, as it does on a push to `main`.
   #
   # No path filter, because `merge_group` takes none. Its ref is
   # `refs/heads/gh-readonly-queue/main/pr-<n>-<sha>`, so it is not `main`: its runs restore
