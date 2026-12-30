@@ -100,8 +100,8 @@ Drag it onto the Extensions pane in Claude Desktop.
 On Windows, choose `x86_64-pc-windows-msvc-keyword`. On a Mac, you can also run the matching command below.
 
 ```sh
-open yidam-0.38.0-aarch64-apple-darwin.mcpb    # Apple silicon
-open yidam-0.38.0-x86_64-apple-darwin.mcpb     # Intel
+open yidam-0.39.0-aarch64-apple-darwin.mcpb    # Apple silicon
+open yidam-0.39.0-x86_64-apple-darwin.mcpb     # Intel
 ```
 
 Select the repository to serve when the installer asks.
@@ -154,7 +154,7 @@ release, so keep the binary current with it.
 ## From source
 
 ```sh
-cargo install --git https://github.com/rigpai/yidam --tag cli/v0.38.0 --locked yidam
+cargo install --git https://github.com/rigpai/yidam --tag cli/v0.39.0 --locked yidam
 ```
 
 Use `--locked` to build with the dependency versions recorded in the release.
@@ -232,7 +232,7 @@ Use this command for keyword search on Linux with glibc below 2.35.
 
 ```sh
 # The default set less the embedding model: no ONNX Runtime, keyword retrieval only.
-cargo install --git https://github.com/rigpai/yidam --tag cli/v0.38.0 --locked \
+cargo install --git https://github.com/rigpai/yidam --tag cli/v0.39.0 --locked \
   --no-default-features \
   --features reports,tonpa,vault-s3,s3-vectors,export-graph,serve-http,catalog-fetch,pdf-text,github-app,calculators-gluon,source-transforms \
   yidam
@@ -242,7 +242,7 @@ cargo install --git https://github.com/rigpai/yidam --tag cli/v0.38.0 --locked \
 
 ```sh
 # Everything, including the SQLite export and symbol pins.
-cargo install --git https://github.com/rigpai/yidam --tag cli/v0.38.0 --locked \
+cargo install --git https://github.com/rigpai/yidam --tag cli/v0.39.0 --locked \
   --features full yidam
 ```
 

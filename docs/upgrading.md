@@ -23,7 +23,7 @@ This page holds the newest 3 minor releases that have notes. Older ones are here
 
 | Page | Releases |
 |---|---|
-| [0.35 to 0.39](upgrading-0-35-to-0-39.md) | <a id="cliv0350"></a>[0.35.0](upgrading-0-35-to-0-39.md#cliv0350) |
+| [0.35 to 0.39](upgrading-0-35-to-0-39.md) | <a id="cliv0360"></a>[0.36.0](upgrading-0-35-to-0-39.md#cliv0360), <a id="cliv0350"></a>[0.35.0](upgrading-0-35-to-0-39.md#cliv0350) |
 | [0.30 to 0.34](upgrading-0-30-to-0-34.md) | <a id="cliv0340"></a>[0.34.0](upgrading-0-30-to-0-34.md#cliv0340), <a id="cliv0330"></a>[0.33.0](upgrading-0-30-to-0-34.md#cliv0330), <a id="cliv0320"></a>[0.32.0](upgrading-0-30-to-0-34.md#cliv0320), <a id="cliv0310"></a>[0.31.0](upgrading-0-30-to-0-34.md#cliv0310), <a id="cliv0300"></a>[0.30.0](upgrading-0-30-to-0-34.md#cliv0300) |
 | [0.25 to 0.29](upgrading-0-25-to-0-29.md) | <a id="cliv0290"></a>[0.29.0](upgrading-0-25-to-0-29.md#cliv0290), <a id="cliv0280"></a>[0.28.0](upgrading-0-25-to-0-29.md#cliv0280), <a id="cliv0270"></a>[0.27.0](upgrading-0-25-to-0-29.md#cliv0270), <a id="cliv0260"></a>[0.26.0](upgrading-0-25-to-0-29.md#cliv0260), <a id="cliv0250"></a>[0.25.0](upgrading-0-25-to-0-29.md#cliv0250) |
 | [0.20 to 0.24](upgrading-0-20-to-0-24.md) | <a id="cliv0240"></a>[0.24.0](upgrading-0-20-to-0-24.md#cliv0240), <a id="cliv0231"></a>[0.23.1](upgrading-0-20-to-0-24.md#cliv0231), <a id="cliv0230"></a>[0.23.0](upgrading-0-20-to-0-24.md#cliv0230), <a id="cliv0220"></a>[0.22.0](upgrading-0-20-to-0-24.md#cliv0220), <a id="cliv0210"></a>[0.21.0](upgrading-0-20-to-0-24.md#cliv0210), <a id="cliv0200"></a>[0.20.0](upgrading-0-20-to-0-24.md#cliv0200) |
@@ -40,6 +40,289 @@ Search all releases with the site search. In a template checkout, use `grep -n '
 Contributors can [prepare an upgrade note](contributing.md#prepare-an-upgrade-note) before the release tag is known.
 
 <!-- file-upgrade-notes: new release sections go below this line -->
+
+## cli/v0.39.0
+
+**Read the notes named here if the line is about you.** The other notes ask nothing of most
+repositories. Each one says what to do where it does.
+
+- **You have not run every one-time `yidam migrate` lift.** Do this before you install this release.
+  Run `yidam doctor --only retired`. Then run what it names in `cli/v0.38.0` (#3229).
+- **You keep goals in `.yidam/bench/goals.yml`.** `yidam lint` now fails on a goal whose node is gone
+  (#3193).
+- **You publish claim counts, or write tags in comments, links or citations.** Those tags no longer
+  count. A qualified `[open — …]` is now an open question (#3340).
+- **You installed yidam with Homebrew.** The tap is now `rigpai/tap` (#3278).
+- **A script of yours calls `gh attestation verify --repo`.** The repository is now `rigpai/yidam`, and
+  an older release needs `--owner goedelsoup` (#3276).
+- **People on your repository use different yidam releases.** From this release on, an
+  older one stops where it would write over a later record. Seven notes say which files (#3280,
+  #3281, #3282, #3292, #3296, #3300, #3301).
+- **A script reads the headings of `yidam cycle --brief`.** They now carry a count (#3258).
+- **Your CI reads a private dependency.** It can use a GitHub App in place of a token made by hand
+  (#3327).
+- **A client of yours reads the MCP contract version.** This release ships 0.72.0. `cli/v0.38.0`
+  shipped 0.71.0.
+
+### A tag the node does not assert is no longer a claim
+
+**This affects anyone who compares claim counts between releases (#3340).** `yidam status`,
+`yidam claims`, `yidam lint` and the MCP tools counted some tags that no sentence of the node asserts.
+These four are not counted now:
+
+- a tag in a YAML comment;
+- a tag that is the label of a markdown link, such as `[open](register.md)`;
+- the brackets of a YAML list, such as `grade: [verified]`, as a sentence. A property declared
+  `type: claim` still counts once for each value;
+- a tag in the `span` or `tag` of a node's own `cites` entry. It belongs to the node you quoted.
+
+For the same reason, `claim-property-undeclared` no longer asks you to declare the `tag` of a citation.
+
+**A tag written as a link now warns.** `[verified](source.md)` reads as a claim with its source, and
+it is a link. `claim-tag-malformed` reports it. Write `[verified]` and put the link beside it. An
+`[open](…)` in the middle of a sentence is an ordinary link and does not warn.
+
+**A qualified open claim is now an open question.** `[open — for the second period]` was a claim, and
+`yidam open-questions` missed it. It is now listed there, counted by `yidam status`, and owed on the
+questions clock in `yidam due`.
+
+MCP contract 0.72.0 says the same of `open_questions` and `claims`.
+
+**What to do.** Nothing in most corpora. If a count you publish moved, compare the output of
+`yidam claims --format json` from both releases. A new open question needs an answer, or a reason from
+the `unanswerable` list.
+
+### CI can mint its token for private dependencies from a GitHub App
+
+The scaffolded `ci.yml` read a private dependency only with a token made by hand. It can now mint one
+in each run. Nothing changes until you set the variable below.
+
+1. Create a GitHub App with one repository permission, **Contents: Read-only**.
+2. Install it on your private dependencies, and on nothing else.
+3. Set the repository variable `YIDAM_TONPA_APP_CLIENT_ID` to the App's client ID.
+4. Set the repository secret `YIDAM_TONPA_APP_KEY` to a private key generated for the App.
+5. Take the new workflow with `mise run yidam-vendor-update`.
+
+You can then delete the `YIDAM_TONPA_TOKEN` secret, unless a dependency belongs to another owner.
+The minted token covers one owner's repositories, and `YIDAM_TONPA_TOKEN` is not read beside it.
+
+The App's key does not expire. Anyone who can push a workflow to the repository can use it. See
+[a token in CI](sharing-derivations.md#a-token-in-ci).
+
+### `intersect --land` keeps a record that a later yidam landed
+
+An older yidam replaced `.yidam/runs/intersect/<name>/record.json` without reading its format.
+
+`yidam intersect run --land` and `yidam intersect collate --land` now stop with exit code 2 where the
+record is in a later format. They evaluate nothing and commit nothing.
+
+A cluster step stops in the same way. For a collation, the pod that builds the table stops, after the
+seat pods have run. `yidam cluster land` stops too, where such a record reached the branch after the
+step ran.
+
+Each message gives the format found and the format this release reads. It also names the release to
+install, where `.yidam.toml` names a later one. Without `--land`, both commands run as before.
+
+You have nothing to change. The record format is still 1.
+
+### `record --fold` keeps a key in `consumption.json` that a later yidam wrote
+
+An older yidam that folded the consumption record rewrote `.yidam/consumption.json`. That dropped
+every key it did not know, and committed the loss as a `refresh:`.
+
+`yidam record --fold` now stops with exit code 2 where it has something to write and the file holds
+such a key. The message names the keys, and the release to install where `.yidam.toml` names a later
+one. Nothing is written or committed, and the calls are still in `.yidam/record/calls.jsonl` for the
+next fold.
+
+`yidam record` reads such a file as before. So does a fold with nothing new to count.
+
+If you typed such a key yourself, delete it, commit the file and run the command again.
+
+### `vault push` keeps a key in `index.lock` that a later yidam wrote
+
+An older yidam that pushed an index, embeddings or a bundle rewrote `.yidam/index.lock`. That dropped
+every key it did not know.
+
+`yidam vault push --index`, `--embeddings` and `--bundle` now stop with exit code 2 where the file would
+have to change. The message names the keys, and the release to install where `.yidam.toml` names a later
+one. The artifact is not sent, and `--dry-run` stops in the same way.
+
+`yidam vault pull` reads such a file as before. So does a push of something the file already records.
+
+If you typed such a key yourself, delete it and run the command again.
+
+### `gather` and `dispatch` keep a receipt that a later yidam wrote
+
+Both commands write receipts onto a `propose/*` branch. Neither checked the format of the receipt it
+replaced. Merging the proposal could then drop what a later yidam had recorded.
+
+- **`yidam gather` stops** with exit code 2 before it asks a peer, and proposes nothing. So do
+  `yidam cluster survey` and `yidam cluster gather`.
+- **`yidam dispatch` refuses the seat** before its elector runs. The other seats still go ahead, and
+  the command fails as it does for any refused seat.
+
+`--force` does not change either. `--dry-run` still asks and runs, because it writes no receipt. Each
+message gives the format found and the format this release reads. It also names the release to
+install, where `.yidam.toml` names a later one.
+
+The lint check `elector-receipt-disagrees` reports a later receipt as not compared with its row.
+
+You have nothing to change. The receipt format is still 3.
+
+### `tonpa.lock` and the lint baseline keep a key that a later yidam wrote
+
+An older yidam that rewrote `.yidam/tonpa/tonpa.lock` or `.yidam/lint-baseline.yml` dropped every key it
+did not know. Each command that would do so now stops with exit code 2 and names the keys. It also
+names the release to install, where `.yidam.toml` names a later one.
+
+- **`yidam tonpa add`, `remove` and `update`** stop before they fetch or delete anything.
+- **`yidam tonpa install`** still restores every dependency that the lock already pins. It stops where
+  the lock's entries would have to change.
+- **`yidam lint --bless` and `yidam lint --resolve`** leave the baseline as it is.
+
+Every command that only reads either file works as before.
+
+If you typed such a key yourself, delete it and run the command again.
+
+Both files are now replaced in one step, as `.yidam/index.lock` is. A command that is killed during the
+write leaves the old file whole.
+
+### `run` stops on a receipt that a later yidam wrote
+
+A step's receipt, `.yidam/runs/<step>.yml`, holds a format number. An older yidam did not check for a
+later one. It called the step fresh, or ran it again and wrote the receipt back in its own format.
+
+Now `yidam run` stops with exit code 2 before any step runs, and leaves the receipt as it is. These
+stop the same way: `yidam run --dry-run`, `yidam phase run`, `yidam cluster admit` and
+`yidam cluster step`. The message gives the format found and the format this release reads. It also
+names the release to install, where `.yidam.toml` names a later one.
+
+`yidam doctor` warns about the receipt. `yidam cycle` says that the manifest's steps were not read.
+
+**Upgrade together.** Once somebody's release writes a later format, an older one cannot run those
+steps. Everyone else has to upgrade first. The receipt format is still 3, so nothing stops today.
+
+### A file a later yidam wrote is not overwritten
+
+Three files hold a format number that no earlier release checked. An older yidam read a later
+format as its own, and wrote over it. Each is now left as it is.
+
+- **A phase record, `.yidam/phases/<slug>.yml`.** `yidam phase run` and `yidam phase settle` stop
+  with exit code 2. `yidam phases` prints a warning that names the record, and lists the phase
+  without it.
+- **The session ledger, `.yidam/loop/session.ledger`.** `yidam cycle --record` records the round and
+  says that it was not counted. A new session renames the ledger and opens its own.
+- **An export's `.yidam-export.json`.** `yidam export` stops with exit code 2 and writes nothing.
+  `--force` does not change that.
+
+Each message gives the format found and the format this release reads. It also names the release to
+install, where `.yidam.toml` names a later one.
+
+You have nothing to change. All three files keep the format they had.
+
+### The Homebrew tap is `rigpai/tap`
+
+**This affects anyone who installed yidam with Homebrew (#3278).** The install line is now
+`brew install rigpai/tap/yidam`. The tap moved with the repository, from `goedelsoup/tap`.
+
+An install from the old tap keeps updating while GitHub redirects the old address.
+
+**What to do.** Move to the new tap when it suits you:
+
+```sh
+brew uninstall yidam
+brew untap goedelsoup/tap
+brew install rigpai/tap/yidam
+```
+
+### The repository is `rigpai/yidam`
+
+**This affects anyone who installs or cites yidam by its old address (#3276).** The repository moved
+from `goedelsoup/yidam` to `rigpai/yidam`. GitHub redirects the old address, so nothing stops working.
+
+- **New corpora use the new address.** It is in `.yidam.toml`, in the `[tools]` entry of `mise.toml`,
+  and in the default of `index.yml`. An existing corpus takes it on its second re-vendor.
+- **`install.sh` downloads from the new address.** `YIDAM_REPO` still overrides it.
+- **The MCP Registry name is `io.github.rigpai/yidam`.** The registry ties a name to the repository's
+  owner. The entry under `io.github.goedelsoup/yidam` gets no more versions.
+- **The npm package, the editor extension and the crates keep their names.**
+
+**What to do.** Nothing, unless a script calls `gh attestation verify --repo`. It needs the new name for a
+release made after the move. For an older release, use `--owner goedelsoup` instead of `--repo`.
+
+### A re-vendor follows yidam to its new address
+
+yidam's repository moved from `goedelsoup/yidam` to `rigpai/yidam`. GitHub redirects the old
+address, so a corpus that records it keeps working. There is nothing to do.
+
+- **Your `origin` moves by itself.** `mise run yidam-vendor-update` rewrites it in `.yidam.toml` once
+  the new address has a release. An SSH address stays SSH, and the task prints the change.
+- **It takes two re-vendors.** The first brings this version of the task. The next one uses it.
+- **A fork, or a mirror on another host, is left alone.**
+- **`yidam cohort` and `yidam phase settle` count a citation under either name.** `goedelsoup/yidam#12`
+  and `rigpai/yidam#12` are the same issue.
+
+### A cut session brief still says what is blocking
+
+**This affects anyone who reads `yidam cycle --brief`, or the brief a session opens with (#3258).**
+A brief past its budget lost its `blocking` and `in flight` lines first. It could also lose them
+when the whole brief would have fit.
+
+A brief that fits is now printed whole. One that does not still keeps both lines. The `owed`,
+`blocking` and `in flight` headings now give a count, as `blocking: 7`.
+
+The brief also says why the manifest's steps were not read. Where the brief would not fit, that
+reason is cut to one line ending in `…`.
+
+**What to do.** Nothing, unless a script matches those headings. Read `yidam cycle --format json`
+there instead.
+
+### Eight one-time migrations are gone: run them in `cli/v0.38.0` first
+
+A one-time migration is carried for twelve minor releases. These eight reached the end of that window.
+`cli/v0.38.0` is the last release that has them (#3229).
+
+**What to do.** Run `yidam doctor --only retired`. If it warns, install `cli/v0.38.0`, run each migration
+it names, commit each one, and upgrade again. If it does not warn, there is nothing to do.
+
+A repository that skips them still works. `yidam doctor` and `yidam lint` go on reporting the old shapes,
+and three of them can be fixed by hand:
+
+- **A catalog location of kind `doi` or `pmc`.** The finding gives the line to write.
+- **A `used-by:` list in a catalog entry.** Delete it.
+- **No loop hooks in `.claude/settings.json`.** Copy the two entries that `yidam doctor` links to.
+
+`yidam migrate scaffold` now needs an `--entry`, and writes only what you name. Before, it also marked
+`ci.yml` and `CLAUDE.md` and added the hooks.
+
+`yidam doctor`'s `retired` check now also warns about a pin with no `release` field. Every such pin was
+written before `cli/v0.27.0`, so it is older than these removals.
+
+Removed: `yidam migrate references`, `yidam migrate findings`, `yidam migrate routes`,
+`yidam migrate locations`, `yidam migrate pins`, `yidam migrate used-by`.
+
+Removed: report field `migrate: lifted`, report field `migrate: prose_details`,
+report field `migrate: findings`, report field `migrate: prose_findings`,
+report field `migrate: routes`, report field `migrate: claimed`.
+
+Removed: report field `migrate: scaffold.files[].absent`,
+report field `migrate: scaffold.files[].owned`, report field `migrate: operation = findings`,
+report field `migrate: operation = locations`, report field `migrate: operation = pins`,
+report field `migrate: operation = references`.
+
+Removed: report field `migrate: operation = routes`, report field `migrate: operation = used-by`.
+
+### `lint` fails on a benchmark goal whose node is gone
+
+**`goal-node-missing` is now an error (#3193).** It was a warning in 0.38, and that release's note
+announced this. A repository without `.yidam/bench/goals.yml` sees no change.
+
+**What fails.** `yidam lint` exits 1 where a goal's `expect` names a node that does not exist. It also
+exits 1 where `goals.yml` cannot be read, because then no goal was checked.
+
+**What to do.** Run `yidam lint`. For each finding, correct the id or remove the goal. Correct a file
+that cannot be read. `yidam lint --bless` records the findings you mean to keep.
 
 ## cli/v0.38.0
 
@@ -3002,384 +3285,3 @@ release prints a line of its own.
 
 `yidam gates run` can repeat either line for a variable or a config key, once for each gate. A script
 that treats any stderr output as a failure will see it. The rules are in [the CLI reference](cli-reference.md#stability).
-
-## cli/v0.36.0
-
-**Read the note named here if the line is about you.** The other notes need nothing
-from you, or describe something you turn on.
-
-- **You list a path in `.yidam/private-paths`.** Exporting, serving to others, pushing and releasing
-  may now refuse (#2541, #2666).
-- **You run `yidam export --format web`.** The page now publishes your catalog entries (#2659).
-- **You keep a question set at `.yidam/bench/questions.yml`.** `yidam lint` may now fail on it (#2654).
-- **Your README carries a `yidam gates` block.** Run `mise run regen` after you re-vendor, or
-  `yidam regen --check` fails (#2542).
-- **You depend on a corpus that declares a `public_base`.** `tonpa.lock` may change once (#2568).
-- **You pin a dependency by `rev`, and it is a directory inside a larger repository.** An `export`
-  or an identity it recorded may be wrong. The note says how to correct it (#2681).
-- **Your `.github/workflows/index.yml` was installed before `cli/v0.32.0`.** It calls a command that
-  is gone, and `yidam doctor` now says so. Change `yidam index-build` to `yidam index build` (#2601).
-- **You declared a path with a backslash or a drive letter.** It is now an error (#1673).
-
-### A pinned path inside a larger repository no longer takes that repository's identity or files
-
-**This affects a dependency pinned with `rev` whose `path` is a directory inside a repository
-(#2681).** A sibling that is a repository of its own sees no change.
-
-For such a dependency, `yidam tonpa` read some things from the top of the repository. They now come
-from the dependency's own directory:
-
-- **An `export` could be the wrong file.** With `pack.txt` in both places, the one at the top was
-  unpacked and locked. With `pack.txt` in the dependency alone, the export was refused.
-- **The corpus mode came from the top.** A projection was read as authored, or the reverse.
-- **The genesis was the repository's.** Every corpus in that repository was given the same one. A
-  nested corpus has no genesis, so all three identity fields are now `null`.
-
-**What to do.** If you declare an `export` for such a dependency, remove it and add it again:
-
-```sh
-yidam tonpa remove <name>
-yidam tonpa add ../repository/corpus@<rev> --name <name> --export <file>
-```
-
-Until you do, a fresh `yidam tonpa install` fails if the locked export was the wrong file. It says the
-export does not match `tonpa.lock`. `tonpa verify` checks only the copy on disk, so it still passes.
-
-Without an `export`, delete `.yidam/tonpa/<name>/` and run `yidam tonpa install`. That corrects the
-identity in the copy's `manifest.yml`.
-
-### `vault push` and the release gate refuse for a private role, index or embedding set
-
-**A push or a release that worked may now refuse (#2666).** A bundle packs `.yidam/roles` and
-`.yidam/index`. `yidam vault push --bundle` and the release gate did not check either one. With a
-role declared private, the push sent its text and exited 0. Both now refuse and name the path.
-
-**An index or embedding set declared private is no longer pushed.** `vault push --index` checked the
-corpus and the catalog, and not `.yidam/index`. `vault push --embeddings` did not check
-`.yidam/embeddings`. Declaring only that directory now refuses the push. `yidam index push`
-refuses for it too.
-
-**A refused `--index`, `--embeddings` or `--bundle` push now exits 1.** It exited 0 before, so a
-script or a job could go on as if the artifact were stored. `--dry-run` exits 1 too. Another artifact
-named in the same command is still sent and recorded first. A catalog artifact skipped for its licence
-or a private path still leaves the exit at 0.
-
-The inherited index workflow now fails at its push if `.yidam/index` is declared private. A corpus
-that declares nothing private sees no change.
-
-**A line nobody can apply now refuses too.** Before, `../x`, `/x`, `x/*` and `x # why` matched
-nothing, so the push went ahead. So did a line in Windows spelling, such as `x\y` or `C:/x`, on every
-system (#1673). A leading `./` was also missed, and now names its path. These read
-`.yidam/private-paths` strictly now, and quote the line:
-
-- `yidam vault push`, for catalog artifacts, `--index`, `--embeddings` and `--bundle`
-- `yidam policy gate` and `yidam gates run private-paths`, one of which the CI privacy job, the
-  release gate and the index workflow each run
-
-**What to do.** Write one path per line, relative to the repository root, with `/`. Put a comment on a line of
-its own. For a private role, keep two repositories. See
-[Two audiences are two repositories](sharing-derivations.md#two-audiences-are-two-repositories).
-
-A bundle, index or embedding set you pushed earlier stays in the vault. If the corpus declared one of
-the paths above private, the store may hold that text. The same is true if a line was written in a
-form above.
-
-### An exported web page shows each node's text, and now publishes the catalog
-
-**`yidam export --format web` now writes every `.yidam/catalog/` entry into `index.html` (#2659).**
-Before, the page cited sources it did not carry. **If a catalog entry holds something you would not
-publish, take it out before you export the page again.** `bundle.yiz` still carries no
-catalog entry.
-
-The page itself showed `|` where a node's description belonged, and no properties. It now shows both. It
-names each link's relationship, lists the corpus before a search and gives every node an address such as
-`#concept/low-flow`. The one-hop star is replaced by a list of links.
-
-**A page with a vector index no longer downloads a model as it opens.** Search matches words until the
-reader presses "Search by meaning".
-
-`index.html` now holds the corpus and opens from disk. The page no longer accepts a bundle dropped onto it.
-
-Export again to get the new page. One exported earlier does not change.
-
-### `lint` holds a question set to its corpus
-
-**Three new checks read `.yidam/bench/questions.yml` (#2654).** A repository without that file gets no
-new finding.
-
-`question-set-malformed` and `question-cite-unresolved` are errors and gate. The first is a file that is
-not a question set. The second is a question citing a node the corpus does not have.
-
-`question-unsupported` is a warning. The cited nodes no longer show the value, the standing or the
-links the question needs. Reread the question against them.
-
-**If you keep a question set, run `yidam lint` before you upgrade CI.** Correct each question an error
-names, or remove it. `yidam lint --bless` records the errors you mean to keep for now. A recorded
-error is held by its line, so record it again if you add lines above it.
-
-In this release `yidam rename` and `yidam migrate` do not edit the set. After either, `lint` may name
-questions to correct. A later release edits it (#2670).
-
-[What `lint` holds a question set to](cli-reference.md#what-lint-holds-a-question-set-to) says what
-each check reads.
-
-### A template read cut off at its deadline leaves nothing running
-
-**The `template` clock now ends git's helpers as well as git (#2646).** Before, only
-`git ls-remote` was killed. Its helper `git-remote-http` kept reading for as long as the origin kept
-sending. A hook could leave one behind each day.
-
-The deadlines are the same: two seconds in a hook, and twenty for `yidam due` and `yidam cycle`.
-Ctrl-C and an ssh wrapper that asks for a passphrase work as before. Do nothing.
-
-A connection that ssh keeps open by itself, with `ControlPersist`, is left alone. On Windows only git
-is ended, so a helper can still be left there.
-
-### `yidam doctor` reports a workflow that calls a removed command
-
-A new `workflows` check reads `.github/workflows/` (#2601).
-It warns on a command or flag this binary does not have, with the file and line.
-It changes nothing, so `--strict` is what turns the warning into a failure.
-A re-vendor never rewrote `index.yml`, `release.yml` or `watch.yml`.
-An `index.yml` installed before `cli/v0.32.0` still calls `yidam index-build`.
-Change it to `yidam index build`. The `cli/v0.33.0` release said that command was gone, and did not name this file.
-
-### ChatGPT can cite a dependency's nodes on the dependency's own site
-
-**`serve --mcp --profile openai` now cites a dependency's node where its owner publishes it (#2568).**
-Before, `search` left every dependency's nodes out. Now a node whose owner declared a `public_base`
-is a result, with a `url` on that site. A dependency with no base is left out and counted, as before.
-
-`tonpa.lock` gains an optional `public_base` for each package. A bundle's `manifest.yml` carries the
-same key. Neither appears where the corpus declares no base.
-
-**What changes for you: your next `tonpa install` or `tonpa update` may change `tonpa.lock`.** It
-does so once, for a dependency whose installed copy declares a base. It prints a line that names the
-old and new value. Commit the lock. `tonpa verify` passes an older lock, and fails one that holds a
-base its pin does not declare.
-
-**If you publish a corpus,** declare `public_base`, then build and publish the bundle with this
-release. An older bundle carries no base. See
-[Let others cite your nodes](sharing-derivations.md#let-others-cite-your-nodes).
-
-**If you use one,** what to run depends on how you declared it:
-
-| Your dependency | Run |
-|---|---|
-| A bundle | `yidam tonpa update <name>`, after its owner publishes a new one |
-| A path pinned with `rev` | `yidam tonpa install`, if the pinned commit declares a base |
-| A live path | Nothing. It has no pin, so its nodes stay out of `search`. |
-
-An older `yidam` reads the new lock, and drops the key if it writes the lock again.
-
-The MCP contract is now 0.64.0. `fetch` gains `metadata.revision`: the commit a dependency's node was
-read at, and null for your own nodes.
-
-### A ChatGPT citation opens its node, once you publish a web export at the base
-
-**`yidam export --format web` now writes a file at each node's address (#2566).** The address is
-`node/<class>/<name>`, which `serve --mcp --profile openai` already cites and `export --format rdf`
-already names. Before, no yidam command served anything there.
-
-**If you set `public_base` or `--public-base`:** export again, and publish the site at that address.
-Your addresses have not changed. If something of your own already answers them, do nothing.
-[The guide](mcp-server.md#as-two-tools-for-chatgpt-deep-research) has a worked example. It also says
-what to set when you deploy only the MCP endpoint.
-
-**One address was wrong and is corrected.** A class named `skill`, `catalog`, `crate`, `decision` or
-`issue` had its nodes cited without the `node/` part. RDF subjects were already right.
-
-The page now names the commit it was written from. It says when files had changed since.
-
-### A detached worktree can be set up in one line, and can start a phase
-
-**`mise run worktree-setup` makes a fresh git worktree usable (#2563).** It copies the pinned
-`yidam`, the dependencies and the embedding model from your main checkout. It builds or fetches a
-missing `yidam` or dependency, and never downloads the model. The task arrives with `mise run yidam-vendor-update`, and nothing runs it unless you do.
-[Working in a Codex worktree](cli-reference.md#working-in-a-codex-worktree) says how to have Codex
-run it.
-
-**`yidam phase start` takes `--from <baseline>`.** A detached worktree has no branch to begin a
-phase from, and git refuses to check out `main` twice. Now `--from main` names it. A detached HEAD
-without `--from` is refused, as before.
-
-**`yidam phase settle` prints a merge that works there.** Where `main` is checked out in another
-worktree, the printed commands run in that worktree. They used to start with a `git switch` that git refuses.
-
-**A path dependency is found from a worktree.** `../sibling` in `.yidam/tonpa.toml` means beside your
-main checkout. A worktree kept elsewhere now looks there when nothing is beside it.
-
-**`mise run yidam-build` stops when the origin does not answer.** It said there was no release at the
-pin, then tried to compile from the same origin. Now it names the origin and exits 1.
-
-### A corpus's built skills can appear in Codex's own skill list
-
-**This is off until you ask for it, and nothing changes for you until then (#2562).** Codex and
-Antigravity list skills from `.agents/skills/`. A skill in `.yidam/skills/` was only an MCP prompt.
-
-To turn it on, run both commands and commit what they write:
-
-```bash
-yidam migrate scaffold --entry native-skills
-```
-
-```bash
-yidam regen native-skills
-```
-
-Each skill with `status: built` gets a small `SKILL.md` that points at your file. Keep editing the
-file in `.yidam/skills/`. `yidam regen` updates, renames and removes the entries.
-
-A skill you already keep in `.agents/skills/` is never overwritten. If one has the same name, the
-table in `.agents/skills/README.md` says `conflict`, and you rename one of the two.
-
-**Update every clone's `yidam` first.** An older one does not know the block, and its
-`yidam regen --check` fails on it. That includes the version your CI installs.
-
-[Built skills in an agent's own list](cli-reference.md#built-skills-in-an-agents-own-list) covers
-adding, replacing and turning off.
-
-### Optional hooks can stop two mistakes before an agent makes them
-
-**These are off until you ask for them, and a re-vendor adds none (#2555).** There are three:
-
-- One refuses an agent's edit under `.yidam/.vendor/`, which the next re-vendor would discard.
-- One refuses a `git commit` whose subject is outside the vocabulary, before the commit is made.
-- One reports what `yidam lint` says of a corpus file just after an agent edits it.
-
-The first two install together. For Claude Code:
-
-```bash
-yidam migrate scaffold --entry claude-guard-hooks
-```
-
-Codex and Antigravity have their own entries, and so does the lint report.
-[Hooks around a tool call](cli-reference.md#hooks-around-a-tool-call) lists all six.
-
-**These entries edit a hooks file you already have.** They add to it and keep the rest. If it
-already declares hooks for the same event, nothing is written. The message prints what to add.
-
-A hook that cannot run lets the call through and says so. So a clone without `yidam` still works.
-
-### `yidam gates run` is the whole gate, from any CI
-
-**`yidam gates run` runs every gate yidam gives a derived repository (#2542).** It runs
-`private-paths`, `graph-check`, `lint` and `regen`, and names each one that failed. It needs git
-history and `yidam`, and no GitHub.
-[The reference](cli-reference.md#the-gates-from-any-ci) says what a CI on another forge must provide.
-Yidam still ships a workflow for GitHub alone.
-
-**The scaffold's `ci.yml` calls it, one step per gate.** The steps keep their names and their
-verdicts. They are inside the `YIDAM:CI` region, so
-`mise run yidam-vendor-update` changes them. No required check is renamed.
-
-What to do depends on your repository:
-
-- **Your README carries a `yidam gates` block.** It quotes the old commands, so it is stale after the
-  re-vendor. Run `mise run regen` and commit the result, or `yidam regen --check` fails.
-- **Your `ci.yml` has no `YIDAM:CI` markers, or you keep the old steps.** Nothing breaks. The old
-  commands still work, and `yidam doctor` still counts them as gates. To take the new steps, run
-  `yidam migrate scaffold`, then re-vendor.
-- **You edited a step inside the markers.** The re-vendor replaces it, as it always has. Move it to a
-  job of your own first.
-- **You have no `ci.yml`.** The block no longer says that nothing gates a push. It lists what
-  `yidam gates run` runs. Run `mise run regen`.
-
-**`mise run graph-lint-gate` now runs `yidam gates run lint`.** It needs the `yidam` your new pin
-names. An older one refuses the command, so run `mise run yidam-build` or `mise install` after the
-re-vendor. The commits it reads are the same.
-
-**Your `mise.toml` is yours, so its `ci` task does not change.** It still runs three gates by name. Put
-`yidam gates run --private` in their place to have each new gate reach it.
-
-### A corpus that declares a private path can no longer be exported or served to others
-
-**This breaks a corpus that lists a path in `.yidam/private-paths` and publishes today (#2541).**
-Before, only `yidam vault push` and the release workflow read that file. `yidam export` wrote the
-private text into its output and exited 0.
-
-These commands now refuse when a declared path covers part of what they read. Each refusal names the
-path, and nothing is written:
-
-- `yidam export`, in every format, and `yidam bundle`
-- `yidam index push`, with `--dry-run` too
-- `yidam serve --mcp --http` on any address off loopback, or with `--oauth`
-- `yidam cluster pin`, `step`, `gather` and `land`, for any declared path that git tracks
-
-**An export for your own use refuses too**, such as a local SQLite file. There is no flag to
-override it.
-
-**What to do.** Keep two repositories, and have the private one depend on the public one. Publish
-from the public one. See [Two audiences are two repositories](sharing-derivations.md#two-audiences-are-two-repositories).
-If a path no longer needs protecting, remove its line.
-
-**Check the file itself.** These commands also refuse a line they cannot apply, such as `../x`,
-`/x`, `x/*` or `x # why`. Write one path per line, relative to the repository root.
-
-A corpus with no `.yidam/private-paths`, or an empty one, sees no change. Neither does one whose
-declared paths hold nothing yet. `yidam serve` over stdio or on loopback still answers in full.
-`yidam vault push` and the release gate read it more strictly too (#2666).
-
-A bundle you published earlier is not recalled. If one was exported from such a corpus, it carries
-the private text.
-
-### `lint` and `graph-check` findings show on the pull request
-
-**`yidam lint` and `yidam graph-check` take `--format github` and `--format sarif` (#2540).** The
-first annotates the file each finding is about. The second writes a SARIF 2.1.0 file.
-[The reference](cli-reference.md#findings-on-a-pull-request) says what each finding becomes.
-
-**The scaffold's `ci.yml` asks for the annotations.** Its `graph-check` and `lint` steps pass
-`--format github`. The job log is one line per finding now, and no exit code changed. The
-`yidam gates run` note (#2542) says how to take those steps.
-
-**If you run a gate in a job of your own,** nothing rewrites it. Add `--format github` to its
-`yidam lint` or `yidam graph-check` line. The `yidam` it installs must be this release or newer.
-
-Add nothing for SARIF unless your repository has GitHub code scanning. That upload is a job you
-write yourself, and the reference shows the steps.
-
-`release.yml` also runs `yidam graph-check`. It is unchanged, since a tag has no pull request.
-
-### The plugin has a skill for answering somebody outside the corpus
-
-The plugin ships `answering-from-a-corpus`, and `yidam serve` offers it as a prompt (#2309). It fires
-before an answer is sent to a customer or another team. It reads each claim's standing first.
-
-Plugin users get it at version 0.5.4. Run `claude plugin update yidam@yidam`.
-
-### `yidam record --node <id>` lists the calls that reached a node
-
-**After you withdraw or revise a node, ask which recorded calls returned it or asked for it (#2303).**
-Each comes with its time, the commit served, the tool and the outcome. It needs the record that
-`[serve] record = true` keeps, and searches the file already there, older lines included.
-
-**The list is a lower bound, and says so.** Some calls may have returned the node and cannot be
-matched. A `claims` with no filter is one. Those are counted by tool.
-[The reference](cli-reference.md#serving-the-domain-computer) has the rest.
-
-Nothing new is recorded, and what `yidam record --fold` commits does not change.
-
-### There is a Windows build, for Claude Desktop and the command line
-
-**Nothing to do unless you use Windows (#1673).** Each release now carries an `.mcpb` bundle and a `.zip`
-for x86-64 Windows. Both hold the keyword build, so `retrieve` there matches words only. See
-[Installing on Windows](installation.md#windows) for the files, and for what does not work there.
-
-**On every system, a path you declare must use `/`.** A backslash, or a drive such as `C:`, is now an error
-in these places:
-
-- a capability's `reads`, `writes` and `stamps_input_commit`
-- a pinned `file` location in the catalog, and a table's
-- a source pack's `transforms/` and `fixtures/` paths
-- a `file:` vault URL inside the repository
-
-On macOS and Linux such a path named nothing. On Windows it could name a place outside the corpus. Write
-`/` instead. `.yidam/private-paths` has the same rule, and the `vault push` note (#2666) covers it.
-
-If you built `yidam` for Windows yourself, two things changed:
-
-- Node ids and finding paths now use `/`. Before, `lint` failed on every corpus. If you committed a
-  `lint-baseline.yml` written on Windows, run `yidam lint --bless` again.
-- The vault cache is now `%LOCALAPPDATA%\yidam\vault` when no other variable names one. `HOME` was used
-  before. Set `YIDAM_CACHE_DIR` to keep the old place.
