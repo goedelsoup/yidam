@@ -136,6 +136,8 @@ impl Upstream {
         let path = std::env::join_paths(bin.chain(std::env::split_paths(&path))).expect("PATH");
         let mut cmd = common::cleared("sh");
         cmd.args(["-c", task]).current_dir(&repo).env("PATH", path);
+        // An address on GitHub that no test sent to a directory is refused, and never asked.
+        cmd.env("GIT_ALLOW_PROTOCOL", "file");
         if let Some(config) = config {
             cmd.env("GIT_CONFIG_GLOBAL", config);
         }
@@ -298,6 +300,125 @@ fn an_overlay_over_a_generated_pin_leaves_what_a_re_vendor_does() {
 }
 
 const DEFAULT_ORIGIN: &str = "git@github.com:goedelsoup/yidam.git";
+
+/// A re-vendor of a pin at `origin`, on a machine where each address in `answering` is the
+/// directory beside it and no other address on GitHub answers. What it said, and its new pin.
+fn re_vendor_at(up: &Upstream, origin: &str, answering: &[(&str, &str)]) -> (Run, String) {
+    let config = up.dir.path().join("gitconfig");
+    let _ = std::fs::remove_file(&config);
+    for (address, dir) in answering {
+        let key = format!("url.{dir}.insteadOf");
+        let add = ["config", "--add", "--file", config.to_str().unwrap()];
+        git::out(up.dir.path(), &[&add[..], &[&key, address]].concat());
+    }
+    let mut before = up.before();
+    before.origin = origin.to_string();
+    let (run, repo) = up.re_vendor_with(Some(&before.render()), Some(&config));
+    run.ok();
+    let after = pin(&repo);
+    (run, after)
+}
+
+/// The pin [`Upstream::after`] gives, at `origin`.
+fn after_at(up: &Upstream, origin: &str) -> String {
+    let mut after = up.after();
+    after.origin = origin.to_string();
+    after.render()
+}
+
+/// An `origin` at the template's former name moves to its current one, and stays ssh or https
+/// (#3274).
+#[test]
+fn a_re_vendor_moves_a_former_origin_to_the_templates_new_address() {
+    let up = Upstream::new();
+    for (was, now) in [
+        (DEFAULT_ORIGIN, "git@github.com:rigpai/yidam.git"),
+        (
+            "ssh://git@github.com/goedelsoup/yidam.git",
+            "ssh://git@github.com/rigpai/yidam.git",
+        ),
+        (
+            "https://github.com/goedelsoup/yidam.git",
+            "https://github.com/rigpai/yidam.git",
+        ),
+        (
+            "https://github.com/GoedelSoup/Yidam/",
+            "https://github.com/rigpai/yidam/",
+        ),
+    ] {
+        let (run, pin) = re_vendor_at(&up, was, &[(was, &up.url), (now, &up.url)]);
+        assert_eq!(pin, after_at(&up, now), "{was}");
+        let says = format!("yidam has moved: origin is now {now} (it was {was})\n");
+        assert!(run.stdout.contains(&says), "{was}: {}", run.stdout);
+    }
+}
+
+/// Before the transfer there is nothing at the new name, or nothing yet released from it. The
+/// old address still answers, so the re-vendor goes ahead from there.
+#[test]
+fn a_former_origin_stays_until_the_new_address_has_a_release() {
+    let up = Upstream::new();
+    let bare = up.dir.path().join("unreleased");
+    std::fs::create_dir(&bare).unwrap();
+    git::out(&bare, &["init", "--quiet", "--bare"]);
+    let unreleased = bare.display().to_string().replace('\\', "/");
+    let now = "git@github.com:rigpai/yidam.git";
+    for (what, answering) in [
+        ("no repository", vec![(DEFAULT_ORIGIN, up.url.as_str())]),
+        (
+            "no release",
+            vec![(DEFAULT_ORIGIN, up.url.as_str()), (now, &unreleased)],
+        ),
+    ] {
+        let (run, pin) = re_vendor_at(&up, DEFAULT_ORIGIN, &answering);
+        assert_eq!(pin, after_at(&up, DEFAULT_ORIGIN), "{what}");
+        assert!(!run.stdout.contains("has moved"), "{what}: {}", run.stdout);
+    }
+}
+
+/// A fork, a mirror on another host, and a name that only holds the template's are somebody
+/// else's, even while the new address answers.
+#[test]
+fn a_re_vendor_leaves_a_forks_origin_alone() {
+    let up = Upstream::new();
+    for origin in [
+        "git@github.com:someone/yidam.git",
+        "https://github.com/goedelsoup/yidam-fork.git",
+        "https://github.com/notgoedelsoup/yidam.git",
+        "https://git.example.com/goedelsoup/yidam.git",
+        "https://notgithub.com/goedelsoup/yidam.git",
+        "https://git.example.com/github.com/goedelsoup/yidam/copy",
+    ] {
+        // The address a careless rewrite would give answers too, so that only the match on the
+        // name keeps it from being taken.
+        let careless = origin.replace("goedelsoup/yidam", "rigpai/yidam");
+        let answering = [
+            (origin, up.url.as_str()),
+            (careless.as_str(), &up.url),
+            ("git@github.com:rigpai/yidam.git", &up.url),
+        ];
+        let (run, pin) = re_vendor_at(&up, origin, &answering);
+        assert_eq!(pin, after_at(&up, origin));
+        assert!(
+            !run.stdout.contains("has moved"),
+            "{origin}: {}",
+            run.stdout
+        );
+    }
+}
+
+/// The task and the binary each name the template's two addresses, and have to agree.
+#[test]
+fn the_task_and_the_binary_hold_the_same_two_names() {
+    let layer = std::fs::read_to_string(common::repo_root().join("mise.yidam.toml")).unwrap();
+    let [former, current] = yidam::upstream::TEMPLATE_SLUGS;
+    for line in [
+        format!("\nformer=\"{former}\"\n"),
+        format!("\ncurrent=\"{current}\"\n"),
+    ] {
+        assert_eq!(layer.matches(&line).count(), 1, "{line}");
+    }
+}
 
 /// A pin older than a field gains it, beside the others and with the file's own line ending. The
 /// `template` field of a pin from before `cli/v0.37.0` goes, as it did when the file was rewritten.

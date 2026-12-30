@@ -113,6 +113,9 @@ there.
 This re-vendors `.yidam/.vendor/prelude/` and moves the pin in `.yidam.toml`. Domain content is
 untouched.
 
+An `origin` at the template's former address moves too, once the new address has a release. A fork's
+stays as it is.
+
 **The upgrade floor for 1.x is `cli/v0.15.0`.** Any 1.x binary upgrades a repository that release
 bootstrapped, or a later one did. The floor may rise at a major release, and not in between.
 
