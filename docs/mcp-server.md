@@ -60,8 +60,8 @@ release](https://github.com/goedelsoup/yidam/releases). Drag it onto Claude Desk
 Extensions pane. On a Mac you can use a shell instead:
 
 ```sh
-open yidam-0.37.0-aarch64-apple-darwin.mcpb    # Apple silicon
-open yidam-0.37.0-x86_64-apple-darwin.mcpb     # Intel
+open yidam-0.38.0-aarch64-apple-darwin.mcpb    # Apple silicon
+open yidam-0.38.0-x86_64-apple-darwin.mcpb     # Intel
 ```
 
 An `.mcpb` is a zip holding a manifest and the `yidam` binary. The bundle installs nothing onto
@@ -74,7 +74,7 @@ Without it, `retrieve` over an index answers with an error that says so. The **W
 [keyword build](installation.md#windows), so its `retrieve` matches words only. A Linux user wants one of
 the routes below.
 
-The version is the CLI's own: `yidam-0.37.0-…` carries `yidam 0.37.0`. A bundle installed six
+The version is the CLI's own: `yidam-0.38.0-…` carries `yidam 0.38.0`. A bundle installed six
 months ago runs a binary these docs may no longer describe. Reinstalling is dragging a newer
 file onto the same pane.
 
@@ -671,7 +671,7 @@ it is told to stop.
   "bind": "127.0.0.1",
   "port": 8787,
   "auth": "none",
-  "version": "0.37.0",
+  "version": "0.38.0",
   "contract": "0.71.0",
   "corpora": [
     { "root": "/Users/ada/corpora/cloud-inventory", "domain": "cloud inventory", "bundle": null }

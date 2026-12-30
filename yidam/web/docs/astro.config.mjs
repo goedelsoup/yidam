@@ -104,7 +104,7 @@ const sidebar = [
         // per page would move every line below it, which RFC-0030 cites by number.
         label: 'Older upgrade notes',
         collapsed: true,
-        items: [{ slug: 'upgrading-0-30-to-0-34', label: '0.30 to 0.34' }, { slug: 'upgrading-0-25-to-0-29', label: '0.25 to 0.29' }, { slug: 'upgrading-0-20-to-0-24', label: '0.20 to 0.24' }, { slug: 'upgrading-0-15-to-0-19', label: '0.15 to 0.19' }, { slug: 'upgrading-0-10-to-0-14', label: '0.10 to 0.14' }, { slug: 'upgrading-0-5-to-0-9', label: '0.5 to 0.9' }], // trim-upgrade-notes
+        items: [{ slug: 'upgrading-0-35-to-0-39', label: '0.35 to 0.39' }, { slug: 'upgrading-0-30-to-0-34', label: '0.30 to 0.34' }, { slug: 'upgrading-0-25-to-0-29', label: '0.25 to 0.29' }, { slug: 'upgrading-0-20-to-0-24', label: '0.20 to 0.24' }, { slug: 'upgrading-0-15-to-0-19', label: '0.15 to 0.19' }, { slug: 'upgrading-0-10-to-0-14', label: '0.10 to 0.14' }, { slug: 'upgrading-0-5-to-0-9', label: '0.5 to 0.9' }], // trim-upgrade-notes
       },
       {
         label: 'Ontology',
