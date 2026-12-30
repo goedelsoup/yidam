@@ -8,6 +8,7 @@
 # the version it ships in is still unknown. This moves every one of them into
 # `docs/upgrading.md` under `## <tag>` and deletes the files, staging both. The commit is left to
 # the person cutting the release, and `release.sh` refuses the tag while any note is unfiled.
+# An `sdk/rust` tag is not refused and is not filed under: its notes go out with the next `cli` tag.
 #
 # Why files and not a section of the document: every pull request that wrote a note used to
 # insert it at the same line — the top of `## Unreleased` — and two insertions at one line are a

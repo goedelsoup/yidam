@@ -21,6 +21,7 @@ two open pull requests always conflicted.
 
 When a release is cut, `mise run file-upgrade-notes <tag>` moves every file here under
 `## <tag>`. `release.sh` refuses the tag while a note is still here.
+An `sdk/rust` tag is the exception: the notes wait for the next `cli` tag.
 
 The same task moves the oldest releases on that page to the page for their range. Those pages sit
 beside it in `docs/`, so a relative link in a note keeps working.
