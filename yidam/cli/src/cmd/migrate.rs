@@ -74,6 +74,7 @@ use crate::paths::yidam_corpus_dir;
 use crate::walk::{walk_corpus_instances, walk_ont_files};
 
 use super::migrate_blocks::Unaliased;
+use super::migrate_op::Kind;
 use super::rename::{Edit, Unhandled};
 use super::rename_filters;
 use super::rename_questions;
@@ -233,28 +234,28 @@ impl Operation {
     }
 
     /// The kind, as the migration record and the report name it.
-    pub fn kind(&self) -> &'static str {
+    pub fn kind(&self) -> Kind {
         match self {
-            Self::ClassRename { .. } => "class-rename",
-            Self::PropertyRename { .. } => "property-rename",
-            Self::PropertyRetype { .. } => "property-retype",
-            Self::ValueRename { .. } => "value-rename",
-            Self::EdgeRetarget { .. } => "edge-retarget",
-            Self::Promote(_) => "promote",
-            Self::MoveProperty(_) => "move-property",
-            Self::MoveEdge(_) => "move-edge",
-            Self::RemoveProperty(_) => "remove-property",
-            Self::RemoveEdge(_) => "remove-edge",
-            Self::Split(_) => "split",
-            Self::Merge(_) => "merge",
-            Self::Retire(_) => "retire",
-            Self::References => "references",
-            Self::Findings => "findings",
-            Self::Routes => "routes",
-            Self::Scaffold { .. } => "scaffold",
-            Self::Locations => "locations",
-            Self::Pins => "pins",
-            Self::UsedBy => "used-by",
+            Self::ClassRename { .. } => Kind::ClassRename,
+            Self::PropertyRename { .. } => Kind::PropertyRename,
+            Self::PropertyRetype { .. } => Kind::PropertyRetype,
+            Self::ValueRename { .. } => Kind::ValueRename,
+            Self::EdgeRetarget { .. } => Kind::EdgeRetarget,
+            Self::Promote(_) => Kind::Promote,
+            Self::MoveProperty(_) => Kind::MoveProperty,
+            Self::MoveEdge(_) => Kind::MoveEdge,
+            Self::RemoveProperty(_) => Kind::RemoveProperty,
+            Self::RemoveEdge(_) => Kind::RemoveEdge,
+            Self::Split(_) => Kind::Split,
+            Self::Merge(_) => Kind::Merge,
+            Self::Retire(_) => Kind::Retire,
+            Self::References => Kind::References,
+            Self::Findings => Kind::Findings,
+            Self::Routes => Kind::Routes,
+            Self::Scaffold { .. } => Kind::Scaffold,
+            Self::Locations => Kind::Locations,
+            Self::Pins => Kind::Pins,
+            Self::UsedBy => Kind::UsedBy,
         }
     }
 
@@ -331,7 +332,7 @@ pub struct Violation {
 pub struct MigrateReport {
     pub corpus_dir: String,
     /// The operation, as [`Operation::kind`] names it: `class-rename`, `promote`, `pins`.
-    pub operation: &'static str,
+    pub operation: Kind,
     pub summary: String,
     /// Whether anything was written. False for `--dry-run`, and false whenever `blocked` is
     /// non-empty.
@@ -2570,7 +2571,7 @@ pub(super) fn record_text(
     };
     let record = MigrationRecord {
         unfinished,
-        operation: op.kind(),
+        operation: op.kind().as_str(),
         summary: report.summary.clone(),
         files,
         edits: report.edits.len(),
@@ -2612,42 +2613,56 @@ fn write_record(
 
 /// The summary, with the operation in front where the summary alone does not say what was done:
 /// "`stage` from `gage`" is what a removal and a move would both leave.
-fn act(operation: &str, summary: &str) -> String {
-    match operation {
-        "remove-property" | "remove-edge" | "retire" => format!("{operation} {summary}"),
-        _ => summary.to_string(),
+fn act(operation: Kind, summary: &str) -> String {
+    match operation.leads_its_summary() {
+        true => format!("{operation} {summary}"),
+        false => summary.to_string(),
     }
 }
 
+/// The report as prose. Every operation is named, so one that has no rendering does not compile.
 pub(crate) fn render_migrate(r: &MigrateReport) -> String {
-    // Before the generic refusal, which cannot print the block a refusal hands over to paste.
-    if matches!(r.operation, "routes") {
-        return render_routes(r);
+    match r.operation {
+        // Before the generic refusal, which cannot print the block a refusal hands over to paste.
+        Kind::Routes => render_routes(r),
+        Kind::Scaffold => render_scaffold(r),
+        Kind::References => refused(r).unwrap_or_else(|| render_references(r)),
+        Kind::Findings => refused(r).unwrap_or_else(|| render_findings(r)),
+        Kind::Locations => refused(r).unwrap_or_else(|| render_locations(r)),
+        Kind::Pins => refused(r).unwrap_or_else(|| render_pins(r)),
+        Kind::UsedBy => refused(r).unwrap_or_else(|| render_used_by(r)),
+        // These move nodes, so what a set they could not follow names is ids.
+        Kind::ClassRename | Kind::Split | Kind::Merge => render_edits(r, "ids"),
+        Kind::PropertyRename
+        | Kind::PropertyRetype
+        | Kind::ValueRename
+        | Kind::EdgeRetarget
+        | Kind::Promote
+        | Kind::MoveProperty
+        | Kind::MoveEdge
+        | Kind::RemoveProperty
+        | Kind::RemoveEdge
+        | Kind::Retire => render_edits(r, "queries"),
     }
-    if matches!(r.operation, "scaffold") {
-        return render_scaffold(r);
+}
+
+/// Why this cannot proceed, or `None` for a plan that can.
+fn refused(r: &MigrateReport) -> Option<String> {
+    if r.blocked.is_empty() {
+        return None;
     }
-    if !r.blocked.is_empty() {
-        let mut out = format!("Cannot migrate — {}:\n", one_line(&r.summary));
-        for b in &r.blocked {
-            let _ = writeln!(out, "  {}", one_line(b));
-        }
-        return out.trim_end().to_string();
+    let mut out = format!("Cannot migrate — {}:\n", one_line(&r.summary));
+    for b in &r.blocked {
+        let _ = writeln!(out, "  {}", one_line(b));
     }
-    if matches!(r.operation, "references") {
-        return render_references(r);
-    }
-    if matches!(r.operation, "findings") {
-        return render_findings(r);
-    }
-    if matches!(r.operation, "locations") {
-        return render_locations(r);
-    }
-    if matches!(r.operation, "pins") {
-        return render_pins(r);
-    }
-    if matches!(r.operation, "used-by") {
-        return render_used_by(r);
+    Some(out.trim_end().to_string())
+}
+
+/// A plan as its edits, one line each, and everything it reports beside them. `what` is what a
+/// bench set this could not follow names: `ids` or `queries`.
+fn render_edits(r: &MigrateReport, what: &str) -> String {
+    if let Some(refusal) = refused(r) {
+        return refusal;
     }
     // A deleted file is a change no edit describes, so it is counted beside them. A moved one
     // leaves its old name too, and is listed below as the move it is.
@@ -2738,10 +2753,6 @@ pub(crate) fn render_migrate(r: &MigrateReport) -> String {
     let (goals, unread): (Vec<&Unhandled>, _) = left
         .into_iter()
         .partition(|u| r.goals_left > 0 && u.file == rename_questions::GOALS.file);
-    let what = match r.operation {
-        "class-rename" | "split" | "merge" => "ids",
-        _ => "queries",
-    };
     out.push_str(&rename_questions::render_unread(&unread, what));
     out.push_str(&rename_questions::render_left(&goals));
     if !prose.is_empty() {
