@@ -1,19 +1,22 @@
-import React, { useState } from 'react';
+import React, { useId, useState } from 'react';
 
 export function Input({
   label, value, onChange, placeholder, error, helper,
   disabled = false, size = 'md', prefix, suffix,
-  type = 'text', id, style: styleProp, ...rest
+  type = 'text', id, style: styleProp,
+  onFocus, onBlur, 'aria-describedby': describedBy, 'aria-invalid': invalid, ...rest
 }) {
   const [focused, setFocused] = useState(false);
-  const inputId = id || (label ? `input-${label.toLowerCase().replace(/\s+/g, '-')}` : undefined);
+  const generatedId = useId();
+  const inputId = id ?? generatedId;
+  const hintId = error || helper ? `${generatedId}-hint` : undefined;
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-1-5)', ...styleProp }}>
       {label && (
         <label htmlFor={inputId} style={{
           fontFamily: 'var(--font-ui)', fontSize: 'var(--text-sm)', fontWeight: 500,
-          color: error ? 'var(--danger-text)' : 'var(--text-primary)',
+          color: error ? 'var(--field-error-text)' : 'var(--text-primary)',
         }}>
           {label}
         </label>
@@ -30,20 +33,22 @@ export function Input({
         <input
           id={inputId} type={type} value={value} onChange={onChange}
           placeholder={placeholder} disabled={disabled}
-          onFocus={() => setFocused(true)}
-          onBlur={() => setFocused(false)}
+          aria-describedby={[describedBy, hintId].filter(Boolean).join(' ') || undefined}
+          aria-invalid={error ? true : invalid}
+          onFocus={event => { setFocused(true); onFocus?.(event); }}
+          onBlur={event => { setFocused(false); onBlur?.(event); }}
           style={{
             width: '100%', boxSizing: 'border-box',
             fontFamily: 'var(--font-ui)',
             fontSize: size === 'sm' ? 'var(--text-xs)' : 'var(--text-sm)',
             color: 'var(--text-primary)',
             background: disabled ? 'var(--surface-overlay)' : 'var(--surface-raised)',
-            border: `1px solid ${error ? 'var(--danger-text)' : focused ? 'var(--border-focus)' : 'var(--border-ui)'}`,
+            border: `1px solid ${error ? 'var(--field-error-text)' : focused ? 'var(--border-focus)' : 'var(--control-border)'}`,
             borderRadius: 'var(--radius-md)',
             padding: size === 'sm' ? '5px 10px' : '8px 12px',
             paddingLeft: prefix ? '32px' : undefined,
             paddingRight: suffix ? '32px' : undefined,
-            outline: 'none',
+            outline: focused ? '2px solid transparent' : 'none',
             boxShadow: focused ? 'var(--shadow-focus)' : 'var(--shadow-inset)',
             transition: 'border-color var(--duration-fast) var(--ease-standard), box-shadow var(--duration-fast) var(--ease-standard)',
             cursor: disabled ? 'not-allowed' : 'text',
@@ -61,9 +66,9 @@ export function Input({
         )}
       </div>
       {(error || helper) && (
-        <span style={{
+        <span id={hintId} style={{
           fontFamily: 'var(--font-ui)', fontSize: 'var(--text-xs)',
-          color: error ? 'var(--danger-text)' : 'var(--text-tertiary)',
+          color: error ? 'var(--field-error-text)' : 'var(--text-tertiary)',
         }}>
           {error || helper}
         </span>
