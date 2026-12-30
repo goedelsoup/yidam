@@ -20,6 +20,7 @@ pub(crate) mod deliberation;
 pub(crate) mod edge_claims;
 pub(crate) mod elector_receipt;
 pub(crate) mod fix;
+pub(crate) mod goals;
 pub(crate) mod history;
 pub(crate) mod independence;
 pub(crate) mod input;
@@ -1019,6 +1020,12 @@ const ROSTER: &[Entry] = &[
         spec: &questions::QUESTION_UNSUPPORTED,
         asked: Asked::Always,
         run: |i| i.question_checks().question_unsupported.clone(),
+    },
+    // The goal set `bench` scores, where there is one (#2902).
+    Entry {
+        spec: &goals::GOAL_NODE_MISSING,
+        asked: Asked::Always,
+        run: |i| goals::goal_node_missing(i),
     },
     // The typed calculator arm, refused from the manifest rather than from a step (#1099). Two
     // of the three are in the report only where the build has a typechecker; see

@@ -176,6 +176,11 @@ impl<'a> Input<'a> {
         self.root
     }
 
+    /// The unsaved buffers, for a check that reads a file outside the corpus.
+    pub(crate) fn overlay(&self) -> &'a Overlay {
+        self.overlay
+    }
+
     /// `.yidam/catalog`, where an edge `source:` written as a bare stem resolves (#1158).
     pub(crate) fn catalog_dir(&self) -> &Path {
         self.corpus.catalog_dir()
