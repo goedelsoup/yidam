@@ -132,8 +132,10 @@ UPDATE_GOLDENS=1 cargo test --manifest-path yidam/cli/Cargo.toml --test gates fe
 
 A test whose behaviour changes through a `cfg!` in its body is not selected. Neither is the
 `reports` build, where some tests outside the library fail on purpose. **The rest of the full-feature test run is on
-`main` and weekly, not on PRs.** When a merge queue is on, each queue entry runs it too. A
-failure there does not hold the entry back, because those jobs are not required checks.
+`main` and weekly, not on PRs.** When a merge queue is on, each queue entry runs it too. The
+ruleset requires `ci (cli · full features)`, so its failure holds an entry back. On a pull
+request that job is skipped, and GitHub counts a skipped job as passed: a green pull request has
+not run it.
 
 So run `mise run check-features` and both `test-features-*` tasks before you push a change
 behind a feature, `vector-read` included. Its `#[cfg(not(...))]` arms compile only there now.

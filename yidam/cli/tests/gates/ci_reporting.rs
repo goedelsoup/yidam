@@ -1352,14 +1352,60 @@ fn the_feature_gated_build_is_compiled_on_every_event() {
     );
 }
 
-/// The status checks the "Main" branch ruleset requires, each with the `ci.yml` job that reports
-/// it and, for a matrix job, the `workspace` row that names it.
+/// A status check the "Main" branch ruleset requires, and where it does not run.
+struct Required {
+    /// Its name in the ruleset, which is the name the job shows under.
+    check: &'static str,
+    /// The `ci.yml` job that reports it.
+    job: &'static str,
+    /// For a matrix job, the `workspace` row that names it.
+    row: Option<&'static str>,
+    /// Each event of [`REQUIRED_ON`] on which the job's own `if:` skips it, and what that costs.
+    /// GitHub counts such a job as passed, so the check is met there and has tested nothing.
+    skipped_on: &'static [(&'static str, &'static str)],
+}
+
+/// The events a required check is asked for on: a pull request, and a merge queue's entry.
+const REQUIRED_ON: [&str; 2] = ["pull_request", "merge_group"];
+
+/// What the ruleset requires.
 ///
-/// Copied from the ruleset, because a test here does not reach GitHub to read it. A check added
-/// to the ruleset and not here is one this file does not hold.
-const REQUIRED_CHECKS: [(&str, &str, Option<&str>); 2] = [
-    ("ci (cli)", "ci", Some("cli")),
-    ("ci (quality report)", "quality", None),
+/// Copied from it, because a test here does not reach GitHub to read it. A check added to the
+/// ruleset and not here is one this file does not hold. To compare the two:
+/// `gh api repos/goedelsoup/yidam/rulesets/21801207`.
+const REQUIRED_CHECKS: [Required; 4] = [
+    Required {
+        check: "ci (cli)",
+        job: "ci",
+        row: Some("cli"),
+        skipped_on: &[],
+    },
+    Required {
+        check: "ci (quality report)",
+        job: "quality",
+        row: None,
+        skipped_on: &[],
+    },
+    Required {
+        check: "ci (cli · full features)",
+        job: "cli-full",
+        row: None,
+        skipped_on: &[(
+            "pull_request",
+            "the suite it runs is first run after the merge, until a merge queue runs it (#2691); \
+             `cli-features` compiles the same builds on the pull request",
+        )],
+    },
+    Required {
+        check: "ci (cli · individual features)",
+        job: "cli-features-alone",
+        row: None,
+        skipped_on: &[(
+            "merge_group",
+            "nothing compiles each feature alone there; the queue is off, and turning it on is \
+             #2691",
+        )],
+    },
 ];
 
 fn ci_doc() -> yidam_core::yaml::Value {
@@ -1367,13 +1413,11 @@ fn ci_doc() -> yidam_core::yaml::Value {
         .unwrap_or_else(|e| panic!(".github/workflows/ci.yml does not parse: {e}"))
 }
 
-/// Why this job might not report on a `merge_group` event, or `None` when it always reports.
+/// Whether this job runs on `event`, or why this gate cannot say.
 ///
-/// Conservative: only the two shapes that report on every event pass. A job with no condition
-/// and no `needs` runs. A job whose condition is `always()` runs whatever its `needs` did. Any
-/// other condition is refused, even one that does hold on `merge_group`, because a queue whose
-/// required check is skipped waits for it until the entry times out.
-fn may_not_report_on_merge_group(job: &yidam_core::yaml::Value) -> Option<String> {
+/// It reads three shapes: no condition, `always()`, and one comparison of the event's name. A job
+/// with `needs` and no `always()` is skipped when a job it needs fails, whatever the event.
+fn runs_on(job: &yidam_core::yaml::Value, event: &str) -> Result<bool, String> {
     let condition = job.get("if").map(|v| match v.as_str() {
         Some(s) => s
             .trim()
@@ -1383,25 +1427,43 @@ fn may_not_report_on_merge_group(job: &yidam_core::yaml::Value) -> Option<String
             .to_string(),
         None => format!("{v:?}"),
     });
-    match condition.as_deref() {
-        Some("always()") => None,
-        Some(other) => Some(format!(
-            "its condition `{other}` is not one this gate knows to hold on `merge_group`"
-        )),
-        None if job.get("needs").is_some() => Some(
-            "it has `needs` and no condition, so it is skipped when a job it needs fails or is \
+    if condition.as_deref() == Some("always()") {
+        return Ok(true);
+    }
+    if job.get("needs").is_some() {
+        return Err(
+            "it has `needs` without `always()`, so it is skipped when a job it needs fails or is \
              skipped"
                 .to_string(),
-        ),
-        None => None,
+        );
+    }
+    let Some(condition) = condition else {
+        return Ok(true);
+    };
+    let named = |operator: &str| {
+        condition
+            .strip_prefix("github.event_name")?
+            .trim_start()
+            .strip_prefix(operator)?
+            .trim()
+            .strip_prefix('\'')?
+            .strip_suffix('\'')
+            .filter(|name| !name.contains('\''))
+    };
+    match (named("=="), named("!=")) {
+        (Some(only), _) => Ok(only == event),
+        (_, Some(but)) => Ok(but != event),
+        _ => Err(format!(
+            "its condition `{condition}` is not one this gate can read"
+        )),
     }
 }
 
 /// `ci.yml` runs for a merge queue's entries (#1641).
 ///
-/// Without the trigger, a queue turned on in branch protection would wait on `ci (cli)` and
-/// `ci (quality report)` for every entry, and nothing would ever report them. The queue itself
-/// is a repository setting; this holds the half that lives in the file.
+/// Without the trigger, a queue turned on in branch protection would wait on its required checks
+/// for every entry, and nothing would ever report them. The queue itself is a repository setting;
+/// this holds the half that lives in the file.
 #[test]
 fn the_workflow_runs_for_a_merge_queue() {
     let doc = ci_doc();
@@ -1420,20 +1482,29 @@ fn the_workflow_runs_for_a_merge_queue() {
     );
 }
 
-/// Each required check is reported on a `merge_group` event, by a job no condition skips there.
+/// Each required check runs on every event it is asked for on, or [`REQUIRED_CHECKS`] says what
+/// its skipping costs.
 ///
-/// A required check that is skipped on the queue's event is not reported at all, and the queue
-/// waits for it. The two jobs that report them are found by the check's name, so a renamed job
-/// or matrix row fails here rather than leaving the ruleset naming a check nothing reports.
+/// A job its own `if:` skips is reported as passed: `ci (cli · full features)` is required, is
+/// skipped on every pull request, and has held none of them back. So a required check can be green
+/// having run nothing, and that is what this names. The jobs are found by the check's name, so a
+/// renamed job or matrix row fails here rather than leaving the ruleset naming a check that
+/// nothing reports, which does hold a pull request for ever.
 #[test]
-fn every_required_check_reports_on_a_merge_queue_entry() {
+fn every_required_check_runs_or_says_where_it_does_not() {
     let doc = ci_doc();
     let jobs = doc
         .get("jobs")
         .and_then(yidam_core::yaml::Value::as_mapping)
         .unwrap_or_else(|| panic!("ci.yml has no `jobs:` mapping"));
     let mut problems = Vec::new();
-    for (check, id, row) in REQUIRED_CHECKS {
+    for Required {
+        check,
+        job: id,
+        row,
+        skipped_on,
+    } in REQUIRED_CHECKS
+    {
         let Some(job) = jobs.get(id) else {
             problems.push(format!("  `{check}`: ci.yml has no `{id}` job"));
             continue;
@@ -1462,38 +1533,72 @@ fn every_required_check_reports_on_a_merge_queue_entry() {
                 "  `{check}`: `{id}` is named `{name}`, which shows as `{shown}`"
             ));
         }
-        if let Some(why) = may_not_report_on_merge_group(job) {
-            problems.push(format!(
-                "  `{check}`: `{id}` may be skipped there, because {why}"
-            ));
+        for event in REQUIRED_ON {
+            let said = skipped_on.iter().any(|(on, _)| *on == event);
+            match runs_on(job, event) {
+                Err(why) => problems.push(format!("  `{check}`: on `{event}`, {why}")),
+                Ok(false) if !said => problems.push(format!(
+                    "  `{check}`: `{id}` is skipped on `{event}`, which GitHub counts as passed. \
+                     Run it there, or list the event in its `skipped_on` with what that costs"
+                )),
+                Ok(true) if said => problems.push(format!(
+                    "  `{check}`: `{id}` now runs on `{event}`. Take it out of `skipped_on`"
+                )),
+                Ok(_) => {}
+            }
         }
     }
     assert!(
         problems.is_empty(),
-        "a check the ruleset requires might not report on a merge queue entry, and the queue \
-         would wait for it:\n{}",
+        "a check the ruleset requires does not hold what it is required for:\n{}",
         problems.join("\n")
     );
 }
 
-/// The rule reads the job's own condition and `needs`, and nothing else passes it.
+/// Every reason names one of the events, and says something.
 #[test]
-fn only_an_unconditioned_job_or_an_always_job_reports_on_every_entry() {
-    let parse = |text: &str| -> yidam_core::yaml::Value {
-        yidam_core::yaml::from_str(text).unwrap_or_else(|e| panic!("fixture does not parse: {e}"))
+fn every_skipped_event_is_one_a_check_is_asked_for_on() {
+    for r in REQUIRED_CHECKS {
+        for (event, why) in r.skipped_on {
+            assert!(REQUIRED_ON.contains(event), "{}: `{event}`", r.check);
+            assert!(why.len() > 20, "{}: `{event}` gives no reason", r.check);
+        }
+        assert!(
+            r.skipped_on.len() < REQUIRED_ON.len(),
+            "`{}` is required and runs on none of {REQUIRED_ON:?}",
+            r.check
+        );
+    }
+}
+
+/// The rule reads the job's own condition and `needs`, and refuses what it cannot read.
+#[test]
+fn a_job_runs_on_the_events_its_condition_admits() {
+    let on = |text: &str| {
+        let job: yidam_core::yaml::Value = yidam_core::yaml::from_str(text)
+            .unwrap_or_else(|e| panic!("fixture does not parse: {e}"));
+        REQUIRED_ON.map(|event| runs_on(&job, event).ok())
     };
-    let bare = parse("runs-on: ubuntu-latest\n");
-    let needs_bare = parse("needs: [ci]\nruns-on: ubuntu-latest\n");
-    let always = parse("if: always()\nneeds: [ci]\n");
-    let always_wrapped = parse("if: ${{ always() }}\nneeds: [ci]\n");
-    let pr_only = parse("if: github.event_name == 'pull_request'\n");
-    let not_pr = parse("if: github.event_name != 'pull_request'\n");
-    assert_eq!(may_not_report_on_merge_group(&bare), None);
-    assert!(may_not_report_on_merge_group(&needs_bare).is_some());
-    assert_eq!(may_not_report_on_merge_group(&always), None);
-    assert_eq!(may_not_report_on_merge_group(&always_wrapped), None);
-    assert!(may_not_report_on_merge_group(&pr_only).is_some());
-    assert!(may_not_report_on_merge_group(&not_pr).is_some());
+    assert_eq!(on("runs-on: ubuntu-latest\n"), [Some(true); 2]);
+    assert_eq!(on("if: always()\nneeds: [ci]\n"), [Some(true); 2]);
+    assert_eq!(on("if: ${{ always() }}\nneeds: [ci]\n"), [Some(true); 2]);
+    assert_eq!(
+        on("if: github.event_name == 'pull_request'\n"),
+        [Some(true), Some(false)]
+    );
+    assert_eq!(
+        on("if: ${{ github.event_name != 'pull_request' }}\n"),
+        [Some(false), Some(true)]
+    );
+    for unread in [
+        "needs: [ci]\nruns-on: ubuntu-latest\n",
+        "if: github.event_name == 'pull_request'\nneeds: [ci]\n",
+        "if: github.event_name == 'pull_request' || github.event_name == 'push'\n",
+        "if: github.ref == 'refs/heads/main'\n",
+        "if: false\n",
+    ] {
+        assert_eq!(on(unread), [None; 2], "{unread}");
+    }
 }
 
 /// The pull-request check compiles exactly what the merge compiles.
