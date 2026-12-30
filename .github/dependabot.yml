@@ -22,12 +22,18 @@
 # dependency is red until it is too.
 version: 2
 updates:
-  # ── cargo ×5 ───────────────────────────────────────────────────────────────
+  # ── cargo ×4 ───────────────────────────────────────────────────────────────
   # Separate workspaces with separate lockfiles. Named individually because
   # dependabot resolves per-manifest; a single entry would update one and leave the others
   # to drift, which is how yidam/cli's lock came to be the only one anybody maintained.
+  #
+  # The CLI and the harness are one entry. `yidam/cli` takes the harness's `ci-report` by path, so
+  # a requirement that moves in the harness alone leaves the CLI's lockfile stale, and every
+  # `--locked` build of that pull request fails (#3247).
   - package-ecosystem: cargo
-    directory: /yidam/cli
+    directories:
+      - /yidam/cli
+      - /yidam/tests/harness
     schedule: { interval: weekly, day: monday }
     open-pull-requests-limit: 3
     groups:
@@ -39,13 +45,6 @@ updates:
     open-pull-requests-limit: 2
     groups:
       cargo-sdk:
-        patterns: ["*"]
-  - package-ecosystem: cargo
-    directory: /yidam/tests/harness
-    schedule: { interval: weekly, day: monday }
-    open-pull-requests-limit: 2
-    groups:
-      cargo-harness:
         patterns: ["*"]
   # The fuzz targets (#2544), a workspace of their own as `cargo fuzz` lays one out. What it
   # resolves beyond the CLI's own dependencies is libFuzzer's wrapper.
