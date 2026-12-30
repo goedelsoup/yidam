@@ -1229,6 +1229,33 @@ newest_release() {
   ' | sort -t. -k1,1n -k2,2n -k3,3n | tail -n1 | cut -d' ' -f2,3
 }
 # NEWEST-RELEASE END
+# MOVED-ORIGIN BEGIN
+# The template moves from `goedelsoup/yidam` to `rigpai/yidam` (#3248), and GitHub redirects the old
+# address. A redirect ends for good if anything is ever created at the old name, so an `origin`
+# there is moved (#3274).
+#
+# Only once the new address answers with a release. Until the transfer it does not exist, and an
+# address that cannot be reached is no reason to stop using one that can. The path is all that
+# changes, so an ssh `origin` stays ssh. A fork, or a mirror on another host, is left alone.
+#
+# `src/upstream.rs` holds the same two names, and a test holds them equal.
+former="goedelsoup/yidam"
+current="rigpai/yidam"
+# moved_origin <url>: the same url under the new name, or nothing if it is not the old one.
+moved_origin() {
+  printf '%s\\n' "$1" | awk -v was="$former" -v now="$current" '
+    { low = tolower($0)
+      if (!match(low, "(^|[@/])github[.]com[:/]" was "([.]git)?/?$")) exit
+      at = RSTART + index(substr(low, RSTART), was) - 1
+      print substr($0, 1, at - 1) now substr($0, at + length(was)) }'
+}
+moved=$(moved_origin "$origin")
+# With no prompt: https asks for a password when a repository does not exist.
+if [ -n "$moved" ] && [ -n "$(export GIT_TERMINAL_PROMPT=0 GIT_ASKPASS=; newest_release "$moved")" ]; then
+  echo "yidam has moved: origin is now $moved (it was $origin)"
+  origin=$moved
+fi
+# MOVED-ORIGIN END
 # The ref to adopt: the newest `cli/v*` release, unless YIDAM_REF names one (#1308).
 #
 # A release, because a release is the pin `yidam-build` can DOWNLOAD. A pin on an

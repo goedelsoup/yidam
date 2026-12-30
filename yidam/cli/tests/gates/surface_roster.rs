@@ -25,7 +25,9 @@
 //!
 //! **A notice is also held to every final release since `cli/v1.0.0`** (#2787, #2976). One that
 //! was withdrawn is not in the last release, and a user read it all the same. So a new notice
-//! gives no earlier release than any of those rosters did for that name.
+//! gives no earlier release than any of those rosters did for that name. Nor does the name leave
+//! before the latest release any of them gave, with no notice left or with a sooner one (#3033).
+//! A marker counts here too: a name told to be stable until a major is there until that major.
 //!
 //! `src/surface_roster.rs` keeps the roster true of the code and says how each section is
 //! enumerated. The sections are read from the file here, so a new one is covered without an
@@ -291,11 +293,17 @@ fn undemotable(released: Version, now: Version, markable: bool, mark: Mark) -> O
 
 /// The notices of a name that is still here which now give an earlier release than the one the
 /// last release shipped. A later one, or none, takes nothing from a user who was told.
+///
+/// A name that was to be stable until a release may not leave in an earlier one either (#3033).
 fn hastened(released: Version, then: Mark, here: Mark) -> Vec<String> {
     if released < (1, 0, 0, true) {
         return Vec::new();
     }
-    [
+    let earlier = |was: Option<Version>, is: Option<Version>| {
+        let (was, is) = (was?, is?);
+        (core(is) < core(was)).then(|| (tag(was), tag(is)))
+    };
+    let moved = [
         ("leaves", then.leaves, here.leaves),
         (
             "becomes experimental",
@@ -305,17 +313,19 @@ fn hastened(released: Version, then: Mark, here: Mark) -> Vec<String> {
     ]
     .into_iter()
     .filter_map(|(what, was, is)| {
-        let (was, is) = (was?, is?);
-        (core(is) < core(was)).then(|| {
-            format!(
-                "was shipped with a notice that it {what} in {}, and the notice may not move \
-                 earlier, to {}",
-                tag(was),
-                tag(is)
-            )
-        })
-    })
-    .collect()
+        let (was, is) = earlier(was, is)?;
+        Some(format!(
+            "was shipped with a notice that it {what} in {was}, and the notice may not move \
+             earlier, to {is}"
+        ))
+    });
+    let cut_short = earlier(then.experimental_in, here.leaves).map(|(was, is)| {
+        format!(
+            "was shipped with a notice that it is stable until {was}, and may not leave before \
+             then, in {is}"
+        )
+    });
+    moved.chain(cut_short).collect()
 }
 
 /// The notices `here` that give an earlier release than one in `shipped` did for the same name:
@@ -338,6 +348,61 @@ fn earlier_than_promised(shipped: &[(String, Roster)], here: &Roster) -> Vec<Str
                         out.push(format!("{found} (shipped in {tag})"));
                     }
                 }
+            }
+        }
+    }
+    out
+}
+
+/// The release a name that is gone leaves in. The manifest keeps the last release's version until
+/// the next one is prepared, and until then the ledger's line is what says it.
+fn leaves_in((released, now): (Version, Version), line: Option<&Removal>) -> Version {
+    line.and_then(|line| version(&line.release))
+        .filter(|_| now <= released)
+        .unwrap_or(now)
+}
+
+/// The names the last release had, `then`, that leave before a release any of `shipped` gave.
+///
+/// [`held`] asks this of the last release alone. A notice withdrawn before it is not there, and a
+/// user read it all the same (#3033). Each name is reported once, for the latest release it was
+/// given: that is the one to wait for.
+fn left_early(
+    shipped: &[(String, Roster)],
+    (released, now): (Version, Version),
+    then: &Roster,
+    here: &Roster,
+    ledger: &[Removal],
+) -> Vec<String> {
+    let mut out = Vec::new();
+    for (section, names) in then {
+        let still = here.get(section);
+        let gone = |name: &&String| !still.is_some_and(|names| names.contains_key(*name));
+        for name in names.keys().filter(gone) {
+            let line = pending(released, ledger).find(|line| line.covers(section, name));
+            let next = leaves_in((released, now), line);
+            let promised = shipped.iter().flat_map(|(tag, roster)| {
+                let mark = roster.get(section).and_then(|names| names.get(name));
+                let given = mark.map(|m| {
+                    [
+                        ("leaves in", m.leaves),
+                        ("is stable until", m.experimental_in),
+                    ]
+                });
+                let given = given.into_iter().flatten();
+                given.filter_map(move |(what, due)| Some((due?, what, tag)))
+            });
+            // The first release that gave it, where several gave the same one.
+            let latest = promised.rev().max_by_key(|(due, ..)| core(*due));
+            if let Some((due, what, shipped_in)) =
+                latest.filter(|(due, ..)| core(next) < core(*due))
+            {
+                out.push(format!(
+                    "{section}: `{name}` was shipped with a notice that it {what} {}, and leaves \
+                     before then, in {} (shipped in {shipped_in})",
+                    tag(due),
+                    tag(next)
+                ));
             }
         }
     }
@@ -394,10 +459,7 @@ fn problems(
             if line.is_none() {
                 out.push(format!("{section}: `{name}` is gone and has no line"));
             }
-            // The manifest keeps the last release's version until the next one is prepared.
-            // Until then the line is what says where the name leaves.
-            let planned = line.and_then(|line| version(&line.release));
-            let next = planned.filter(|_| now <= released).unwrap_or(now);
+            let next = leaves_in((released, now), line.copied());
             let why = held(released, next, markable, *mark).or_else(|| {
                 let patch = "leaves in a patch, and a name leaves only in a minor or a major";
                 is_patch(released, next).then(|| patch.into())
@@ -775,28 +837,61 @@ fn no_public_name_left_since_the_last_release_without_a_line() {
     );
 }
 
-/// The comparison above reads one release, and a notice withdrawn before it is not there (#2976).
+/// Every roster whose notices bind, or `None` where the test is to be skipped.
 ///
+/// The comparison above reads one release, and a notice withdrawn before it is not there (#2976).
 /// A clone that lacks some of the history would pass for what it cannot see, so it is skipped
 /// like one with no release at all, and under CI both are failures.
-#[test]
-fn no_notice_gives_an_earlier_release_than_any_release_since_one_did() {
-    let root = canonical_repo_root();
-    if last_final(&root).is_none() || yidam::git::is_shallow(&root) {
+fn binding(root: &Path) -> Option<Vec<(String, Roster)>> {
+    if last_final(root).is_none() || yidam::git::is_shallow(root) {
         ci_report::skipped_unless_ci(
             "run `git fetch --tags --unshallow` first: a notice is compared with the ones every \
              final `cli/v*` release carried, and this clone does not have them all",
         );
-        return;
+        return None;
     }
-    let shipped = shipped_since_one(&root);
+    let shipped = shipped_since_one(root);
     if shipped.is_empty() {
         ci_report::skipped(
             "release cli/v1.0.0 first: a notice binds from that release on, and no final release \
              reachable here is that one or later",
         );
-        return;
+        return None;
     }
+    Some(shipped)
+}
+
+/// A withdrawn notice still holds a removal, where the last release shows none (#3033).
+#[test]
+fn no_name_leaves_before_a_release_that_any_release_since_one_gave() {
+    let root = canonical_repo_root();
+    let Some(shipped) = binding(&root) else {
+        return;
+    };
+    let (tag, then) = shipped.last().expect("`binding` gives none that is empty");
+    let released = version(tag).unwrap_or_else(|| panic!("{tag} is not cli/v<x>.<y>.<z>"));
+    let found = left_early(
+        &shipped,
+        (released, manifest_version()),
+        then,
+        &roster(&read(&root, ROSTER)),
+        &ledger(&read(&root, LEDGER)),
+    );
+    assert!(
+        found.is_empty(),
+        "these names leave before a release that a user was told to expect them until:\n  {}\n\n\
+         Put the name back and keep it until that release. Withdrawing the notice does not make \
+         the name free to leave sooner.",
+        found.join("\n  ")
+    );
+}
+
+#[test]
+fn no_notice_gives_an_earlier_release_than_any_release_since_one_did() {
+    let root = canonical_repo_root();
+    let Some(shipped) = binding(&root) else {
+        return;
+    };
     let found = earlier_than_promised(&shipped, &roster(&read(&root, ROSTER)));
     assert!(
         found.is_empty(),
@@ -1816,13 +1911,121 @@ fn a_withdrawn_notice_still_holds_the_next_one() {
         assert_eq!(found(&[("cli/v1.0.0", three)], "cli/v2.0.0").len(), 1);
         assert_eq!(found(&[("cli/v0.40.0", three)], "cli/v2.0.0"), [""; 0]);
     }
-    // The two notices promise different things, and another name's binds nothing here.
+    // Another name's notice binds nothing here.
     let shipped = |text: &str| [("cli/v1.4.0".to_string(), roster(text))];
     let here = roster(&noticed(Some(("deprecated", "cli/v2.0.0"))));
-    let marker = noticed(Some(("experimental_in", "cli/v3.0.0")));
-    assert_eq!(earlier_than_promised(&shipped(&marker), &here), [""; 0]);
     let other = noticed(Some(("deprecated", "cli/v3.0.0"))).replace("old", "older");
     assert_eq!(earlier_than_promised(&shipped(&other), &here), [""; 0]);
+}
+
+/// Told that a name is stable until a major, a user is not then told that it leaves in an earlier
+/// one (#3033). The other way round takes nothing: a name that was to leave stays, with no promise.
+#[test]
+fn a_name_stable_until_a_release_may_not_be_noticed_to_leave_before_it() {
+    let mark = |column: &str, tag: &str| roster(&noticed(Some((column, tag))));
+    let marked = |tag: &str| vec![(tag.to_string(), mark("experimental_in", "cli/v3.0.0"))];
+    let refused = "commands: `old` was shipped with a notice that it is stable until cli/v3.0.0, \
+                   and may not leave before then, in cli/v2.0.0";
+    let sooner = mark("deprecated", "cli/v2.0.0");
+    // Straight after the marker, and with a release between that carried neither.
+    let mut shipped = marked("cli/v1.4.0");
+    let want = [format!("{refused} (shipped in cli/v1.4.0)")];
+    assert_eq!(earlier_than_promised(&shipped, &sooner), want);
+    shipped.push(("cli/v1.5.0".into(), roster(&noticed(None))));
+    assert_eq!(earlier_than_promised(&shipped, &sooner), want);
+    let v = |tag: &str| version(tag).expect(tag);
+    let (then, now) = (mark("experimental_in", "cli/v3.0.0"), v("cli/v1.5.0"));
+    assert_eq!(
+        problems((v("cli/v1.4.0"), now), &then, &sooner, &[]),
+        [refused]
+    );
+
+    // That release and a later one, and a marker from before 1.0.
+    for leaves in ["cli/v3.0.0", "cli/v4.0.0"] {
+        let here = mark("deprecated", leaves);
+        assert_eq!(earlier_than_promised(&shipped, &here), [""; 0], "{leaves}");
+    }
+    assert_eq!(
+        earlier_than_promised(&marked("cli/v0.40.0"), &sooner),
+        [""; 0]
+    );
+    let leaving = [("cli/v1.4.0".to_string(), mark("deprecated", "cli/v3.0.0"))];
+    let marker = mark("experimental_in", "cli/v2.0.0");
+    assert_eq!(earlier_than_promised(&leaving, &marker), [""; 0]);
+}
+
+/// The first path of #3033: a notice is withdrawn, and the next minor drops the name.
+#[test]
+fn a_withdrawn_notice_still_holds_the_removal() {
+    let v = |tag: &str| version(tag).expect(tag);
+    let named = |tier: &str, notice: &str| {
+        roster(&format!(
+            r#"{{"commands": [{{"name": "lab", "tier": "{tier}"{notice}}}]}}"#
+        ))
+    };
+    let three = r#", "deprecated": "cli/v3.0.0""#;
+    let four = r#", "deprecated": "cli/v4.0.0""#;
+    let until = r#", "experimental_in": "cli/v3.0.0""#;
+    let release = |tag: &str, roster: Roster| (tag.to_string(), roster);
+    let left = |shipped: &[(String, Roster)], now: &str, planned: &str| {
+        let (last, then) = shipped.last().unwrap();
+        let recorded = [line("commands", "lab", planned)];
+        let at = (v(last), v(now));
+        left_early(shipped, at, then, &Roster::new(), &recorded)
+    };
+    let refused = |says: &str, now: &str, tag: &str| {
+        [format!(
+            "commands: `lab` was shipped with a notice that it {says}, and leaves before then, in \
+             {now} (shipped in {tag})"
+        )]
+    };
+
+    let withdrawn = [
+        release("cli/v1.4.0", named("experimental", three)),
+        release("cli/v1.5.0", named("experimental", "")),
+    ];
+    let early = refused("leaves in cli/v3.0.0", "cli/v1.6.0", "cli/v1.4.0");
+    assert_eq!(left(&withdrawn, "cli/v1.6.0", "cli/v1.6.0"), early);
+    // The manifest has not moved, so the line says which release it is for.
+    assert_eq!(left(&withdrawn, "cli/v1.5.0", "cli/v1.6.0"), early);
+    // The last release's comparison sees no notice, which is why this one is needed.
+    let recorded = [line("commands", "lab", "cli/v1.6.0")];
+    let last = (v("cli/v1.5.0"), v("cli/v1.6.0"));
+    assert_eq!(
+        problems(last, &withdrawn[1].1, &Roster::new(), &recorded),
+        [""; 0]
+    );
+    // The release it gave, its candidate, and one after it.
+    for now in ["cli/v3.0.0", "cli/v3.0.0-rc.1", "cli/v3.1.0"] {
+        assert_eq!(left(&withdrawn, now, now), [""; 0], "{now}");
+    }
+
+    // A marker holds as a notice does. The latest release given is the one to wait for, and the
+    // first release that gave it is the one named.
+    let marked = [
+        release("cli/v1.4.0", named("stable", until)),
+        release("cli/v1.5.0", named("experimental", "")),
+    ];
+    let early = refused("is stable until cli/v3.0.0", "cli/v2.0.0", "cli/v1.4.0");
+    assert_eq!(left(&marked, "cli/v2.0.0", "cli/v2.0.0"), early);
+    let several = [
+        release("cli/v1.4.0", named("experimental", three)),
+        release("cli/v1.5.0", named("experimental", four)),
+        release("cli/v1.6.0", named("experimental", four)),
+        release("cli/v1.7.0", named("experimental", "")),
+    ];
+    let early = refused("leaves in cli/v4.0.0", "cli/v3.0.0", "cli/v1.5.0");
+    assert_eq!(left(&several, "cli/v3.0.0", "cli/v3.0.0"), early);
+
+    // A name that is still here, and one that no release gave a notice, are held to nothing.
+    let here = named("experimental", "");
+    let at = (v("cli/v1.5.0"), v("cli/v1.6.0"));
+    assert_eq!(
+        left_early(&withdrawn, at, &withdrawn[1].1, &here, &[]),
+        [""; 0]
+    );
+    let plain = [release("cli/v1.5.0", here)];
+    assert_eq!(left(&plain, "cli/v1.6.0", "cli/v1.6.0"), [""; 0]);
 }
 
 /// The same, over the tags of a repository, which is where the gate gets its rosters.

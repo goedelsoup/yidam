@@ -113,6 +113,9 @@ there.
 This re-vendors `.yidam/.vendor/prelude/` and moves the pin in `.yidam.toml`. Domain content is
 untouched.
 
+An `origin` at the template's former address moves too, once the new address has a release. A fork's
+stays as it is.
+
 **The upgrade floor for 1.x is `cli/v0.15.0`.** Any 1.x binary upgrades a repository that release
 bootstrapped, or a later one did. The floor may rise at a major release, and not in between.
 
@@ -280,6 +283,9 @@ whichever tier it has. A later release may withdraw the notice or name a later r
 may not name an earlier one. A new notice may not name a release earlier than any earlier notice for
 that name did, withdrawn ones included. The same holds for the notice that a name becomes
 experimental.
+
+A name also may not leave before a release that any earlier notice gave. Withdrawing the notice does
+not change that. A name said to be stable until `cli/v3.0.0` does not leave in `cli/v2.0.0`.
 
 A stable name becomes experimental only at a major. A release before that ships it with a notice of
 its own, which names the major. The upgrade note of that major lists it.
