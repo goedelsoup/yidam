@@ -10,6 +10,7 @@
   - RFC-0030 (whose `yidam edit` is the first surface that could supply node validation without an editor extension — see §3)
 - **Versioning layers touched:** template / SDK+parity / tooling. **Phase 1 and 2 touch no on-disk format.** Phase 3 does, and was deliberately gated behind a measurement.
 - **Amended 2026-09-07:** Phases 1 and 2 have landed (#711, #712) and #714 closed the second node model. The measurement §3.1 required has run (#713) and **Phase 3 is declined**; §3.2 carries the result and the per-corpus table it rests on. That measurement also found the prose Phase 1 cannot reach, which is now **§4**.
+- **Amended 2026-12-30:** the measurement was run again before 1.0, over 30 corpora and 15,197 nodes. **Phase 3 stays declined**, and §3.2.2 has the figures. Class files and decision records were measured too, and stay YAML. #3332 is the one change it asks of 1.0.
 - **Downstream reference case:** `goedelsoup/ohio-education-funding` (#674, 129 nodes), and the repository behind #587 (1,972 links)
 
 ## Summary
@@ -474,6 +475,100 @@ comment — and it does not stand to the left of that line. Ground truth came fr
 tokenizer rather than from the served claims: of 41,248 key-shaped lines in the population, 404
 carry no real key, and the rule leaves 35 while misreading no real key as prose. All 125 claims
 come back longer and none shorter.
+
+#### 3.2.2 Measured again before 1.0 — 2026-12-30
+
+The question came back in a wider form: whether 1.0 should let a node, a class file or a decision
+record be *either* YAML or Markdown with frontmatter. The population had grown from 2,762 nodes to
+15,197, so §3.2 was measured again. The answer is the same. **Every corpus file that is YAML stays
+YAML in 1.0.**
+
+The run was read-only, over the files git tracks at the HEAD of each of the 30 corpora on one
+machine. Six of them already held nodes on 2026-09-07. The other September corpora are not on that
+machine, so this is a second population and not the same one later.
+
+| | 2026-09-07 | 2026-12-30 |
+|---|---:|---:|
+| corpora | 16 | 30 |
+| tracked nodes | 2,762 | 15,197 |
+| `description`, share of bytes | 62.6% | 47.9% |
+| declared set, share of bytes | 65.8% | 52.4% |
+| nodes holding a nested block scalar | 69.6% | 29.6% |
+| nested block scalars, share of bytes | 14.5% | 17.8% |
+| corpora that coin a top-level prose key | 1 | 2 |
+
+**The fall from 69.6% to 29.6% is the mix of corpora, not a changed habit.** In the six corpora
+that can be compared, the share rose from 75.0% to 76.7%. The 24 newer ones stand at 22.4%
+together, and range from none to every node. By bytes, nested prose is a larger share than before.
+22 of the 30 corpora hold some.
+
+**What changed in Phase 3's favour.** RFC-0030 shipped, so the editor and `serve --lsp` can report
+on a node with no YAML schema. That was the strongest argument against. And 76% of nodes have a
+Markdown link in `description`, which a code host does not make clickable in a YAML file.
+
+**Why it stays declined.**
+
+- **Two accepted forms retire no code.** The readers in §1.3 stay for as long as one corpus is
+  YAML. They would stay under Markdown alone too, for the 22 corpora with nested prose.
+- **The extension is part of an address.** 55,384 of 82,551 links end in another node's `.yml`, and
+  so do 22,844 links in prose. Moving one node to `.md` rewrites every file that points at it, and
+  `x.yml` beside `x.md` is two files with one id.
+- **Hand-written YAML rarely reaches a commit broken.** 21 of 44,601 committed versions of a node,
+  class file or decision record do not parse. A mistake fixed before its commit is not in that count.
+- **No corpus has tried it.** The only `.md` files in a class directory are `README.md` and
+  `ACTIONS.md`. About 7% of nodes use a heading, a list, a table or a code fence in `description`.
+
+**The other two kinds of file.** Prose is 37.6% of the bytes of 332 class files, and most of it is
+short descriptions of properties and edges. It is **95.5%** of the bytes of 1,021 decision records,
+which makes them the best case for Markdown. But that prose sits in named keys, `context`,
+`decision` and `rationale`, and each would become a heading that a reader has to recognize.
+
+**What 1.0 needs so that this can be asked again.** A `.md` node is skipped today, and `lint` passes.
+So a 1.0 binary would read part of a corpus that a later release wrote with one, and report success.
+#3332 makes that an error. It has to ship in 1.0, by the argument of RFC-0099's D5: a released
+binary cannot be taught to look.
+
+**What was not measured.** The deletion experiment in §3.2 was not repeated, so 13.25% is still the
+September figure. A rough stand-in: 14.9% of claim tags are outside a node's top-level prose. The
+files were read with PyYAML, and not with yidam's own parser. "Prose" in a class file or a decision
+record means a block scalar, or a value of more than 120 characters.
+
+In the table, *Sept.* marks the six corpora that held nodes in September. The columns after the
+median are percentages. *Nested nodes* is the share of nodes that hold a nested block scalar, and
+*nested bytes* is the share of bytes inside one. Unpublished repositories are unnamed, as in §3.2.
+
+| # | corpus | Sept. | nodes | median lines | `description` %B | declared-set %B | nested nodes % | nested bytes % |
+|---:|---|---|---:|---:|---:|---:|---:|---:|
+| 1 | `ohio-legislation-tracker` |  | 2,546 | 31 | 27.1 | 27.1 | 0.0 | 0.0 |
+| 2 | *unpublished* |  | 1,752 | 32 | 53.0 | 53.0 | 0.0 | 0.0 |
+| 3 | *unpublished* |  | 1,735 | 32 | 47.2 | 72.5 | 16.3 | 6.6 |
+| 4 | *unpublished* |  | 1,599 | 37 | 15.5 | 15.5 | 100.0 | 69.1 |
+| 5 | *unpublished* |  | 1,067 | 36 | 73.6 | 73.6 | 0.0 | 0.0 |
+| 6 | *unpublished* |  | 1,065 | 24 | 51.4 | 51.4 | 5.7 | 1.4 |
+| 7 | *unpublished* |  | 783 | 45 | 70.1 | 70.1 | 29.0 | 6.6 |
+| 8 | `ohio-budget` | yes | 777 | 28 | 40.8 | 40.8 | 96.5 | 12.5 |
+| 9 | `allen-county-ohio` | yes | 724 | 66.5 | 76.5 | 76.5 | 56.5 | 9.9 |
+| 10 | *unpublished* |  | 633 | 58 | 55.0 | 55.0 | 60.5 | 33.2 |
+| 11 | *unpublished* |  | 368 | 47 | 85.9 | 85.9 | 0.0 | 0.0 |
+| 12 | `linear-a` |  | 285 | 28 | 70.8 | 70.8 | 0.0 | 0.0 |
+| 13 | *unpublished* |  | 253 | 28 | 57.7 | 57.7 | 3.2 | 0.7 |
+| 14 | *unpublished* |  | 222 | 39 | 56.5 | 56.5 | 63.5 | 13.6 |
+| 15 | *unpublished* |  | 190 | 31 | 55.9 | 55.9 | 59.5 | 9.6 |
+| 16 | *unpublished* |  | 153 | 21 | 81.0 | 81.0 | 0.0 | 0.0 |
+| 17 | `ohio-education-funding` | yes | 147 | 188 | 13.4 | 52.6 | 100.0 | 30.2 |
+| 18 | *unpublished* | yes | 134 | 25 | 60.5 | 60.5 | 11.9 | 2.9 |
+| 19 | *unpublished* | yes | 125 | 59 | 65.6 | 65.6 | 100.0 | 26.3 |
+| 20 | *unpublished* | yes | 108 | 77.5 | 81.9 | 81.9 | 91.7 | 9.6 |
+| 21 | *unpublished* |  | 106 | 28 | 67.4 | 67.4 | 13.2 | 1.8 |
+| 22 | *unpublished* |  | 93 | 26 | 54.0 | 54.0 | 7.5 | 0.8 |
+| 23 | *unpublished* |  | 62 | 46 | 49.4 | 49.4 | 100.0 | 34.7 |
+| 24 | *unpublished* |  | 58 | 19.5 | 47.9 | 47.9 | 6.9 | 1.0 |
+| 25 | *unpublished* |  | 56 | 16.5 | 59.3 | 59.3 | 3.6 | 0.6 |
+| 26 | *unpublished* |  | 44 | 53.5 | 88.8 | 88.8 | 100.0 | 4.1 |
+| 27 | *unpublished* |  | 43 | 16 | 50.9 | 50.9 | 0.0 | 0.0 |
+| 28 | *unpublished* |  | 39 | 19 | 48.8 | 48.8 | 5.1 | 0.8 |
+| 29 | *unpublished* |  | 17 | 20 | 47.7 | 47.7 | 0.0 | 0.0 |
+| 30 | *unpublished* |  | 13 | 21 | 54.1 | 54.1 | 30.8 | 4.1 |
 
 ### 3.3 Either way, the second model goes
 
