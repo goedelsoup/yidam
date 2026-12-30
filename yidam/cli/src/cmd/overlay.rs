@@ -13,7 +13,15 @@ use super::tracked;
 /// what does git track under it — and a list of three is how that stays one question. What
 /// makes them the three is that they are yidam's contribution to a repository that already
 /// has its own content: the prelude and harness, the scaffold, and the seeds.
+///
+/// With [`BOOTSTRAP_FILE`] and [`TASK_LAYER_FILE`] this is a subset of what `clone` copies, and a test holds it to
+/// [`super::payload::INHERITED`]: `overlay` reaches no path `clone` withholds.
 const SUBTREES: &[&str] = &["yidam", "sadhana", "samudaya"];
+
+/// The two files `overlay` copies from the template root, each under a rule of its own in
+/// [`overlay`]. Named here so the test that holds `overlay` to `clone`'s list reads them.
+const BOOTSTRAP_FILE: &str = "BOOTSTRAP.md";
+const TASK_LAYER_FILE: &str = "mise.yidam.toml";
 
 /// What `overlay` tells a reader to run instead.
 ///
@@ -297,11 +305,9 @@ fn overlay_from(
             continue;
         }
 
-        // No exclusions: `tracked::copy_into` matches them against a path's first segment,
-        // and every path here already has this subtree's name there. `clone`'s
-        // `NOT_INHERITED` is about what a *root* copy leaves behind, and none of its entries
-        // is one of these three.
-        let copied = tracked::copy_into(source, target, &paths, &[])?;
+        // The whole subtree: its name is one `clone` inherits (`INHERITED`), which a test
+        // below holds it to.
+        let copied = tracked::copy_into(source, target, &paths)?;
         println!(
             "{subtree}/ → {}/{subtree}/ ({copied} tracked file(s))",
             target.display()
@@ -311,8 +317,8 @@ fn overlay_from(
     require_delivered(root, target, seedless)?;
 
     // BOOTSTRAP.md — skip if target already has one
-    let bootstrap_dst = target.join("BOOTSTRAP.md");
-    let bootstrap_src = source.join("BOOTSTRAP.md");
+    let bootstrap_dst = target.join(BOOTSTRAP_FILE);
+    let bootstrap_src = source.join(BOOTSTRAP_FILE);
     if bootstrap_src.exists() {
         if bootstrap_dst.exists() {
             println!("BOOTSTRAP.md already exists in target — skipping (existing file kept)");
@@ -323,9 +329,9 @@ fn overlay_from(
     }
 
     // mise.yidam.toml — yidam CLI task definitions
-    let mise_src = source.join("mise.yidam.toml");
+    let mise_src = source.join(TASK_LAYER_FILE);
     if mise_src.exists() {
-        std::fs::copy(&mise_src, target.join("mise.yidam.toml"))
+        std::fs::copy(&mise_src, target.join(TASK_LAYER_FILE))
             .context("copying mise.yidam.toml")?;
         println!("mise.yidam.toml → {}/mise.yidam.toml", target.display());
     }
@@ -365,6 +371,20 @@ fn overlay_from(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// #2710. `overlay` names what it copies and `clone` reads a list, so the two could
+    /// come to disagree: a subtree added here would reach an existing repository while a
+    /// new one went without it.
+    #[test]
+    fn overlay_copies_nothing_clone_does_not_inherit() {
+        for name in SUBTREES.iter().chain(&[BOOTSTRAP_FILE, TASK_LAYER_FILE]) {
+            assert!(
+                crate::cmd::payload::INHERITED.contains(name),
+                "`overlay` copies `{name}`, which `INHERITED` in cmd/payload.rs does not \
+                 list: `clone` withholds it from a new repository"
+            );
+        }
+    }
     use std::collections::BTreeSet;
     use std::path::PathBuf;
 
@@ -771,7 +791,7 @@ mod tests {
         let all = tracked::paths(&root).unwrap();
         for subtree in SUBTREES {
             let paths = tracked::under(&all, subtree);
-            tracked::copy_into(&root, &dst, &paths, &[]).unwrap();
+            tracked::copy_into(&root, &dst, &paths).unwrap();
             assert_eq!(
                 delivered(&dst, &dst.join(subtree)),
                 paths.iter().cloned().collect::<BTreeSet<_>>(),
@@ -794,7 +814,7 @@ mod tests {
 
         let all = tracked::paths(&root).unwrap();
         for subtree in SUBTREES {
-            tracked::copy_into(&root, &dst, &tracked::under(&all, subtree), &[]).unwrap();
+            tracked::copy_into(&root, &dst, &tracked::under(&all, subtree)).unwrap();
         }
 
         // The debris is in the source, so the loop below is asking a question with an answer.
@@ -834,7 +854,7 @@ mod tests {
 
         let all = tracked::paths(&root).unwrap();
         for subtree in SUBTREES {
-            tracked::copy_into(&root, &dst, &tracked::under(&all, subtree), &[]).unwrap();
+            tracked::copy_into(&root, &dst, &tracked::under(&all, subtree)).unwrap();
         }
 
         assert!(

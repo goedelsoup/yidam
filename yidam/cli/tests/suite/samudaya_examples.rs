@@ -175,8 +175,8 @@ fn every_domain_set_shows_more_than_one_kind_of_seed() {
 /// seeds it is expected to consume at genesis.
 ///
 /// `clone` is not the mechanism, though the issue that filed this said it was. It copies
-/// `samudaya/` wholesale — the exclusions it passes ([`yidam::NOT_INHERITED`]) are
-/// *top-level* and `samudaya` is not among them, so a derived repository gets these sets
+/// `samudaya/` wholesale — the names it copies ([`yidam::INHERITED`]) are *top-level* and
+/// `samudaya` is among them, so a derived repository gets these sets
 /// either way. What changes is whether its own audit then reads them as live, which is what
 /// [`a_derived_repository_inherits_no_seeds`] checks.
 #[test]

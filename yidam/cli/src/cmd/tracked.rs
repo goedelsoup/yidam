@@ -60,31 +60,55 @@ pub(super) fn under(paths: &[String], prefix: &str) -> Vec<String> {
         .collect()
 }
 
-/// Copy each tracked path into `target`, skipping the ones whose first segment is excluded.
+/// The part of a tracked set `clone` copies, and what it left out without being told to.
+pub(super) struct Payload {
+    /// The tracked paths whose first segment is inherited, in the order they were given.
+    pub paths: Vec<String>,
+    /// First segments that are neither inherited nor named as withheld, sorted and unique.
+    ///
+    /// Empty when the template is the commit this binary was built from, because
+    /// `template_root.rs` holds every top-level path there to one list or the other. It is
+    /// not empty when `--ref` names a commit with a top-level path this binary has never
+    /// heard of, and then the caller says so: a path dropped in silence is the fault an
+    /// allowlist has in place of the one a denylist has.
+    pub unlisted: Vec<String>,
+}
+
+/// Select what `clone` copies: the paths whose first segment `inherited` names.
 ///
-/// The exclusions are matched on the **first segment only**, which is the same rule the
-/// filesystem walk applied at the first level and is load-bearing for the same reason:
-/// `docs` is yidam's own and must not travel, `sadhana/docs/` is the scaffold step 3 of the
-/// bootstrap skill reads and must. The two differ in depth, not in name.
+/// The names are matched on the **first segment only**, which is the rule the filesystem
+/// walk applied at the first level and is load-bearing for the same reason: `docs` is
+/// yidam's own and must not travel, `sadhana/docs/` is the scaffold step 3 of the bootstrap
+/// skill reads and must. The two differ in depth, not in name.
+pub(super) fn inherited(paths: &[String], inherited: &[&str]) -> Payload {
+    let mut selected = Vec::new();
+    let mut unlisted = std::collections::BTreeSet::new();
+    for rel in paths {
+        let top = rel.split('/').next().unwrap_or(rel);
+        if inherited.contains(&top) {
+            selected.push(rel.clone());
+        } else if !super::payload::NOT_INHERITED.contains(&top) {
+            unlisted.insert(top.to_string());
+        }
+    }
+    Payload {
+        paths: selected,
+        unlisted: unlisted.into_iter().collect(),
+    }
+}
+
+/// Copy each of `paths` into `target`.
 ///
 /// Every path keeps its repository-relative position, which is what lets `overlay` pass a
-/// subtree of the same list and land it at the same place in the target.
+/// subtree of the tracked set and land it at the same place in the target. The caller has
+/// already chosen what travels: `clone` through [`inherited`], `overlay` through [`under`].
 ///
 /// Returns how many files were written.
-pub(super) fn copy_into(
-    root: &Path,
-    target: &Path,
-    paths: &[String],
-    excluded: &[&str],
-) -> Result<usize> {
+pub(super) fn copy_into(root: &Path, target: &Path, paths: &[String]) -> Result<usize> {
     std::fs::create_dir_all(target).with_context(|| format!("creating {}", target.display()))?;
 
     let mut copied = 0;
     for rel in paths {
-        let top = rel.split('/').next().unwrap_or(rel);
-        if excluded.contains(&top) {
-            continue;
-        }
         let src = root.join(rel);
         // `symlink_metadata`, not `is_file`: a tracked path can be a symlink — four under
         // `yidam/cli/` are — or a submodule's gitlink, and the walk this replaced skipped
@@ -149,5 +173,43 @@ mod tests {
         assert_eq!(under(&all, "yidam"), vec!["yidam/prelude/GRAPH.md"]);
         assert_eq!(under(&all, "sadhana"), vec!["sadhana/root/README.md"]);
         assert!(under(&all, "samudaya").is_empty());
+    }
+
+    fn owned(paths: &[&str]) -> Vec<String> {
+        paths.iter().map(|s| s.to_string()).collect()
+    }
+
+    /// The property #2710 asked for: a top-level path nothing lists is not copied.
+    #[test]
+    fn a_top_level_path_nothing_lists_is_not_selected() {
+        let all = owned(&["LICENSE", "new-at-the-root.md", "yidam/prelude/GRAPH.md"]);
+        let payload = inherited(&all, &["LICENSE", "yidam"]);
+        assert_eq!(payload.paths, owned(&["LICENSE", "yidam/prelude/GRAPH.md"]));
+        assert_eq!(payload.unlisted, owned(&["new-at-the-root.md"]));
+    }
+
+    /// A path the withheld list names was left out on purpose, and is not reported.
+    #[test]
+    fn a_withheld_path_is_not_reported_as_unlisted() {
+        let withheld = super::super::payload::NOT_INHERITED[0];
+        let all = owned(&[&format!("{withheld}/x"), "LICENSE"]);
+        let payload = inherited(&all, &["LICENSE"]);
+        assert_eq!(payload.paths, owned(&["LICENSE"]));
+        assert!(payload.unlisted.is_empty(), "{:?}", payload.unlisted);
+    }
+
+    /// First segment, not prefix and not any segment: `sadhana/docs/` travels while `docs/`
+    /// does not, and `yidam-notes.md` is not `yidam`.
+    #[test]
+    fn the_selection_is_on_the_first_whole_segment() {
+        let all = owned(&[
+            "docs/a.md",
+            "sadhana/docs/b.md",
+            "yidam-notes.md",
+            "yidam/x",
+        ]);
+        let payload = inherited(&all, &["sadhana", "yidam"]);
+        assert_eq!(payload.paths, owned(&["sadhana/docs/b.md", "yidam/x"]));
+        assert_eq!(payload.unlisted, owned(&["yidam-notes.md"]));
     }
 }
