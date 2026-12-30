@@ -1,0 +1,37 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 600 273" role="img" aria-labelledby="title" aria-describedby="desc">
+  <title id="title">One observation, two limits</title>
+  <desc id="desc">The brackets enclose the standing and its qualifier. Only the first edition supports this reading. The register link sits outside the marker.</desc>
+  <style>
+    .fill-status-verified-bg{fill:#eaf5ec}
+    .fill-status-verified-fg{fill:#1a5230}
+    .fill-surface-base{fill:#faf8f4}
+    .fill-surface-raised{fill:#ffffff}
+    .fill-text-accent{fill:#7b5d00}
+    .fill-text-primary{fill:#181614}
+    .fill-text-secondary{fill:#5a5449}
+    .font-mono{font-family:'IBM Plex Mono', 'Courier New', monospace}
+    .font-ui{font-family:'DM Sans', system-ui, -apple-system, sans-serif}
+    .stroke-border-ui{stroke:#d5cfc4}
+    .stroke-status-verified-border{stroke:#a8d8b2}
+    .stroke-text-secondary{stroke:#5a5449}
+  </style>
+  <defs>
+    <marker id="tip" markerWidth="7" markerHeight="7" refX="6" refY="3" orient="auto"><path d="M0 0L6 3L0 6Z" class="fill-text-secondary"/></marker>
+  </defs>
+  <rect width="600" height="273" class="fill-surface-base"/>
+  <text x="22" y="34" class="font-ui fill-text-primary" font-size="21" font-weight="700">One observation, two limits</text>
+  <rect x="20" y="52" width="560" height="147" rx="6" class="fill-surface-raised stroke-border-ui"/>
+  <text x="37" y="81" class="font-ui fill-text-primary" font-size="17" font-weight="400">The register assigns both periods to Canyon Outlet.</text>
+  <rect x="36" y="102" width="364" height="40" rx="6" class="fill-status-verified-bg stroke-status-verified-border"/>
+  <text x="44" y="128" class="font-mono fill-status-verified-fg" font-size="16" font-weight="600">[verified — for the first edition]</text>
+  <text x="421" y="127" class="font-ui fill-text-accent" font-size="16" font-weight="600">Station register</text>
+  <path d="M421 132H545" fill="none" stroke-width="1.5" class="stroke-text-secondary"/>
+  <path d="M94 139V162" fill="none" stroke-width="1.5" class="stroke-text-secondary"/>
+  <path d="M272 139V162" fill="none" stroke-width="1.5" class="stroke-text-secondary"/>
+  <path d="M482 140V162" fill="none" stroke-width="1.5" class="stroke-text-secondary"/>
+  <text x="57" y="183" class="font-ui fill-text-primary" font-size="15" font-weight="400">Standing</text>
+  <text x="237" y="183" class="font-ui fill-text-primary" font-size="15" font-weight="400">Qualifier</text>
+  <text x="457" y="183" class="font-ui fill-text-primary" font-size="15" font-weight="400">Source</text>
+  <text x="30" y="229" class="font-ui fill-text-primary" font-size="16" font-weight="400">The author checked the first edition. A later edition may differ.</text>
+  <text x="30" y="252" class="font-ui fill-text-secondary" font-size="15" font-weight="400">Keep the link beside the closing bracket.</text>
+</svg>

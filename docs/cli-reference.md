@@ -2355,7 +2355,7 @@ release drops it. `cli/v0.38.0` is the last release that has these:
 
 | Lift | Introduced in | What it did |
 |---|---|---|
-| `references` | `cli/v0.12.0` | Moved a reference in an evidence tag to the node's `references:` |
+| `references` | `cli/v0.12.0` | [Moved a reference out of an evidence tag](anatomy-of-a-tag.md#migration-of-existing-tags) into the node's `references:` |
 | `findings` | `cli/v0.13.0` | Moved a paragraph that `propose` wrote into prose to a `yidam:` record |
 | `routes` | `cli/v0.16.0` | Put the `yidam routes` block into `AGENTS.md` |
 | `scaffold`, with no `--entry` | `cli/v0.17.0` | Marked what a re-vendor updates in `ci.yml` and `CLAUDE.md`. From `cli/v0.24.0` it also added the loop's hooks |

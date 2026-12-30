@@ -1,0 +1,41 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 600 353" role="img" aria-labelledby="title" aria-describedby="desc">
+  <title id="title">Four revisions of one attribution</title>
+  <desc id="desc">A missing record leaves the attribution open. Matching dates support an inference. A signed register supports verification. A retraction reopens the question. Each change requires judgment.</desc>
+  <style>
+    .fill-status-inference-bg{fill:#fdf4e3}
+    .fill-status-inference-fg{fill:#764800}
+    .fill-status-open-bg{fill:#e6eef9}
+    .fill-status-open-fg{fill:#173670}
+    .fill-status-verified-bg{fill:#eaf5ec}
+    .fill-status-verified-fg{fill:#1a5230}
+    .fill-surface-base{fill:#faf8f4}
+    .fill-text-primary{fill:#181614}
+    .fill-text-secondary{fill:#5a5449}
+    .font-mono{font-family:'IBM Plex Mono', 'Courier New', monospace}
+    .font-ui{font-family:'DM Sans', system-ui, -apple-system, sans-serif}
+    .stroke-status-inference-border{stroke:#f0d090}
+    .stroke-status-open-border{stroke:#9dbde8}
+    .stroke-status-verified-border{stroke:#a8d8b2}
+    .stroke-text-secondary{stroke:#5a5449}
+  </style>
+  <defs>
+    <marker id="tip" markerWidth="7" markerHeight="7" refX="6" refY="3" orient="auto"><path d="M0 0L6 3L0 6Z" class="fill-text-secondary"/></marker>
+  </defs>
+  <rect width="600" height="353" class="fill-surface-base"/>
+  <text x="22" y="34" class="font-ui fill-text-primary" font-size="21" font-weight="700">Four revisions of one attribution</text>
+  <rect x="24" y="65" width="120" height="32" rx="6" class="fill-status-open-bg stroke-status-open-border"/><text x="34" y="86" class="font-mono fill-status-open-fg" font-size="15" font-weight="600">[open]</text>
+  <text x="171" y="76" class="font-ui fill-text-primary" font-size="16" font-weight="600">The archive has a gap.</text>
+  <text x="171" y="99" class="font-ui fill-text-secondary" font-size="15" font-weight="400">Which station supplied the earlier rows?</text>
+  <path d="M84 98v36" fill="none" stroke-width="1.5" class="stroke-text-secondary" marker-end="url(#tip)"/>
+  <rect x="24" y="141" width="120" height="32" rx="6" class="fill-status-inference-bg stroke-status-inference-border"/><text x="34" y="162" class="font-mono fill-status-inference-fg" font-size="15" font-weight="600">[inference]</text>
+  <text x="171" y="152" class="font-ui fill-text-primary" font-size="16" font-weight="600">Dates overlap at Canyon Outlet.</text>
+  <text x="171" y="175" class="font-ui fill-text-secondary" font-size="15" font-weight="400">The rows probably belong to this station.</text>
+  <path d="M84 174v36" fill="none" stroke-width="1.5" class="stroke-text-secondary" marker-end="url(#tip)"/>
+  <rect x="24" y="217" width="120" height="32" rx="6" class="fill-status-verified-bg stroke-status-verified-border"/><text x="34" y="238" class="font-mono fill-status-verified-fg" font-size="15" font-weight="600">[verified]</text>
+  <text x="171" y="228" class="font-ui fill-text-primary" font-size="16" font-weight="600">A signed register names Canyon Outlet.</text>
+  <text x="171" y="251" class="font-ui fill-text-secondary" font-size="15" font-weight="400">The reviewer accepts the attribution.</text>
+  <path d="M84 250v36" fill="none" stroke-width="1.5" class="stroke-text-secondary" marker-end="url(#tip)"/>
+  <rect x="24" y="293" width="120" height="32" rx="6" class="fill-status-open-bg stroke-status-open-border"/><text x="34" y="314" class="font-mono fill-status-open-fg" font-size="15" font-weight="600">[open]</text>
+  <text x="171" y="304" class="font-ui fill-text-primary" font-size="16" font-weight="600">The publisher retracts the entry.</text>
+  <text x="171" y="327" class="font-ui fill-text-secondary" font-size="15" font-weight="400">The station identity needs review again.</text>
+</svg>

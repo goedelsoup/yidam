@@ -107,7 +107,7 @@ record where the trace stops and which claims remain unverified.
 
 <!-- replay: audience -->
 
-Yidam uses ordered evidence tags. There is no percentage to multiply at
+Yidam uses ordered evidence tags. [Compare the three standings](anatomy-of-a-tag.md#the-three-evidence-standings). There is no percentage to multiply at
 each hop. Two judgments matter.
 
 - **Across repositories**, a citation's `tag` records the producer's
