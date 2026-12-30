@@ -3662,8 +3662,11 @@ also refuses, before writing anything, where git ignores one of the example's fi
 names each file and the rule (#2869). An
 unknown name is refused with the names the binary carries.
 
-`clone` copies everything except the top-level paths `NOT_INHERITED` names in `cmd/clone.rs`.
-Two of them are `docs/` and `examples/`. The documentation here describes yidam itself. An example
+`clone` copies the top-level paths `INHERITED` names in `cmd/payload.rs`, and no others (#2710).
+`NOT_INHERITED`, beside it, names the paths known to be withheld. A gate holds every path at the
+template root to one of the two lists. When `--ref` names a commit with a root path in neither
+list, `clone` leaves it behind and prints its name.
+Two of the withheld paths are `docs/` and `examples/`. The documentation here describes yidam itself. An example
 is a whole foreign corpus that a new repository should not be born holding. The rest is machinery
 this repository runs against itself. Also excluded: its installer, release and render scripts, its
 packaging and its `.github/`. So are its plugin manifest, its editor launch configuration and its

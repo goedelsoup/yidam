@@ -68,7 +68,7 @@ impl TemplateSource {
 
         let mut tracked = tracked::paths(checkout.path())?;
         let seeds = own_seeds(&here);
-        tracked::copy_into(root, checkout.path(), &seeds, &[])?;
+        tracked::copy_into(root, checkout.path(), &seeds)?;
         tracked.extend(seeds);
         tracked.sort_unstable();
         tracked.dedup();
