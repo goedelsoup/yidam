@@ -24,9 +24,9 @@ export function Avatar({ name, src, size = 'md', variant = 'human', style: style
     display: 'inline-flex', alignItems: 'center', justifyContent: 'center',
     fontFamily: 'var(--font-ui)', fontSize: s.font, fontWeight: 500,
     flexShrink: 0, overflow: 'hidden',
-    background: isAgent ? 'var(--tone-rigpa-bg)' : 'var(--tone-ma-bg)',
-    color: isAgent ? 'var(--tone-rigpa-fg)' : 'var(--tone-ma-fg)',
-    border: `1px solid ${isAgent ? 'var(--tone-rigpa-border)' : 'var(--tone-ma-border)'}`,
+    background: isAgent ? 'var(--avatar-agent-bg)' : 'var(--avatar-human-bg)',
+    color: isAgent ? 'var(--avatar-agent-fg)' : 'var(--avatar-human-fg)',
+    border: `1px solid ${isAgent ? 'var(--avatar-agent-border)' : 'var(--avatar-human-border)'}`,
     userSelect: 'none',
     ...styleProp,
   };

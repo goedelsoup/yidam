@@ -1,8 +1,3 @@
-/* ─────────────────────────────────────────────────────────────────
-   yidam · Motion
-   Slow and deliberate. The system values stillness; motion is not
-   decorative. No infinite loops on content surfaces.
-   ───────────────────────────────────────────────────────────────── */
 
 :root {
 
@@ -29,13 +24,6 @@
                         color            var(--duration-base) var(--ease-standard);
 }
 
-/* ── Reduced motion ── the reader asked for stillness (#1683) ───────
-   Every duration collapses to zero, so a component that spends the
-   tokens stops animating without being edited. The compound
-   transitions above resolve against these on the same element, so
-   they collapse with them. A duration spelled by hand escapes this,
-   which is why components must ask for the token instead.
-   `design_tokens.rs` checks that this block names every duration. */
 @media (prefers-reduced-motion: reduce) {
   :root {
     --duration-instant: 0ms;

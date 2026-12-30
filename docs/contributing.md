@@ -74,9 +74,8 @@ prints a lot of green.
 
 Five jobs are left out because mise does not install what they need. `verify` needs Lean and
 Dafny, `semver` needs the published crate, `receipt-compat` needs the last release,
-`cross` needs a cross-linker and `quality` needs the other jobs' CI artifacts. `mark-guard` is
-left out of the design job because it needs `rsvg-convert`. The npm-backed tasks install their
-packages on first run, so nothing has to be installed by hand.
+`cross` needs a cross-linker and `quality` needs the other jobs' CI artifacts. The npm-backed tasks
+install their packages on first run, so nothing has to be installed by hand.
 
 `mise run ci` is the wrong size between two edits. `mise run ci-fast` is the smaller pass:
 format, lint and tests for the harness, the CLI and the domain crates. For the CLI suite alone,
@@ -178,6 +177,7 @@ clause naming the actual defect or change, not a summary of the diff. `git log` 
 | `yidam/prelude/` | The inherited model — the only directory a derived repo vendors |
 | `yidam/cli/` | The `yidam` binary |
 | `yidam/editors/` | LSP notes and the VS Code extension |
+| `yidam/design/` | A copy of the design system, from [rigpai/design](https://github.com/rigpai/design) |
 | `yidam/tests/` | Bootstrap harness, scenarios, rubric, judge |
 | `yidam/web/docs/` | This site |
 | `sadhana/` | The scaffold copied into derived repos |
@@ -204,6 +204,15 @@ instead of a mystery.
 compiled into the binary is one repository's judgement arriving as a build failure in another
 that never agreed to it. Where a threshold is genuinely a corpus's own business, it belongs in
 [`.yidam/config.toml`](configuration.md) with the argument for it, absent-means-off.
+
+**Changing the design system** — a token, a component, a logo — happens in
+[rigpai/design](https://github.com/rigpai/design), not here. `yidam/design/`, the docs logo files and
+the VS Code icons are a copy of one of its releases. A gate fails when a copied file differs from
+`yidam/design.lock`. When your change is in a release, bring it here and commit the diff:
+
+```sh
+mise run design-update 0.1.0
+```
 
 ## Adding a `migrate` operation
 

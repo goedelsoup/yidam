@@ -1,16 +1,5 @@
-// The design system's entry point.
-//
-// `_adherence.oxlintrc.json` has forbidden importing `components/<group>/**` since it was
-// written, with the message "Import design-system components from 'index.js', not component
-// internals." There was no `index.js`. Nothing imported anything either, so the rule had
-// never fired and the file it named had never been missed — the same shape as the lint that
-// nothing invoked (#465) and the verification task that had never run (#461), one level in.
-//
-// #467's quality pages are the system's first consumer. This is the door they come through.
-//
-// `design_system.rs` asserts this file and the files under `components/` name the same
-// components, so a component added to one and not the other is a red build
-// rather than an import that resolves to `undefined` at render time.
+// Import components from here, never from components/<group>/. `_adherence.oxlintrc.json`
+// makes a deep import an error. Generated from the files under components/.
 
 export { Avatar } from './components/core/Avatar.jsx';
 export { Badge } from './components/core/Badge.jsx';

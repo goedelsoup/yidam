@@ -4,8 +4,8 @@ import React from 'react';
 //
 // `covered` and `uncovered` are lines a test could have executed. `unmeasured` is lines in
 // files the build did not compile at all — a statement about the build, not about the tests.
-// Adding them to `uncovered` produces the number #464 exists to prevent: one that calls the
-// whole feature-gated index path untested because a pull request does not build it.
+// Adding them to `uncovered` produces a number that calls a whole feature-gated path untested because the
+// build being measured does not include it.
 //
 // So the percentage is computed over `covered + uncovered` only, and `unmeasured` is drawn
 // in the neutral family beside it with the feature set that explains it. A page that has

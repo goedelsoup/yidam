@@ -1,6 +1,6 @@
-Single radio button. Group with shared `name` attribute. Inner dot is gold when checked.
+Single radio button. Group with shared `name` attribute. Inner dot takes the action colour when checked.
 
 ```jsx
-<Radio name="phase" value="Investigation" label="Investigation" checked={phase === 'Investigation'} onChange={() => setPhase('Investigation')} />
-<Radio name="phase" value="Synthesis"    label="Synthesis"    checked={phase === 'Synthesis'}    onChange={() => setPhase('Synthesis')} />
+<Radio name="role" value="Editor" label="Editor" checked={role === 'Editor'} onChange={() => setRole('Editor')} />
+<Radio name="role" value="Viewer"    label="Viewer"    checked={role === 'Viewer'}    onChange={() => setRole('Viewer')} />
 ```

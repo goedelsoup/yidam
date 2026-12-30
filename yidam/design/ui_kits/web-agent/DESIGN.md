@@ -1,7 +1,7 @@
 # Web agent — offline browser agent UI
 
 Design specification for the static, offline-capable browser agent produced by
-`yidam export --format web` (#39/#40). A single page carries the corpus as the
+`yidam export --format web` (goedelsoup/yidam#39, goedelsoup/yidam#40). A single page carries the corpus as the
 CLI read it, takes the vector index from the `.yiz` bundle beside it when asked,
 embeds queries in-browser (transformers.js), searches the packed vector index,
 and — when WebGPU is available — drives a WebLLM model for RAG-grounded
@@ -50,7 +50,7 @@ navigation; search is the navigation.
 ### 1 and 2 · Retired
 
 The page used to start empty, with a drop target for a bundle, and then list the
-stages of loading one. The corpus is now in the page (#2659), so it opens in
+stages of loading one. The corpus is now in the page (goedelsoup/yidam#2659), so it opens in
 state 3, from a server or from disk. The other states keep their numbers.
 
 ### 3 · Ready / search

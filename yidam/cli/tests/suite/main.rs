@@ -76,6 +76,9 @@ mod derive_check;
 mod derived_ci_binary;
 mod derived_repo_smoke;
 mod design_lint;
+// Runs a POSIX shell script a maintainer runs.
+#[cfg(unix)]
+mod design_update;
 mod detached_worktree;
 mod diff_subdirectory;
 mod dispatch;
