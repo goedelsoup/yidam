@@ -77,5 +77,5 @@ reports from a terminal instead, and leave the writing to the person you are wor
 
 ## Where the reasoning is
 
-`docs/mcp-server.md` §3 in the yidam source repository (github.com/goedelsoup/yidam), which a corpus does not hold. RFC-0029 for why a write is a capability a
+`docs/mcp-server.md` §3 in the yidam source repository (github.com/rigpai/yidam), which a corpus does not hold. RFC-0029 for why a write is a capability a
 deployment declares rather than a transport it happens to have.

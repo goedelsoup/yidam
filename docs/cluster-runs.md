@@ -146,7 +146,7 @@ Every published image carries an SBOM for each platform and a signed build-prove
 attestation. Check where an image came from before a cluster runs it:
 
 ```sh
-gh attestation verify oci://ghcr.io/goedelsoup/yidam-cluster@sha256:<hex> --repo goedelsoup/yidam
+gh attestation verify oci://ghcr.io/goedelsoup/yidam-cluster@sha256:<hex> --owner goedelsoup
 ```
 
 A pod holds no git identity. The commits it builds carry `yidam run` as author and
@@ -208,10 +208,10 @@ Your repository has no copy of the base, so name it by URL. Pin it to the releas
 
 ```yaml
 resources:
-  - https://github.com/goedelsoup/yidam//yidam/cluster/base?ref=cli/v<version>
+  - https://github.com/rigpai/yidam//yidam/cluster/base?ref=cli/v<version>
 components:
-  - https://github.com/goedelsoup/yidam//yidam/cluster/components/file-vault?ref=cli/v<version>
-  - https://github.com/goedelsoup/yidam//yidam/cluster/components/serve?ref=cli/v<version>
+  - https://github.com/rigpai/yidam//yidam/cluster/components/file-vault?ref=cli/v<version>
+  - https://github.com/rigpai/yidam//yidam/cluster/components/serve?ref=cli/v<version>
 ```
 
 Leave `serve` out if nothing will read the corpus over MCP.

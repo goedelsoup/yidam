@@ -8,7 +8,7 @@ import { SOURCE_ID, rewriteRepoLinks } from './rewrite-repo-links.ts';
 import { exampleLanguages } from './example-languages.ts';
 
 /** The repository this site publishes, and the branch it is built from. */
-export const REPO_URL = 'https://github.com/goedelsoup/yidam';
+export const REPO_URL = 'https://github.com/rigpai/yidam';
 export const BRANCH = 'main';
 
 // Parse a simple frontmatter block (---\nkey: value\n---) from raw markdown.
@@ -62,6 +62,7 @@ export function docsFromPath(base: string = DOCS_BASE): Loader {
       // rewriter needs to know which file it is rendering, which is why each
       // render below passes the page id through the frontmatter channel: the
       // processor is shared, the context is not.
+      const previews = new Map<string, Set<string>>();
       const processor = await createMarkdownProcessor({
         gfm: true,
         smartypants: false,
@@ -69,6 +70,7 @@ export function docsFromPath(base: string = DOCS_BASE): Loader {
         shikiConfig: { theme: 'github-dark', langs: exampleLanguages },
         rehypePlugins: [
           rewriteRepoLinks({
+            previews,
             repoRoot,
             docsDir: absBase,
             published,
@@ -106,6 +108,7 @@ export function docsFromPath(base: string = DOCS_BASE): Loader {
             rendered: {
               html: addReplays(id, html),
               metadata: {
+                previews: [...(previews.get(id) ?? [])],
                 headings: metadata.headings,
                 imagePaths: [],
                 frontmatter: data,

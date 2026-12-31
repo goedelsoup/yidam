@@ -45,7 +45,7 @@ const processor = await createMarkdownProcessor({
   rehypePlugins: [
     rewriteRepoLinks({
       repoRoot, docsDir: join(repoRoot, 'docs'), base: '/yidam', published: new Set(),
-      repoUrl: 'https://github.com/goedelsoup/yidam', branch: 'main',
+      repoUrl: 'https://github.com/rigpai/yidam', branch: 'main',
     }),
   ],
 });
@@ -54,7 +54,7 @@ const here = resolveSymbol(cited, readFileSync(join(repoRoot, cited), 'utf8'), '
 assert.ok(here && here.end > here.start, 'the resolver does not find its own entry point');
 const { code } = await render(`See [\`resolveSymbol\`](../${cited}#resolveSymbol).`);
 assert.ok(
-  code.includes(`href="https://github.com/goedelsoup/yidam/blob/main/${cited}${lineAnchor(here)}"`),
+  code.includes(`href="https://github.com/rigpai/yidam/blob/main/${cited}${lineAnchor(here)}"`),
   code,
 );
 // A heading of a Markdown file outside the site is GitHub's to resolve, and is left as written.

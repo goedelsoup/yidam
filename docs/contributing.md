@@ -7,7 +7,7 @@ a bootstrap still works. That shapes what a good change looks like here.
 ## Get set up
 
 ```sh
-git clone https://github.com/goedelsoup/yidam
+git clone https://github.com/rigpai/yidam
 cd yidam
 mise install          # provisions rust, python, uv, node
 mise run yidam-build  # installs the full-feature binary into .local/bin
@@ -318,7 +318,7 @@ Write a note when a working setup will behave differently after an upgrade.
 Name the affected version or configuration, describe the symptom and give the repair.
 A new feature needs a note only if it changes existing behavior.
 
-Save each note as `<issue>-<slug>.md` in [`.changes/upgrading/`](https://github.com/goedelsoup/yidam/tree/main/.changes/upgrading).
+Save each note as `<issue>-<slug>.md` in [`.changes/upgrading/`](https://github.com/rigpai/yidam/tree/main/.changes/upgrading).
 Start with a `###` heading. Leave the release number out until the maintainer chooses the tag.
 
 At release time, run `mise run file-upgrade-notes <tag>` and review the diff.
@@ -337,7 +337,7 @@ every run has and nothing to configure.
 | --- | --- | --- |
 | `secrets.CARGO_REGISTRY_TOKEN` | `publish-crates.yml`, job `publish`, called from `release.yml` on a `cli/v*` tag | The job fails and names the crate it did not publish. Add the secret and re-run the job; no re-tag. |
 | `secrets.HOMEBREW_TAP_TOKEN` | `tap.yml`, job `tap`, called from `release.yml` | The job fails with the PAT to create (Contents: read and write on the tap repository). Dispatch the Tap workflow with the tag; no re-tag. |
-| `vars.HOMEBREW_TAP_REPO` | `tap.yml`, job `tap` | Optional. The tap repository defaults to `goedelsoup/homebrew-tap`. |
+| `vars.HOMEBREW_TAP_REPO` | `tap.yml`, job `tap` | Optional. The tap repository defaults to `rigpai/homebrew-tap`. |
 | `secrets.NPM_TOKEN` | `edit.yml`, job `publish`, exported as `NODE_AUTH_TOKEN` | The job fails and `@goedelsoup/yidam-edit` is not published. Re-run it. `setup-node` reads `NODE_AUTH_TOKEN`, which is why that name stays. |
 | `secrets.OVSX_PAT` | `editor.yml`, job `publish`, step Open VSX | The step fails; Open VSX is a delivered channel. Re-run the job. |
 | `secrets.VSCE_PAT` | `editor.yml`, job `publish`, step VS Code Marketplace | A notice and a pass. The Marketplace is not a delivered channel yet. |
@@ -351,7 +351,7 @@ every run has and nothing to configure.
 
 Use [Troubleshooting](troubleshooting.md#still-stuck) to choose the issue template for a first run or a derived repository.
 Include the CLI version and relevant diagnostic rows. Remove private paths, credentials and corpus content.
-For security problems, follow the [private reporting instructions](https://github.com/goedelsoup/yidam/security/policy).
+For security problems, follow the [private reporting instructions](https://github.com/rigpai/yidam/security/policy).
 
 Discussions are off. Issues and their templates are the one support surface a single
 maintainer can keep, so there is no second place to watch. A code of conduct and a support

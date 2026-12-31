@@ -162,7 +162,7 @@ field of a stable command's report is stable, and D2 holds it.
 >   command does.
 >
 > A command whose report the schema does not declare is not listed, so it holds no path
-> ([#2747](https://github.com/goedelsoup/yidam/issues/2747)).
+> ([#2747](https://github.com/rigpai/yidam/issues/2747)).
 
 > **Amended 2026-12-25 (#2789): a path below a field has its own command too.** This replaces the
 > second point above, by the owner's decision to "key nested paths by command". The roster lists
@@ -209,7 +209,7 @@ tier from D1.
 > The roster has a section for each: `config`, `binding` and `collation`. A file's keys have a tier
 > only where the file has a section on the roster. The [CLI reference](../cli-reference.md) says
 > which files have none. Further kinds of file are the subject of
-> [#2765](https://github.com/goedelsoup/yidam/issues/2765).
+> [#2765](https://github.com/rigpai/yidam/issues/2765).
 
 **Why.** The contract ledger works because it reads history. Every other golden regenerates,
 so it passes when a field and its golden leave together. One roster with sections is one file

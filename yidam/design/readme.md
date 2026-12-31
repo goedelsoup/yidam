@@ -68,7 +68,10 @@ The system encompasses several surfaces:
 
 **Gold** (`--gold-500: #b88a00`) is the primary accent. Used sparingly and deliberately: primary buttons, active states, earned emphasis. It connotes value and permanence.
 
-**Confluence** is the [yidam mark](assets/logo-mark.svg). Two paths meet in a lowercase y, with a commit at each end. The mark uses ink on light backgrounds and paper on dark backgrounds so it stays legible in a 16px tab.
+**Cuttings** is the official [yidam logo](assets/logo.svg). The pine [shoot](assets/logo-mark.svg) forms a lowercase **y**.
+Use the full logo at 24 px high or larger. For a symbol at 16–20 px use [the small mark](assets/logo-mark-small.svg).
+Use the `-dark.svg` variants on dark surfaces. The [favicon](assets/favicon.svg) follows the system theme.
+The custom serif [wordmark](assets/wordmark.svg) consists of paths and needs no font.
 
 In [rigpai/design](https://github.com/rigpai/design), edit the geometry in `scripts/mark-generate.mjs` and run `mise run mark-generate` to update the lockups, docs, favicon and VS Code icons together. `mise run check` checks the results.
 
@@ -141,7 +144,7 @@ Measured contrast in the dark set (WCAG 2.x relative luminance, lowest across `-
 
 Four families, each carrying meaning:
 - **Cormorant Garamond** — display headings and titles. Scholarly and elegant. Use at 24px+ with generous line-height, which is also why it is not the wordmark: at 22px tall it holds 37.5% of its ink above half opacity against Spectral's 47.0%.
-- **Spectral** — body prose, node content, long-form text, and the wordmark. Highly readable serif. Use at 14–18px.
+- **Spectral** — body prose, node content and long-form text. Highly readable serif. Use at 14–18px.
 - **DM Sans** — UI labels, controls, navigation, metadata. Clean and neutral. Use at 11–16px.
 - **IBM Plex Mono** — node paths, branch refs, commit hashes, code. Precise and technical. Use at 11–14px.
 
@@ -253,6 +256,9 @@ assets/                 ← generated; run `mise run mark-generate`, never hand-
   logo-dark.svg         ← the same, for a dark ground
   logo-mark.svg         ← mark only
   logo-mark-dark.svg    ← mark only, for a dark ground
+  logo-mark-small.svg   ← symbol at 16–20 px
+  logo-mark-small-dark.svg ← small symbol on dark surfaces
+  favicon.svg           ← theme-aware tab icon
   wordmark.svg          ← outlined text only
   wordmark-dark.svg     ← the same, for a dark ground
 guidelines/             ← foundation specimen cards (@dsCard)

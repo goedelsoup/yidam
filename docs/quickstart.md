@@ -11,7 +11,7 @@ Steps 1–3 work without an agent. Step 4 covers starting your own project.
 On macOS or Linux, run the install script.
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/goedelsoup/yidam/main/install.sh | sh
+curl -fsSL https://raw.githubusercontent.com/rigpai/yidam/main/install.sh | sh
 ```
 
 On Windows, [install the CLI from the ZIP](installation.md#windows). Use Git Bash for the remaining commands.
@@ -185,7 +185,7 @@ Use this route to choose classes and relationships together. The template also s
 Start outside any Git repository. Use a fresh template checkout and an unused destination.
 
 ```sh
-git clone https://github.com/goedelsoup/yidam && cd yidam
+git clone https://github.com/rigpai/yidam && cd yidam
 yidam clone ~/my-corpus
 cd ~/my-corpus
 ```

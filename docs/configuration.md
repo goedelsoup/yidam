@@ -26,7 +26,7 @@ This generated file records the [template pin](vocabulary.md#checks-and-revision
 
 ```toml
 [yidam]
-origin    = "git@github.com:goedelsoup/yidam.git"
+origin    = "git@github.com:rigpai/yidam.git"
 commit    = "88edd17f4c2a1b09e3d5f7a8c6b4e2d1a9f0c3b5"
 committed = "2026-08-27"
 release   = "cli/v0.16.0"
@@ -987,7 +987,7 @@ What a failed condition does depends on the value:
 | `"when-identity"` | **The server starts with the read tools only.** It declares `act: false`, prints which condition failed, and appends that sentence to every refusal of an `act` tool. The downgrade is stated, never silent |
 
 The scaffold writes `act = "when-identity"`, by the owner's decision on
-[#1438](https://github.com/goedelsoup/yidam/issues/1438). A fresh clone with no `user.name` still
+[#1438](https://github.com/rigpai/yidam/issues/1438). A fresh clone with no `user.name` still
 serves every read. Write `true` where a missing tier should stop the server.
 
 **The loopback rule is not a security boundary and should not be read as one.** Anything on the
@@ -1736,7 +1736,7 @@ say what each process may write.
 |---|---|---|---|---|---|
 | `YIDAM_BIN_DIR` | path | `~/.local/bin` | unset | `install.sh` | Where the binary is installed |
 | `YIDAM_VERSION` | string | the newest release | unset | `install.sh` | Install this release rather than the newest: a tag, `cli/v1.2.3`, or a bare `1.2.3` or `v1.2.3` |
-| `YIDAM_REPO` | string | `goedelsoup/yidam` | unset | `install.sh`, `render-formula.sh` | Resolve releases from a fork |
+| `YIDAM_REPO` | string | `rigpai/yidam` | unset | `install.sh`, `render-formula.sh` | Resolve releases from a fork |
 | `YIDAM_API` | string | `https://api.github.com` | unset | `install.sh` | The GitHub API origin, for an Enterprise host |
 | `GITHUB_TOKEN`, `GH_TOKEN` | string | — | unset | `install.sh` | Raises the release-listing rate limit, `GITHUB_TOKEN` first. The anonymous limit is 60 an hour per IP |
 | `YIDAM_REF` | string | the newest `cli/v*` release | unset | `yidam-vendor-update`, `yidam-vendor-status` | Target a tag, a branch or `HEAD` instead |

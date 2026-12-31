@@ -1,0 +1,104 @@
+<dialog id="artifact" aria-labelledby="artifact-title" data-pagefind-ignore>
+  <header>
+    <button type="button" data-back hidden>← Back</button>
+    <strong></strong>
+    <span></span>
+    <button type="button" data-close aria-label="Close preview">×</button>
+  </header>
+  <article>
+    <h2 id="artifact-title" tabindex="-1" aria-live="polite"></h2>
+    <div></div>
+  </article>
+  <footer>
+    <code></code>
+    <a>View on GitHub ↗</a>
+  </footer>
+</dialog>
+
+<script>
+  import { setupPreview } from '../preview';
+  setupPreview(document.querySelector<HTMLDialogElement>('#artifact')!);
+</script>
+
+<style is:global>
+  a[data-yidam-preview]::after {
+    content: ' ◫' / '';
+    font-size: .8em;
+    white-space: nowrap;
+  }
+  html:has(#artifact[open]) { overflow: hidden; }
+  #artifact {
+    margin: auto;
+    padding: 0;
+    width: min(42rem, 94vw);
+    max-height: 86dvh;
+    border: 1px solid var(--border-ui);
+    border-radius: .8rem;
+    background: var(--surface-raised);
+    color: var(--text-primary);
+    box-shadow: var(--shadow-lg);
+    overflow: hidden;
+    overflow-wrap: anywhere;
+    font-size: 1rem;
+    line-height: 1.55;
+  }
+  #artifact[open] { display: flex; flex-direction: column; }
+  #artifact::backdrop { background: var(--surface-scrim); }
+  #artifact :is(header, footer) {
+    display: flex;
+    align-items: center;
+    gap: .75rem;
+    background: var(--surface-overlay);
+    padding: .65rem 1.4rem;
+    font-size: .875rem;
+    color: var(--text-secondary);
+  }
+  #artifact header { border-bottom: 1px solid var(--border-ui); }
+  #artifact footer code { min-width: 0; overflow-wrap: anywhere; white-space: normal; }
+  #artifact footer { border-top: 1px solid var(--border-ui); padding-block: 1rem; }
+  #artifact :is(footer a, [data-close]) { margin-left: auto; white-space: nowrap; }
+  #artifact :is(header strong, h3) {
+    font-size: .8rem;
+    text-transform: uppercase;
+    letter-spacing: .08em;
+  }
+  #artifact header strong { color: var(--text-accent); }
+  #artifact[data-kind="node"] header strong { color: var(--text-link); }
+  #artifact[data-kind="source"] header strong { color: var(--text-primary); }
+  #artifact button {
+    background: transparent;
+    border: 0;
+    color: var(--text-primary);
+    padding: .35rem;
+    font: inherit;
+    cursor: pointer;
+    border-radius: .3rem;
+  }
+  #artifact button:hover { background: var(--surface-raised); }
+  #artifact [data-close] { font-size: 1.5rem; line-height: 1; width: 2.25rem; }
+  #artifact article { padding: 1.4rem; overflow-y: auto; overscroll-behavior: contain; }
+  #artifact h2 { font-size: 1.55rem; line-height: 1.25; margin: 0; }
+  #artifact #artifact-title { outline: none; }
+  #artifact :is(p, ul, ol) { margin-block: .8rem; }
+  #artifact :is(h3, article div h2) { margin: 1.4rem 0 .5rem; }
+  #artifact article div h2 { font-size: 1.15rem; }
+  #artifact dl { margin: 0; }
+  #artifact dl div {
+    display: grid;
+    grid-template-columns: 32% 1fr;
+    gap: .75rem;
+    border-top: 1px solid var(--border-ui);
+    padding: .6rem 0;
+  }
+  #artifact :is(dt, code) { font: .85rem/1.6 var(--font-mono); }
+  #artifact dd { margin: 0; }
+  #artifact small { display: block; color: var(--text-secondary); font-size: .875rem; }
+  #artifact a { color: var(--text-link); text-underline-offset: .16em; }
+  #artifact pre { white-space: pre-wrap; }
+  @media (max-width: 40rem) {
+    #artifact { width: 100vw; height: 100dvh; max-width: none; max-height: none; border: none; border-radius: 0; }
+    #artifact article { flex: 1; padding: 1rem; }
+    #artifact :is(header, footer) { padding-inline: 1rem; }
+    #artifact footer { padding-bottom: max(1rem, env(safe-area-inset-bottom)); }
+  }
+</style>

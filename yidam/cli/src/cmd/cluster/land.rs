@@ -29,6 +29,9 @@
 //! receipt that lies. So the lander lands nothing, says so, and the next admission finds the
 //! step stale and runs it against the new tip. A step's result is a function of its inputs;
 //! moving it under inputs that changed is not a retry, it is a different run.
+//!
+//! It is refused too where the new tip holds the step's receipt in a later format: rebuilding the
+//! commit there would write this yidam's over it.
 
 use std::collections::BTreeSet;
 use std::path::Path;
@@ -247,6 +250,13 @@ pub(super) fn land_in(
         attempts += 1;
         let tip = remote_tip(root, &target, push)?;
         let wanted_parent = tip.clone().unwrap_or_else(|| claim.input.clone());
+        // The pod asked this of its pin. A later yidam may have landed the step since (#3331).
+        crate::cmd::run::refuse_later(
+            root,
+            &[format!("{wanted_parent}:{}", claim.receipt)],
+            "nothing was landed",
+            &crate::newer::PinAt::Commit(root.to_path_buf(), wanted_parent.clone()),
+        )?;
         let candidate_parent = git(root, None, &["rev-parse", &format!("{candidate}^")], None)?;
         if candidate_parent != wanted_parent {
             let reads = |path: &str| {

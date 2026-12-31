@@ -8,13 +8,13 @@
   "icon": "resources/icon.png",
   "repository": {
     "type": "git",
-    "url": "https://github.com/goedelsoup/yidam.git",
+    "url": "https://github.com/rigpai/yidam.git",
     "directory": "yidam/editors/vscode"
   },
   "bugs": {
-    "url": "https://github.com/goedelsoup/yidam/issues"
+    "url": "https://github.com/rigpai/yidam/issues"
   },
-  "homepage": "https://github.com/goedelsoup/yidam/tree/main/yidam/editors/vscode#readme",
+  "homepage": "https://github.com/rigpai/yidam/tree/main/yidam/editors/vscode#readme",
   "engines": {
     "vscode": "^1.90.0"
   },

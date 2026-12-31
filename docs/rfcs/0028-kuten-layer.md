@@ -85,7 +85,7 @@ grep -n "sustained inquiry" yidam/prelude/IDENTITY.md    # one hit — the only 
 find examples -name '*.ont.yml' | wc -l                  # 14 classes across 4 corpora
 ```
 
-[`IDENTITY.md:27-28`](https://github.com/goedelsoup/yidam/blob/e814108b78b35a489c2e2549a2f0262ab9484575/yidam/prelude/IDENTITY.md#L27-L28) states the purpose — *"the
+[`IDENTITY.md:27-28`](https://github.com/rigpai/yidam/blob/e814108b78b35a489c2e2549a2f0262ab9484575/yidam/prelude/IDENTITY.md#L27-L28) states the purpose — *"the
 corpus grows through sustained inquiry"* — and it is the only statement of purpose the template
 carries. The four corpora under `examples/` declare fourteen classes between them and share not
 one name, so the *domain* axis demonstrably parameterizes. On the *telos* axis, a design corpus,
@@ -314,19 +314,19 @@ paths they touch shows narrowing helps one of three populations:
 |---|---|---|
 | **Register bleed** | one repository: 24 of 32 off-vocabulary commits touch **no corpus file at all** — `feat:`/`fix:`/`test:` on the artifact, reported as corpus violations. Another: 107 of 111 | **Path-scoped registers** (§4) |
 | **Genuine coinage** | one repository: 260 off-vocabulary commits touching only `.yidam/`; `corpus:` coined against a *closed* list, 40 uses | #292's forum, which currently has a gap and no subject |
-| **Mixed commits** | one repository spans both registers in 27 of 37 off-vocabulary commits | ~~A conduct norm, applied one level out — [`PHASES.md:136`](https://github.com/goedelsoup/yidam/blob/e814108b78b35a489c2e2549a2f0262ab9484575/yidam/prelude/PHASES.md#L136): *"Do not mix phase types in one commit"*~~ Withdrawn; see Erratum 7 in §4. A register is not a phase type |
+| **Mixed commits** | one repository spans both registers in 27 of 37 off-vocabulary commits | ~~A conduct norm, applied one level out — [`PHASES.md:136`](https://github.com/rigpai/yidam/blob/e814108b78b35a489c2e2549a2f0262ab9484575/yidam/prelude/PHASES.md#L136): *"Do not mix phase types in one commit"*~~ Withdrawn; see Erratum 7 in §4. A register is not a phase type |
 
 **A repository with an object has two commit registers and yidam models one.**
 
 ### Two registers, one classifier — run, not argued
 
 Every commit-reading surface here classifies from the subject line alone.
-[`git.rs:81`](https://github.com/goedelsoup/yidam/blob/e814108b78b35a489c2e2549a2f0262ab9484575/yidam/sdks/rust/src/git.rs#L81)'s `classify_commit(hash, message)`
+[`git.rs:81`](https://github.com/rigpai/yidam/blob/e814108b78b35a489c2e2549a2f0262ab9484575/yidam/sdks/rust/src/git.rs#L81)'s `classify_commit(hash, message)`
 takes no paths; its totality — Epistemic is the default — is proved in
-[`graph.dfy:5`](https://github.com/goedelsoup/yidam/blob/e814108b78b35a489c2e2549a2f0262ab9484575/yidam/sdks/spec/graph.dfy#L5); `yidam log` consumes it verbatim at
-[`log.rs:119`](https://github.com/goedelsoup/yidam/blob/79f0fd24e27049cbbd50ca838a641ed007a499b5/yidam/cli/src/cmd/log.rs#L119); and `lint --commits` reads
+[`graph.dfy:5`](https://github.com/rigpai/yidam/blob/e814108b78b35a489c2e2549a2f0262ab9484575/yidam/sdks/spec/graph.dfy#L5); `yidam log` consumes it verbatim at
+[`log.rs:119`](https://github.com/rigpai/yidam/blob/79f0fd24e27049cbbd50ca838a641ed007a499b5/yidam/cli/src/cmd/log.rs#L119); and `lint --commits` reads
 `--format=%H%x00%P%x00%s` — hash, parents, subject, **no paths** —
-([`commits.rs:52`](https://github.com/goedelsoup/yidam/blob/fa2af3a53f06ff3c8d044ecda11152e2ccfb1291/yidam/cli/src/cmd/lint/commits.rs#L52)).
+([`commits.rs:52`](https://github.com/rigpai/yidam/blob/fa2af3a53f06ff3c8d044ecda11152e2ccfb1291/yidam/cli/src/cmd/lint/commits.rs#L52)).
 
 Run the classifier over an artifact-register commit stream (the Python SDK, same fixtures):
 
@@ -393,7 +393,7 @@ The slot inventory, with A0's verdicts as #572 records them:
 | **object** — the artifact outside the corpus, and its direction | real — the one axis that breaks conformance | A3 §6, A6 |
 | **dialogue** — what the bootstrap asks | real | A2 |
 | **skills** — what the practice routes through | real | A2 |
-| **rubric** — the criteria a contribution is scored by | real | **A5, co-designed with #286** (scope decision 3): a rubric built alone would be `escalate_after`'s argument violated at rubric scale — *"a value compiled into the binary would be one corpus's answer imposed on every other"* ([`config.rs:478-479`](https://github.com/goedelsoup/yidam/blob/e814108b78b35a489c2e2549a2f0262ab9484575/yidam/cli/src/config.rs#L478-L479)) |
+| **rubric** — the criteria a contribution is scored by | real | **A5, co-designed with #286** (scope decision 3): a rubric built alone would be `escalate_after`'s argument violated at rubric scale — *"a value compiled into the binary would be one corpus's answer imposed on every other"* ([`config.rs:478-479`](https://github.com/rigpai/yidam/blob/e814108b78b35a489c2e2549a2f0262ab9484575/yidam/cli/src/config.rs#L478-L479)) |
 | **clocks** — proposed `[due]` and `[catalog]` values | premature, but not unmeasured (A0 correction, above): the `[due]` keys had a denominator of 2 when A0 ran and 1 corpus held two of them; `catalog.ttl_days` is declared 165 times inside the cluster, pooled median 365 against the proposed 180. Ships as a **proposal with values**, not a permission with blanks — now with the distribution beside it and a rule that retires it | A2, §9 |
 | **thresholds** — proposed `[lint]`/`[propose]` values: `escalate_after`, `withdraw_uncited_after` ([`configuration.md`](../configuration.md)) | premature on `clocks`' evidence, and — unlike `clocks` — not a kuten's to propose either: ~~escalating a finding to a build failure is a gate change that enters through RFC-0024's layer (§7, row 5)~~ when a finding fails the build is the corpus's own `[lint] escalate_after`, changed by a commit to `config.toml` (Erratum 9), and drafting a withdrawal is authorship §8 declines. Ships **named and unpopulated** | A2 |
 | **policy** — proposed severities and overrides | premature: no corpus carries an override in `.yidam/policy/` — re-verified 2026-09-06 under #633, and it stands on its own terms, though on the same corrected denominator as `clocks` (the Rego layer shipped four days before A0) — ~~ships as a **proposal with values**, through RFC-0024's layer, visible as an override~~ **struck 2026-10-02 (#1305): ships empty, and a populated slot is refused** — Erratum 8 | A2, §7 row 5 |
@@ -503,7 +503,7 @@ designing A0's own confound into A0's deliverable. So (#572, scope decision 6):
   every re-vendor.
 - **Cross-revision comparison refuses or annotates, never silently proceeds.** The precedent is
   the harness's cross-`PROTOCOL_VERSION` rule
-  ([`VERSIONING.md:181-184`](https://github.com/goedelsoup/yidam/blob/e814108b78b35a489c2e2549a2f0262ab9484575/VERSIONING.md#L181-L184): *"rejects cross-version diffs with an
+  ([`VERSIONING.md:181-184`](https://github.com/rigpai/yidam/blob/e814108b78b35a489c2e2549a2f0262ab9484575/VERSIONING.md#L181-L184): *"rejects cross-version diffs with an
   explicit error rather than silently producing misleading output."*): comparisons are valid only
   at the same version. `score` (A5) and `fit` (A7) inherit that shape
   verbatim.
@@ -603,7 +603,7 @@ makes the architectural call it deferred. The argument for feeding rather than r
 3. **The two sources answer different questions, and the shipped code says so.**
    `ref_state` is documented as *"the single classifier. `yidam status` counts these and
    `yidam phases` prints them, and they must not be able to disagree"*
-   ([`git/mod.rs:932-933`](https://github.com/goedelsoup/yidam/blob/e814108b78b35a489c2e2549a2f0262ab9484575/yidam/cli/src/git/mod.rs#L932-L933)). `RefKind` answers *what is
+   ([`git/mod.rs:932-933`](https://github.com/rigpai/yidam/blob/e814108b78b35a489c2e2549a2f0262ab9484575/yidam/cli/src/git/mod.rs#L932-L933)). `RefKind` answers *what is
    this ref*; the run record answers *what happened in this run*. Collapsing them recreates
    #272's actual defect — two surfaces free to disagree — one level up.
 
@@ -652,16 +652,16 @@ because history cannot be rewritten to fix it.~~
 >   allen-county-ohio 166 at today's head). The first five reproduce the table above exactly. The rule could never have fired on them: `lint --commits` reads
 >   `--name-only`, which lists nothing for a merge, and a commit with no paths is governed by
 >   the corpus:
->   *"Absence of evidence is not a declaration of jurisdiction"* ([`kuten.rs:176`](https://github.com/goedelsoup/yidam/blob/e814108b78b35a489c2e2549a2f0262ab9484575/yidam/cli/src/kuten.rs#L176)).
+>   *"Absence of evidence is not a declaration of jurisdiction"* ([`kuten.rs:176`](https://github.com/rigpai/yidam/blob/e814108b78b35a489c2e2549a2f0262ab9484575/yidam/cli/src/kuten.rs#L176)).
 >   A phase merge carries the whole phase,
 >   so it was never one act to judge.
 > - **The "cheapest arm" is already the shipped semantics.** #643 proposed letting the corpus
 >   register claim the regen target, but the shipped type has none to claim:
->   *"There is no corpus glob list"* ([`kuten.rs:192`](https://github.com/goedelsoup/yidam/blob/e814108b78b35a489c2e2549a2f0262ab9484575/yidam/cli/src/kuten.rs#L192)). Any path not declared as the object is
+>   *"There is no corpus glob list"* ([`kuten.rs:192`](https://github.com/rigpai/yidam/blob/e814108b78b35a489c2e2549a2f0262ab9484575/yidam/cli/src/kuten.rs#L192)). Any path not declared as the object is
 >   corpus. The `corpus = .yidam/**` reading above is a counterfactual that no declaration
 >   produces.
 > - **`regen` is not the export.** Its vocabulary row says
->   *"REGEN blocks refreshed"* ([`GRAPH.md:765`](https://github.com/goedelsoup/yidam/blob/e814108b78b35a489c2e2549a2f0262ab9484575/yidam/prelude/GRAPH.md#L765)). Of the 278 `regen` commits that
+>   *"REGEN blocks refreshed"* ([`GRAPH.md:765`](https://github.com/rigpai/yidam/blob/e814108b78b35a489c2e2549a2f0262ab9484575/yidam/prelude/GRAPH.md#L765)). Of the 278 `regen` commits that
 >   reach outside `.yidam/`, 267 touch only files that carry a REGEN block. Nearly all of
 >   those are the root `README.md`, which is corpus under the shipped rules. Of the other
 >   eleven, ten are allen-county-ohio's writes to `web/src/feeds/*.json`, and those ten are the
@@ -686,7 +686,7 @@ because history cannot be rewritten to fix it.~~
 > misconduct, because none of it is misconduct.
 >
 > **What went wrong is a category error.** The rule it borrowed is about phase types:
-> *"Do not mix phase types in one commit"* ([`PHASES.md:136`](https://github.com/goedelsoup/yidam/blob/e814108b78b35a489c2e2549a2f0262ab9484575/yidam/prelude/PHASES.md#L136)).
+> *"Do not mix phase types in one commit"* ([`PHASES.md:136`](https://github.com/rigpai/yidam/blob/e814108b78b35a489c2e2549a2f0262ab9484575/yidam/prelude/PHASES.md#L136)).
 > A register says which vocabulary governs a path, which is jurisdiction, not type. The phrase "applied one level out" moved the rule from one axis to
 > the other. The type version of the rule is an operational verb that changes a node. That
 > matches 121 commits, but `extract`, `compute` and `migrate` write nodes by definition, so it
@@ -723,7 +723,7 @@ against as precedent (a new surface is a CLI surface, not a fourth parity functi
 **(b) Capabilities never declare writes on object-register paths; `classify_commit` untouched.**
 The register split scopes **recognition** — whether the corpus vocabulary governs a commit — and
 never **classification**. The distinction is already load-bearing in the code:
-[`git.rs:75-76`](https://github.com/goedelsoup/yidam/blob/e814108b78b35a489c2e2549a2f0262ab9484575/yidam/sdks/rust/src/git.rs#L75-L76) keeps `is_recognized_verb`
+[`git.rs:75-76`](https://github.com/rigpai/yidam/blob/e814108b78b35a489c2e2549a2f0262ab9484575/yidam/sdks/rust/src/git.rs#L75-L76) keeps `is_recognized_verb`
 deliberately separate from `classify_commit` — *"Recognition is the question of whether the log
 is legible; classification is the question of what a commit did"* — and classification **must
 remain total**. Under this arm, `lint --commits` gains the path read and applies the register
@@ -841,7 +841,7 @@ The slot has two halves and only one can be built:
   naming the state rather than leaving a blank to be invented twice — and the only prose the
   model has about coverage today is one unenforceable sentence about the `scope` verb:
   *"a negative result about coverage is the only durable record that the coverage was checked"*
-  ([`GRAPH.md:738-739`](https://github.com/goedelsoup/yidam/blob/e814108b78b35a489c2e2549a2f0262ab9484575/yidam/prelude/GRAPH.md#L738-L739)).
+  ([`GRAPH.md:738-739`](https://github.com/rigpai/yidam/blob/e814108b78b35a489c2e2549a2f0262ab9484575/yidam/prelude/GRAPH.md#L738-L739)).
 
 **#578 is unscheduled, on the record.** No track in the current iteration carries it. Two
 conditions would schedule it, either sufficing: a second series-completing corpus appears at a
@@ -949,8 +949,8 @@ by that file's own comments.
 
 | Prohibited | Because | Instead |
 |---|---|---|
-| Add a commit verb | The *"closed vocabulary of leading verbs"* ([`GRAPH.md:697`](https://github.com/goedelsoup/yidam/blob/e814108b78b35a489c2e2549a2f0262ab9484575/yidam/prelude/GRAPH.md#L697)) is what makes `log --epistemic` decidable, and `classify_commit` is a parity function pinned by fixtures in three SDKs | Declare a **subset** and gloss it. A needed-and-absent verb is evidence for #292, not a patch |
-| Add or alter a claim standing | Article V reads the standings as a total order when it licenses lowering a claim at resolution ([`CONSTITUTION.md:72-76`](https://github.com/goedelsoup/yidam/blob/e814108b78b35a489c2e2549a2f0262ab9484575/yidam/prelude/CONSTITUTION.md#L72-L76)) | Nothing. This is constitutional |
+| Add a commit verb | The *"closed vocabulary of leading verbs"* ([`GRAPH.md:697`](https://github.com/rigpai/yidam/blob/e814108b78b35a489c2e2549a2f0262ab9484575/yidam/prelude/GRAPH.md#L697)) is what makes `log --epistemic` decidable, and `classify_commit` is a parity function pinned by fixtures in three SDKs | Declare a **subset** and gloss it. A needed-and-absent verb is evidence for #292, not a patch |
+| Add or alter a claim standing | Article V reads the standings as a total order when it licenses lowering a claim at resolution ([`CONSTITUTION.md:72-76`](https://github.com/rigpai/yidam/blob/e814108b78b35a489c2e2549a2f0262ab9484575/yidam/prelude/CONSTITUTION.md#L72-L76)) | Nothing. This is constitutional |
 | Contradict Articles I–VI | Article I — the prelude is not subject to resolution, and a kuten is vendored prelude | A domain extension appended at genesis, which the constitution already provides for |
 | Change the graph encoding | Files are nodes, links are edges, commits are events. This is the premise, not a policy | Nothing |
 | Loosen a gate quietly | RFC-0024 settled that a local rule may be more permissive and may not be *silent* | ~~Surface it three ways as an override already is: `policy check`, an `Info` lint finding, and `doctor`~~ Nothing. A kuten proposes no severity, and a populated `policy` slot is refused at parse (Erratum 8) |
@@ -958,7 +958,7 @@ by that file's own comments.
 > **Erratum 8 — struck 2026-10-02 (#1305); the row is struck, not built.** Row 5 assumed an
 > override already surfaces three ways, and one does, for **disclosure**: RFC-0024's layer
 > decides `disclose/at_rest`, `disclose/record` and `disclose/derived`
-> ([`DECISIONS`](https://github.com/goedelsoup/yidam/blob/e814108b78b35a489c2e2549a2f0262ab9484575/yidam/cli/src/policy/mod.rs#L90)), and nothing else. No override
+> ([`DECISIONS`](https://github.com/rigpai/yidam/blob/e814108b78b35a489c2e2549a2f0262ab9484575/yidam/cli/src/policy/mod.rs#L90)), and nothing else. No override
 > anywhere, in policy or config, changes a lint check's severity. So the `policy` slot was a
 > channel into a layer with no door for it. `Profile` did not read the slot, and the guard
 > exempted it, so a populated one would have parsed, passed, and been dropped. *"May be more
@@ -979,14 +979,14 @@ here.*
 A kuten makes claims about **how the work goes**, not about what the corpus knows. #573's
 framing — that this is *probably* outside Article V's scope, and probably is not good enough to
 build on — is resolved here the way
-[`sangha.rs:14-16`](https://github.com/goedelsoup/yidam/blob/e814108b78b35a489c2e2549a2f0262ab9484575/yidam/cli/src/cmd/sangha.rs#L14-L16) resolved its own limit: as a
+[`sangha.rs:14-16`](https://github.com/rigpai/yidam/blob/e814108b78b35a489c2e2549a2f0262ab9484575/yidam/cli/src/cmd/sangha.rs#L14-L16) resolved its own limit: as a
 constitutional finding with a stated ground, not a scoping convenience.
 
 **The lineage.** This is the third application of one licence, each step one level further out:
 
 1. **RFC-0020, for findings:** a proposal is legal iff it carries what a finding or a corpus
    declaration already said — `transport`'s licence
-   ([`GRAPH.md:746`](https://github.com/goedelsoup/yidam/blob/e814108b78b35a489c2e2549a2f0262ab9484575/yidam/prelude/GRAPH.md#L746)): *carriage and not synthesis,
+   ([`GRAPH.md:746`](https://github.com/rigpai/yidam/blob/e814108b78b35a489c2e2549a2f0262ab9484575/yidam/prelude/GRAPH.md#L746)): *carriage and not synthesis,
    which is what makes it legal outside a resolution event*, because carrying introduces no
    node, edge or claim its author did not hold.
 2. **RFC-0026, for executions:** a run authors operational commits directly; every epistemic
@@ -998,7 +998,7 @@ constitutional finding with a stated ground, not a scoping convenience.
 
 **What vendored pressure may assert.** Article V binds three objects — nodes, edges, claims
 (with claims bound through the standing;
-[`CONSTITUTION.md:65-76`](https://github.com/goedelsoup/yidam/blob/e814108b78b35a489c2e2549a2f0262ab9484575/yidam/prelude/CONSTITUTION.md#L65-L76)). A kuten introduces
+[`CONSTITUTION.md:65-76`](https://github.com/rigpai/yidam/blob/e814108b78b35a489c2e2549a2f0262ab9484575/yidam/prelude/CONSTITUTION.md#L65-L76)). A kuten introduces
 none of them, and the five prohibitions in §7 are that fact made mechanical: no verb, no
 standing, no encoding change, no contradiction of I–VI, no quiet loosening. Its one generative
 element — question pressure — is licensed on RFC-0020's exact ground and authors nothing (§5).
@@ -1071,9 +1071,9 @@ And one transcription line, so `due` never grows a precedence rule:
 > **`due` reads only `[due]` keys; the kuten proposes values, never holds live ones.**
 
 `cmd/due.rs` declares its intervals *"never compiled in"* and reads them from
-`.yidam/config.toml` ([`clock_index`](https://github.com/goedelsoup/yidam/blob/e814108b78b35a489c2e2549a2f0262ab9484575/yidam/cli/src/cmd/due.rs#L582),
-[`clock_questions`](https://github.com/goedelsoup/yidam/blob/e814108b78b35a489c2e2549a2f0262ab9484575/yidam/cli/src/cmd/due.rs#L855),
-[`clock_phases`](https://github.com/goedelsoup/yidam/blob/e814108b78b35a489c2e2549a2f0262ab9484575/yidam/cli/src/cmd/due.rs#L1022)); the kuten's clock slot is a proposal the
+`.yidam/config.toml` ([`clock_index`](https://github.com/rigpai/yidam/blob/e814108b78b35a489c2e2549a2f0262ab9484575/yidam/cli/src/cmd/due.rs#L582),
+[`clock_questions`](https://github.com/rigpai/yidam/blob/e814108b78b35a489c2e2549a2f0262ab9484575/yidam/cli/src/cmd/due.rs#L855),
+[`clock_phases`](https://github.com/rigpai/yidam/blob/e814108b78b35a489c2e2549a2f0262ab9484575/yidam/cli/src/cmd/due.rs#L1022)); the kuten's clock slot is a proposal the
 bootstrap offers and the corpus's config holds or declines. There is exactly one live home for
 an interval, and this RFC adds no second one — the same sentence RFC-0026 wrote about staleness.
 
@@ -1125,7 +1125,7 @@ an interval, and this RFC adds no second one — the same sentence RFC-0026 wrot
    thresholds decide a build failure and a drafted deletion, so a kuten names the slot and
    populates nothing. Undoing the fold also stops the layer disowning the one quote it is built
    on — `escalate_after`'s *"a value compiled into the binary would be one corpus's answer
-   imposed on every other"* ([`config.rs:478-479`](https://github.com/goedelsoup/yidam/blob/e814108b78b35a489c2e2549a2f0262ab9484575/yidam/cli/src/config.rs#L478-L479)) is the
+   imposed on every other"* ([`config.rs:478-479`](https://github.com/rigpai/yidam/blob/e814108b78b35a489c2e2549a2f0262ab9484575/yidam/cli/src/config.rs#L478-L479)) is the
    argument for the kuten existing, and it was the only slot with no row. ~~`inquiry` leaves it
    unpopulated, as it leaves `object`, `rubric` and `question_pressure`.~~
 

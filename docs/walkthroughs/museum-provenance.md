@@ -193,7 +193,7 @@ corpora and real transcripts.
 object's history, each citing the other's research without either editing it, is the right story
 for this domain and it needs a second corpus. That is
 [sharing a derivation](../sharing-derivations.md), and the walkthrough that demonstrates it is
-[#456](https://github.com/goedelsoup/yidam/issues/456) rather than this page.
+[#456](https://github.com/rigpai/yidam/issues/456) rather than this page.
 
 **It does not touch attribution or authenticity.** Who made the object, and whether it is what it
 is said to be, are live scholarly arguments with their own standards of evidence. A corpus mixing

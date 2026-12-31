@@ -5,7 +5,7 @@
 yidam is a tool you run on a repository you chose to work in. It also reads things you did not
 write: another corpus's bundle, a PDF from a publisher, a request from a client. This page says
 which of those it trusts. To report a vulnerability, follow the
-[security policy](https://github.com/goedelsoup/yidam/security/policy).
+[security policy](https://github.com/rigpai/yidam/security/policy).
 
 ## Actors
 
@@ -148,14 +148,14 @@ Files are under `yidam/cli/src/`. Lines are those above the file's tests, commen
 
 | Protocol | File | Lines | Fuzz target | Specification | Read again after |
 |---|---|---|---|---|---|
-| MCP over HTTP: which requests are served | cmd/serve/http.rs | 1,259 | none, [#3195](https://github.com/goedelsoup/yidam/issues/3195) | MCP 2025-06-18, Streamable HTTP. RFC 7235 | A new MCP revision. A bump of `hyper` or `hyper-util` |
-| JSON-RPC and the MCP methods | cmd/serve/mod.rs | 1,903 | none, [#3196](https://github.com/goedelsoup/yidam/issues/3196) | JSON-RPC 2.0. MCP 2025-06-18 | A new MCP revision |
-| MCP argument check, a part of JSON Schema | cmd/serve/tools.rs | 612 | none, [#3197](https://github.com/goedelsoup/yidam/issues/3197) | JSON Schema 2020-12: `type`, `enum`, `items`, undeclared names | A keyword new to an `inputSchema` in the MCP contract |
+| MCP over HTTP: which requests are served | cmd/serve/http.rs | 1,259 | none, [#3195](https://github.com/rigpai/yidam/issues/3195) | MCP 2025-06-18, Streamable HTTP. RFC 7235 | A new MCP revision. A bump of `hyper` or `hyper-util` |
+| JSON-RPC and the MCP methods | cmd/serve/mod.rs | 1,903 | none, [#3196](https://github.com/rigpai/yidam/issues/3196) | JSON-RPC 2.0. MCP 2025-06-18 | A new MCP revision |
+| MCP argument check, a part of JSON Schema | cmd/serve/tools.rs | 612 | none, [#3197](https://github.com/rigpai/yidam/issues/3197) | JSON Schema 2020-12: `type`, `enum`, `items`, undeclared names | A keyword new to an `inputSchema` in the MCP contract |
 | Access tokens and the key set | cmd/serve/oauth.rs | 661 | `bearer_token`, the token only | RFC 7515, 7517, 7519, 6750 and 9728 | An RFC that updates one of these. A bump of `ring` |
-| AWS request signing | vault/sigv4.rs | 273 | none, [#3198](https://github.com/goedelsoup/yidam/issues/3198) | AWS Signature Version 4, which has no revision number | A change to AWS's signing rules. A bump of `hmac` or `sha2` |
-| LSP framing and methods | cmd/lsp.rs | 1,488 | none, [#3199](https://github.com/goedelsoup/yidam/issues/3199) | LSP 3.17 | A new LSP version |
-| Hybrid key exchange, `X25519MLKEM768` | outbound/hybrid.rs | 184 | none, [#3200](https://github.com/goedelsoup/yidam/issues/3200) | RFC 10024. FIPS 203 | A bump of `ml-kem`, `rustls` or `ring` |
-| GitHub App token request | cmd/cluster/github_app.rs | 498 | none, [#3201](https://github.com/goedelsoup/yidam/issues/3201) | RFC 7515 and 7519, RS256 only | A change to GitHub's App authentication. A bump of `ring` |
+| AWS request signing | vault/sigv4.rs | 273 | none, [#3198](https://github.com/rigpai/yidam/issues/3198) | AWS Signature Version 4, which has no revision number | A change to AWS's signing rules. A bump of `hmac` or `sha2` |
+| LSP framing and methods | cmd/lsp.rs | 1,488 | none, [#3199](https://github.com/rigpai/yidam/issues/3199) | LSP 3.17 | A new LSP version |
+| Hybrid key exchange, `X25519MLKEM768` | outbound/hybrid.rs | 184 | none, [#3200](https://github.com/rigpai/yidam/issues/3200) | RFC 10024. FIPS 203 | A bump of `ml-kem`, `rustls` or `ring` |
+| GitHub App token request | cmd/cluster/github_app.rs | 498 | none, [#3201](https://github.com/rigpai/yidam/issues/3201) | RFC 7515 and 7519, RS256 only | A change to GitHub's App authentication. A bump of `ring` |
 
 A test fails when a file starts to implement a protocol and has no row here. It also fails when a
 file has grown or shrunk by a quarter since its row was written.
