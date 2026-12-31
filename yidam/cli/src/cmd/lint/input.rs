@@ -479,12 +479,11 @@ impl<'a> Input<'a> {
         attest::binds_distinct_key_per_seat(&self.sangha().electors)
     }
 
-    /// Article V's node and edge clauses, decided against the tips each record names.
+    /// Article V's node and edge clauses, decided against the original settlement records.
     ///
     /// The git reading happens here, where there is a repository; the two checks that consume
     /// it are pure, which is what lets the arm that has never fired in a real corpus be tested
-    /// at all. A repository with no resolutions — every corpus not running a sangha — spawns
-    /// nothing.
+    /// at all. A tree with no committed records needs only the directory listing.
     pub(crate) fn scope_audits(&self) -> &[scope::ScopeAudit] {
         self.scope_audits
             .get_or_init(|| scope::audit(self.root, &self.sangha().resolutions))
