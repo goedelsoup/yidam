@@ -25,12 +25,9 @@
 //!   Not one edge was introduced between two nodes that already existed.
 //! - **0 renames**, and **0** of the introduced nodes are named under `What remains open`.
 //!
-//! Two design decisions follow from that shape rather than from taste. Edges incident to an
-//! introduced node are **not** reported: they are the same finding said 13 ways, and the node
-//! is where a reader would go. And the arm that survives — an edge between two nodes that
-//! were already there, which is the purest form of *a resolution asserting a relation nobody
-//! argued for* — has never fired in a real corpus, which is exactly why it needs a test that
-//! makes it.
+//! Count unheld edges with a node violation at either end so the reader sees one
+//! finding for the node and its incident edges. A node held at a tip or licensed
+//! as an open question has no such finding. Its edges still need their own witnesses.
 //!
 //! # What the clone can answer, which is not always the question
 //!
@@ -217,16 +214,18 @@ pub(crate) fn unheld(audits: &[ScopeAudit]) -> Check {
         if a.unverifiable().is_some() {
             continue;
         }
-        let seated: HashSet<&str> = a
+        // An edge may precede either endpoint in the diff. Decide which nodes
+        // will actually be reported before grouping their incident edges.
+        let reported_nodes: HashSet<&str> = a
             .introduced
             .iter()
-            .filter(|i| i.edge.is_none())
+            .filter(|i| i.edge.is_none() && !i.held && !excepted(&a.remains_open, &i.node))
             .map(|i| i.node.as_str())
             .collect();
         for i in a.introduced.iter().filter(|i| !i.held) {
             match &i.edge {
                 None => {
-                    if excepted(&a.remains_open, &i.node) {
+                    if !reported_nodes.contains(i.node.as_str()) {
                         continue;
                     }
                     let incident = a
@@ -250,16 +249,15 @@ pub(crate) fn unheld(audits: &[ScopeAudit]) -> Check {
                     ));
                 }
                 Some((relationship, target)) => {
-                    // Every edge touching a node this same resolution seated is a
-                    // consequence of seating it, and the node is the finding.
-                    if seated.contains(i.node.as_str()) || seated.contains(target.as_str()) {
+                    if reported_nodes.contains(i.node.as_str())
+                        || reported_nodes.contains(target.as_str())
+                    {
                         continue;
                     }
                     violations.push(Violation::new(
                         a.file.clone(),
                         format!(
-                            "asserts `{} -[{relationship}]-> {target}` between two nodes that \
-                             already existed — no tip this record names holds that edge",
+                            "asserts `{} -[{relationship}]-> {target}` — no tip this record names holds that edge",
                             i.node
                         ),
                     ));
@@ -861,7 +859,7 @@ mod tests {
     /// three times: a position arguing that a class should exist does not hold the instances
     /// of it, so the instances are the finding and the class is not.
     #[test]
-    fn edges_incident_to_a_seated_node_are_counted_and_not_repeated() {
+    fn edges_incident_to_a_reported_node_are_counted_and_not_repeated() {
         let c = unheld(&[audit(vec![
             seated("districting-plan/plan-2025", false),
             asserted("districting-plan/plan-2025", "advances", "policy/x", false),
@@ -878,6 +876,47 @@ mod tests {
             "{}",
             c.violations[0].detail
         );
+    }
+
+    #[test]
+    fn holding_a_new_node_does_not_hold_its_edges() {
+        let c = unheld(&[audit(vec![
+            asserted("concept/a", "requires", "concept/new", false),
+            seated("concept/new", true),
+            asserted("concept/new", "requires", "concept/b", false),
+            asserted("concept/new", "cites", "concept/b", true),
+        ])]);
+        assert_eq!(c.violations.len(), 2, "{c:?}");
+        for edge in [
+            "concept/a -[requires]-> concept/new",
+            "concept/new -[requires]-> concept/b",
+        ] {
+            assert!(
+                c.violations.iter().any(|v| v.detail.contains(edge)),
+                "{c:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn an_open_question_licenses_only_the_node() {
+        let mut a = audit(vec![
+            seated("question/why", false),
+            asserted("concept/a", "asks", "question/why", false),
+            asserted("question/why", "requires", "concept/b", false),
+        ]);
+        a.remains_open = "See `question/why`.".into();
+        let c = unheld(&[a]);
+        assert_eq!(c.violations.len(), 2, "{c:?}");
+        for edge in [
+            "concept/a -[asks]-> question/why",
+            "question/why -[requires]-> concept/b",
+        ] {
+            assert!(
+                c.violations.iter().any(|v| v.detail.contains(edge)),
+                "{c:?}"
+            );
+        }
     }
 
     /// The arm that has never fired in a real corpus. Every one of the 13 edges a resolution
@@ -1187,6 +1226,46 @@ mod tests {
             ..
         } = run(root);
         assert!(unheld.passed(), "{unheld:?}");
+    }
+
+    /// A tip held the source, and the record licenses the question as a new
+    /// target. Neither fact witnesses the relationship between them.
+    #[test]
+    fn a_resolution_must_witness_an_edge_between_two_allowed_additions() {
+        let (tmp, _) = repo();
+        let root = tmp.path();
+        git(root, &["switch", "-q", "ma/one"]);
+        write(root, ".yidam/corpus/concept/source.yml", "class: concept\n");
+        commit(root, "open: source at the participating tip");
+        let tip = head(root);
+        git(root, &["switch", "-q", "main"]);
+        write(
+            root,
+            ".yidam/corpus/concept/source.yml",
+            "class: concept\nlinks:\n  - target: why.yml\n    relationship: asks\n",
+        );
+        write(
+            root,
+            ".yidam/corpus/concept/why.yml",
+            "class: concept\nlabel: \"? Why\"\n",
+        );
+        write(
+            root,
+            ".yidam/sangha/resolutions/e.md",
+            &record(&[format!("ma/one@{tip}")], "See `concept/why`."),
+        );
+        commit(root, "resolve: e");
+
+        let checks = run(root);
+        assert!(checks.resolution_scope_unverifiable.passed());
+        let c = checks.resolution_scope_unheld;
+        assert_eq!(c.violations.len(), 1, "{c:?}");
+        assert!(
+            c.violations[0]
+                .detail
+                .contains("`concept/source -[asks]-> concept/why`"),
+            "{c:?}"
+        );
     }
 
     /// The never-fired arm, end to end: an edge asserted between two nodes that were already
