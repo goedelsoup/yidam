@@ -42,13 +42,16 @@ yidam/sdks/
   README.md               ← this document
   spec/                   ← formal specifications (Dafny, LEAN 4)
     fixtures.py           ← generate executable Dafny examples
+    link_examples.py      ← corpus inputs for CLI comparisons
+    links.dfy             ← lexical link resolution and acyclic orders
     graph.dfy             ← marker and commit models, update_regen correctness
     sangha.dfy            ← resolution soundness (Articles III and V)
     Core.lean             ← type-theoretic corpus + resolution model
     lakefile.lean         ← the Lake package `lake build Yidam` compiles
     lean-toolchain        ← elan's pin, and the only one
   parity/                 ← cross-language fixtures
-    dafny.json            ← outputs of spec/fixtures.py for all three SDKs
+    dafny.json            ← outputs of spec/fixtures.py for the SDKs and CLI
+    check_links.py        ← compare graph and lint reports with Dafny
     fixtures/             ← one directory per function, one TOML file per case
     mcp/                  ← the MCP tool contract (see parity/mcp/README.md)
     README.md             ← the parity contract and how to add cases
@@ -330,7 +333,7 @@ a list of claims and a list of links. That is the Markdown node model, which the
 the old model, and say nothing about `CorpusInstance`. The marker, commit and resolution models do
 not use it.
 
-### Dafny (`spec/graph.dfy`, `spec/sangha.dfy`)
+### Dafny (`spec/graph.dfy`, `spec/links.dfy`, `spec/sangha.dfy`)
 
 `graph.dfy` models `scan_markers`, `parse_markers`, `update_regen` and the commit
 classifier, and proves properties of the models. The proofs cover the models.
@@ -359,6 +362,28 @@ read that file during `mise run parity` without invoking a prover.
   `AnOpenTagMidSentenceIsProse` pin where a block can start and end, and
   `TheSubstringFormOfGroundingIsFalse` records that a marker's command is read after trimming,
   not as a raw substring.
+
+**Instance links and orders.** The historical `YidamGraph.ValidCorpus` tests
+raw target membership. Use `YidamLinks.ValidCorpus` in [links.dfy](spec/links.dfy)
+for the relative-path version of that contract. It requires each instance to
+write a link and each target to be a local instance or an HTTP(S) reference.
+It does not model the CLI's filesystem check for other existing files.
+
+- `Resolve` joins the target to the referring file's directory. `CanonicalFixed`
+  and `NormalizeIdempotent` prove that canonical component sequences stay fixed
+  and a second normalization changes nothing. `LocalStaysInScope` requires every
+  local result to be canonical, strictly below the corpus root and in the node set.
+- `OrderOf` places each declared relationship in one order, joining overlapping
+  named groups transitively. `ProjectedStep` instantiates Lean's `LinkOrder` rule.
+  An edge keeps its written direction when the source class declares it acyclic
+  going out or the target class declares it acyclic coming in.
+- `ClosureExact` equates the computed closure with walks of at least one edge.
+  `ProjectedReports` proves every report contains exactly the mutually reachable
+  members and every member has a loop. `ProjectedCycleReportedOnce` puts each
+  cyclic vertex in exactly one such component per order. This includes self-loops.
+  The model uses sets and repeated squaring. The CLI uses Tarjan's algorithm.
+  [CLI comparisons](parity/README.md#instance-links-and-cycles) exercise the
+  implementation on examples. The proofs apply to the model.
 
 `sangha.dfy` models two parts of Article III and claim membership under Article V.
 The synthesizer judges which claims conflict. `JudgementsGrounded` requires

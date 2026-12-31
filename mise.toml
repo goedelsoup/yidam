@@ -376,6 +376,7 @@ dir = "yidam/sdks/spec"
 tools = { "github:dafny-lang/dafny" = { version = "4.11.0", bin_path = "dafny" } }
 run = [
   "dafny verify graph.dfy",
+  "dafny verify links.dfy",
   "dafny verify sangha.dfy",
   "python3 fixtures.py",
   "lake build Yidam",

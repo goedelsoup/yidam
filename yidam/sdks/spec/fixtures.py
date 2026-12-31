@@ -1,4 +1,4 @@
-"""Run graph.dfy through Dafny's Python backend. No SDK participates in generation."""
+"""Run the models through Dafny's Python backend. No SDK participates in generation."""
 
 import argparse
 import difflib
@@ -119,7 +119,7 @@ def main():
     )
     args = parser.parse_args()
     with tempfile.TemporaryDirectory() as tmp:
-        # mise run verify already checked graph.dfy before this translation.
+        # mise run verify already checked both models before this translation.
         subprocess.run(
             [
                 "dafny",
@@ -130,6 +130,7 @@ def main():
                 "--output",
                 str(Path(tmp) / "model"),
                 "graph.dfy",
+                "links.dfy",
             ],
             cwd=HERE,
             check=True,
@@ -137,8 +138,11 @@ def main():
         sys.path.insert(0, str(Path(tmp) / "model-py"))
         import _dafny
         import YidamGraph
+        import YidamLinks
+        from link_examples import link_cases
 
         cases = examples(YidamGraph.default__, _dafny)
+        cases["links"] = list(link_cases(YidamLinks, _dafny))
     expected = json.dumps(cases, ensure_ascii=False, indent=2) + "\n"
     if args.write:
         FIXTURE.write_bytes(expected.encode())
@@ -150,7 +154,7 @@ def main():
                     actual.splitlines(True),
                     expected.splitlines(True),
                     "parity/dafny.json",
-                    "graph.dfy",
+                    "Dafny output",
                 )
             )
             sys.exit(
