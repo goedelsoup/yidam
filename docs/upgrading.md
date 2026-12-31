@@ -46,8 +46,8 @@ Contributors can [prepare an upgrade note](contributing.md#prepare-an-upgrade-no
 **Read the notes named here if the line is about you.** The other notes ask nothing of most
 repositories. Each one says what to do where it does.
 
-- **You have not run every one-time `yidam migrate` lift.** Do this before you install this release.
-  Run `yidam doctor --only retired`. Then run what it names in `cli/v0.38.0` (#3229).
+- **You have not run every one-time `yidam migrate` lift.** Run them with `cli/v0.38.0`, before you
+  install this release. Its note gives the command that shows which ones have work to do (#3229).
 - **You keep goals in `.yidam/bench/goals.yml`.** `yidam lint` now fails on a goal whose node is gone
   (#3193).
 - **You publish claim counts, or write tags in comments, links or citations.** Those tags no longer
@@ -89,7 +89,8 @@ questions clock in `yidam due`.
 MCP contract 0.72.0 says the same of `open_questions` and `claims`.
 
 **What to do.** Nothing in most corpora. If a count you publish moved, compare the output of
-`yidam claims --format json` from both releases. A new open question needs an answer, or a reason from
+`yidam claims --format json` from both releases. Where `yidam regen --check` then reports a stale
+block, run `yidam regen` and commit it. A new open question needs an answer, or a reason from
 the `unanswerable` list.
 
 ### CI can mint its token for private dependencies from a GitHub App
@@ -283,8 +284,20 @@ there instead.
 A one-time migration is carried for twelve minor releases. These eight reached the end of that window.
 `cli/v0.38.0` is the last release that has them (#3229).
 
-**What to do.** Run `yidam doctor --only retired`. If it warns, install `cli/v0.38.0`, run each migration
-it names, commit each one, and upgrade again. If it does not warn, there is nothing to do.
+**What to do.** Before you upgrade, preview all of them with `cli/v0.38.0`. This changes nothing:
+
+```sh
+for lift in references findings routes scaffold locations pins used-by; do
+  yidam migrate --dry-run "$lift"
+done
+```
+
+Where one says that it would change something, run it without `--dry-run` and commit the result. If you
+have already upgraded, install `cli/v0.38.0` again to do this.
+
+**After you upgrade, `yidam doctor` warns even if you ran them all.** Its `retired` check reads only the
+release that `.yidam.toml` pins, and warns where that is `cli/v0.38.0` or earlier. The warning stops
+once you re-vendor to this release.
 
 A repository that skips them still works. `yidam doctor` and `yidam lint` go on reporting the old shapes,
 and three of them can be fixed by hand:
