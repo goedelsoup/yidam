@@ -150,9 +150,8 @@
      background is the same hue at very low lightness. The border sits
      between them. Nothing here introduces a fourth hue.
 
-     These are the only dark-mode tokens in the system. The rest of the
-     palette has no dark variant yet, and inventing one to keep this
-     company would be design nobody asked for. */
+     semantic.css maps these colours to the dark claim roles alongside
+     the other dark roles. borders.css supplies the dark border aliases. */
   --verified-bg-dark:     #16261a;
   --verified-fg-dark:     #a8d8b2;
   --verified-border-dark: #2f5a3c;

@@ -1,4 +1,4 @@
-Action button. Renders a `<button>`, or an `<a>` when it has an `href`, with hover/press states tracked via React state.
+Action button. Renders a `<button>`, or an `<a>` when it has an `href`, with CSS hover and pressed states.
 
 ```jsx
 <Button variant="primary" size="md">Save changes</Button>
@@ -16,4 +16,4 @@ Action button. Renders a `<button>`, or an `<a>` when it has an `href`, with hov
 - Use `subtle` for toolbar icon-adjacent text actions
 - Focus ring is native; do not suppress it
 - Give it an `href` when the action goes to another page, and an `onClick` when it changes this one
-- On a page rendered to HTML with no JavaScript, it keeps its resting colours on hover and press
+- Load `tokens.css` for hover and pressed colours, including on static pages. Disabled controls keep their resting colours.

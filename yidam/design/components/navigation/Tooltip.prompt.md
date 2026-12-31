@@ -1,4 +1,4 @@
-Hover tooltip that appears after a delay. Wraps any element without changing its layout.
+The tooltip appears after a delay on hover or keyboard focus. Load `tokens.css` and use a focusable trigger for keyboard access.
 
 ```jsx
 <Tooltip content="Files this one links to">

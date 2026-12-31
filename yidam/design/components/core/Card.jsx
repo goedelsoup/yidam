@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React from 'react';
 
 export function Card({
   children,
@@ -10,7 +10,6 @@ export function Card({
   style: styleProp,
   ...rest
 }) {
-  const [hovered, setHovered] = useState(false);
   const isInteractive = typeof onClick === 'function';
 
   const paddingSizes = {
@@ -30,12 +29,11 @@ export function Card({
   return (
     <Tag
       onClick={onClick}
-      onMouseEnter={() => isInteractive && setHovered(true)}
-      onMouseLeave={() => isInteractive && setHovered(false)}
+      data-ds-card={isInteractive ? 'interactive' : 'static'}
       style={{
         background: 'var(--surface-raised)',
         borderRadius: 'var(--radius-xl)',
-        border: border ? `1px solid ${hovered && isInteractive ? 'var(--border-strong)' : 'var(--border-ui)'}` : 'none',
+        borderWidth: '1px', borderStyle: border ? 'solid' : 'none',
         boxShadow: shadows[shadow] || shadows.xs,
         padding: paddingSizes[padding] || paddingSizes.md,
         cursor: isInteractive ? 'pointer' : 'default',

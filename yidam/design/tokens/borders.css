@@ -25,12 +25,10 @@
   --radius-2xl:  12px;
 
   /* ── Border color aliases (semantic) ────────────────────────────── */
-  /* These reference ink tokens; keep in sync with semantic.css       */
+  /* semantic.css owns the accent and focus borders for every theme. */
   --border-subtle:  var(--ink-100);
   --border-default: var(--ink-200);
   --border-strong:  var(--ink-300);
-  --border-accent:  var(--gold-300);
-  --border-focus:   var(--gold-400);
 }
 
 /* ── Dark ── the aliases on a dark ground (goedelsoup/yidam#1683) ───────────────────
@@ -42,8 +40,6 @@
     --border-subtle:  var(--ink-800);
     --border-default: var(--ink-700);
     --border-strong:  var(--ink-500);
-    --border-accent:  var(--gold-600);
-    --border-focus:   var(--gold-400);
   }
 }
 
@@ -51,6 +47,4 @@
   --border-subtle:  var(--ink-800);
   --border-default: var(--ink-700);
   --border-strong:  var(--ink-500);
-  --border-accent:  var(--gold-600);
-  --border-focus:   var(--gold-400);
 }

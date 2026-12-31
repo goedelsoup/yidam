@@ -1,8 +1,6 @@
-import React, { useState } from 'react';
+import React from 'react';
 
 export function Tag({ children, onRemove, variant = 'default', disabled = false }) {
-  const [hovered, setHovered] = useState(false);
-
   const variantStyles = {
     default: { background: 'var(--surface-overlay)', color: 'var(--text-primary)', border: '1px solid var(--border-ui)' },
     'tone-1': { background: 'var(--tone-1-bg)', color: 'var(--tone-1-fg)', border: '1px solid var(--tone-1-border)' },
@@ -22,14 +20,11 @@ export function Tag({ children, onRemove, variant = 'default', disabled = false 
     }}>
       {children}
       {onRemove && !disabled && (
-        <button
+        <button type="button" data-ds-remove=""
           onClick={(e) => { e.stopPropagation(); onRemove(); }}
-          onMouseEnter={() => setHovered(true)}
-          onMouseLeave={() => setHovered(false)}
           style={{
             display: 'inline-flex', alignItems: 'center', justifyContent: 'center',
             width: '14px', height: '14px', padding: 0, margin: 0,
-            background: hovered ? 'var(--border-ui)' : 'transparent',
             border: 'none', borderRadius: '50%', cursor: 'pointer',
             color: 'currentColor', transition: 'background var(--duration-fast)',
             flexShrink: 0,
