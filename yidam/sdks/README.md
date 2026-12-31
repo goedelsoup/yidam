@@ -516,13 +516,14 @@ event. A subject alone cannot establish which parent was read, which claim
 changed, the old and new values, the author, or the evidence behind a change.
 Inspect the parent and child trees, commit metadata and cited records. The
 following are candidate transition rules for a single step. They impose no
-new lint requirements. Only the first three have Lean constructors.
+new lint requirements. Lean models `establish`, `revise` and both forms of `withdraw`.
 
 | Verb | Required input and precondition | Current effect and record to retain |
 | --- | --- | --- |
 | `establish` | The path is absent. Supply an initial claim and outgoing links. | Create the node. Retain the authored content and its origin. |
 | `revise` | The path, old claim and links match the parent. Supply a different claim. | Replace that claim, keep the links and record the correction and reason. |
-| `withdraw` | The named claim and links match. Specify a different replacement or explicitly say none. | Replace or clear the claim slot. Preserve the node, links and retraction record. |
+| `withdraw` (claim) | The named claim and links match. Specify a different claim or explicitly say none. | Replace or clear the claim slot. Preserve the node and its outgoing links. |
+| `withdraw` (node) | The entire prior node matches. Name the replacement path or explicitly say none. | Delete the node and its outgoing links. Retain the deletion record and permit later establishment at the same path. |
 | `extract` | Identify a primary source version, locator, output fields and destination. Check the expected destination state. | Write structured values with their source mapping. Keep the extraction as operational provenance. Extraction alone gives no epistemic promotion. |
 | `open` | Identify the act. Supply a question and its context, or an elector, starting tip and new position. | Put a question in play on a node, or start a position on the elector's branch. Record the kind and origin. |
 | `close` | Identify an outstanding question or position and supply the answer or disposition. | Record the outcome against its opening. A question stays open while its node retains a `?` label or an `[open]` claim. A position needs its own disposition. |
@@ -533,6 +534,19 @@ A missing node differs from a node with an empty slot. The graph starts empty.
 alone accepts arbitrary input. `Valid` requires fresh event keys, matching
 parent values and a real change at each step. Author and reason are supplied
 data. Neither their accuracy nor the truth of a claim follows from replay.
+
+**Two withdrawal effects.** `claim_retraction_keeps_links` covers the claim
+sense in the commit vocabulary. `node_withdrawal_removes_path` covers deletion
+of a wrong or duplicate node under [Preserve provenance](../prelude/guidelines/agent-conduct.md#preserve-provenance).
+The CLI's `yidam propose` drafts only the whole-node form of withdrawal.
+The model records a replacement path as metadata. It does not check that
+path, repair incoming links or enforce the proposal licensing rules.
+
+`Example.deletion_and_reuse` deletes a populated node and establishes a new
+one at the same path with a fresh event key. Both the original establishment
+and the deletion remain recoverable, including the old links and the absent
+child value. `Example.stale_removal_rejected` shows that matching the claim
+alone cannot authorize deletion when the expected links differ.
 
 **Retention assumption.** Keep a complete, immutable, single-parent history,
 including payloads and metadata, with stable unique event keys. Adding events
@@ -554,7 +568,7 @@ See [the composition example](spec/Projection.lean) for opposite edge additions.
 
 **Implementation checks worth trying.** Use temporary Git histories to compare
 parent and child values with explicit event data. Test stale revisions,
-withdrawal with and without replacement, and lookup after a later edit. Require
+both withdrawal forms with and without replacement, and lookup after path reuse. Require
 a missing-history diagnostic when an ancestor is unavailable. Test both orders
 of independent changes against tree contents and reject an invalid reverse
 order. Check extraction source locators and question markers against files

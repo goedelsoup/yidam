@@ -1,6 +1,8 @@
 -- Exploratory, single-parent model of GRAPH.md's node events.
 -- One claim slot per node. Links are opaque (relationship, target) pairs.
--- A withdrawal leaves the node in place, even without a replacement.
+-- The withdraw verb covers two changes. Retraction keeps the node.
+-- Whole-node withdrawal records a successor path or explicit absence.
+-- The successor is metadata. No other path is written or checked.
 namespace Events
 
 abbrev Links := List (String × String)
@@ -15,7 +17,8 @@ abbrev Graph := String → Option Node
 inductive Change where
   | establish (claim : String) (links : Links)
   | revise (oldClaim newClaim : String) (links : Links)
-  | withdraw (oldClaim : String) (replacement : Option String) (links : Links)
+  | withdrawClaim (oldClaim : String) (replacement : Option String) (links : Links)
+  | withdrawNode (old : Node) (replacementPath : Option String)
   deriving DecidableEq, Repr
 
 structure Event where
@@ -29,16 +32,18 @@ structure Event where
 def before (e : Event) : Option Node :=
   match e.change with
   | .establish .. => none
-  | .revise old _ links | .withdraw old _ links => some ⟨some old, links⟩
+  | .revise old _ links | .withdrawClaim old _ links => some ⟨some old, links⟩
+  | .withdrawNode old _ => some old
 
-def after (e : Event) : Node :=
+def after (e : Event) : Option Node :=
   match e.change with
-  | .establish text links | .revise _ text links => ⟨some text, links⟩
-  | .withdraw _ replacement links => ⟨replacement, links⟩
+  | .establish text links | .revise _ text links => some ⟨some text, links⟩
+  | .withdrawClaim _ replacement links => some ⟨replacement, links⟩
+  | .withdrawNode .. => none
 
 -- Replay is total. Only Valid histories license its results as evidence.
 def write (g : Graph) (e : Event) : Graph :=
-  fun path => if path = e.path then some (after e) else g path
+  fun path => if path = e.path then after e else g path
 
 -- Newest first. The tail represents the unchanged parent history.
 abbrev History := List Event
@@ -49,7 +54,18 @@ def current : History → Graph
 
 def Enabled (past : History) (e : Event) : Prop :=
   e.id ∉ past.map Event.id ∧ current past e.path = before e ∧
-    before e ≠ some (after e)
+    before e ≠ after e
+
+-- The two forms have different effects even when both omit a successor.
+theorem claim_retraction_keeps_links (past : History) (e : Event)
+    (kind : e.change = .withdrawClaim old replacement links) :
+    current (e :: past) e.path = some ⟨replacement, links⟩ := by
+  simp [current, write, after, kind]
+
+theorem node_withdrawal_removes_path (past : History) (e : Event)
+    (kind : e.change = .withdrawNode old replacementPath) :
+    current (e :: past) e.path = none := by
+  simp [current, write, after, kind]
 
 inductive Valid : History → Prop where
   | start : Valid []
@@ -64,7 +80,7 @@ def recover (id : String) : History → Option (Event × Option Node × Option N
     else recover id past
 
 theorem provenance_recoverable {h : History} (valid : Valid h) (e : Event) (seen : e ∈ h) :
-    recover e.id h = some (e, before e, some (after e)) := by
+    recover e.id h = some (e, before e, after e) := by
   induction valid with
   | start => cases seen
   | @record past next _ enabled ih =>
@@ -79,7 +95,7 @@ theorem provenance_recoverable {h : History} (valid : Valid h) (e : Event) (seen
 -- edits at the same path, which need not commute.
 theorem retained {past later : History} (valid : Valid (later ++ past))
     (e : Event) (seen : e ∈ past) :
-    recover e.id (later ++ past) = some (e, before e, some (after e)) :=
+    recover e.id (later ++ past) = some (e, before e, after e) :=
   provenance_recoverable valid e (List.mem_append_right _ seen)
 
 -- No cross-node checks in this projection. Each event consults only its
@@ -110,7 +126,7 @@ def first : Event :=
 def correction : Event :=
   ⟨"2", "Bo", "new measurement", "ford", .revise "shallow" "deep" []⟩
 def retraction : Event :=
-  ⟨"3", "Ada", "instrument recalled", "ford", .withdraw "deep" none []⟩
+  ⟨"3", "Ada", "instrument recalled", "ford", .withdrawClaim "deep" none []⟩
 
 def trace := [retraction, correction, first]
 
@@ -150,6 +166,32 @@ theorem snapshot_insufficient :
       simp [trace, current, write, first, correction, direct, retraction, atFord]
   · rw [survey.2.2]
     simp [recover, correction, retraction, direct]
+
+-- A second history deletes a populated node, then
+-- establishes a new node at the same path under a fresh event key.
+def crossing : Node := ⟨some "deep", [("near", "bridge")]⟩
+def mapped : Event :=
+  ⟨"5", "Bo", "survey map", "ford", .establish "deep" crossing.links⟩
+def removal : Event :=
+  ⟨"6", "Ada", "duplicate crossing", "ford", .withdrawNode crossing (some "east-ford")⟩
+def reuse : Event :=
+  ⟨"7", "Bo", "new crossing", "ford", .establish "seasonal" []⟩
+
+theorem deletion_and_reuse :
+    Valid [reuse, removal, mapped] ∧
+    current [removal, mapped] "ford" = none ∧
+    current [reuse, removal, mapped] "ford" = some ⟨some "seasonal", []⟩ ∧
+    recover mapped.id [reuse, removal, mapped] = some (mapped, none, some crossing) ∧
+    recover removal.id [reuse, removal, mapped] = some (removal, some crossing, none) := by
+  have ok : Valid [reuse, removal, mapped] := by
+    refine .record (.record (.record .start ?_) ?_) ?_ <;>
+      simp [Enabled, current, write, mapped, removal, reuse, crossing, before, after]
+  exact ⟨ok, rfl, rfl, provenance_recoverable ok mapped (by simp),
+    provenance_recoverable ok removal (by simp)⟩
+
+theorem stale_removal_rejected : ¬ Enabled [direct] removal := by
+  -- The claim matches, but the prior node lacks the expected link.
+  simp [Enabled, current, write, direct, removal, crossing, before, after]
 
 end Example
 end Events
