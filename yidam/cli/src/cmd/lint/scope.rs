@@ -186,17 +186,19 @@ impl ScopeAudit {
 /// `.yidam/decisions/` node. That agrees with the module docs above from the other side — 0 of
 /// the 4 introduced nodes are named there — and it is why the marker could not be built *for*
 /// this check. A gate whose licensing clause has no subject has nothing to be tuned against.
-///
+fn excepted(remains_open: &str, node: &str) -> bool {
+    names_node(remains_open, node)
+}
+
 /// Match a complete node id or corpus path. A stem can be ordinary prose or
 /// name nodes in different classes. Keep dots and slashes inside tokens
-/// so a longer filename or a path outside the corpus cannot license the node.
-fn excepted(remains_open: &str, node: &str) -> bool {
-    remains_open
-        .split(|c: char| c.is_whitespace() || "`*[](){}<>,:;!?\"'“”‘’—|".contains(c))
+/// so a longer filename or a path outside the corpus cannot count as a reference.
+fn names_node(text: &str, node: &str) -> bool {
+    text.split(|c: char| c.is_whitespace() || "`*[](){}<>,:;!?\"'“”‘’—|".contains(c))
         .any(|token| {
             let path = token.trim_end_matches('.');
             let path = path.strip_prefix("./").unwrap_or(path);
-            // A Markdown link from .yidam/sangha/resolutions/ to the corpus.
+            // Positions and resolutions are both two levels below .yidam/.
             let id = path
                 .strip_prefix("../../corpus/")
                 .or_else(|| path.strip_prefix(".yidam/corpus/"))
@@ -625,30 +627,31 @@ fn present(
 /// "held by an elector" as "already built by an elector", which is a different and much
 /// stricter rule than the one written down.
 ///
-/// Measured, this is a real widening and not a blanket pardon: across the tips of the
-/// resolutions that seated anything, the positions name 13 to 20 of the corpus's 106 node
-/// stems. It withdrew none of the four findings.
+/// Git selects candidate lines at the recorded tip. Read only the prose so
+/// filenames and Git formatting cannot contribute to the match. A longer id
+/// can still contain the whole search string, so check the same boundaries
+/// as the resolution's open questions.
 ///
 /// `git grep` exits 1 when it finds nothing, which is an answer. Any other failure is not.
 fn named_in_a_position(root: &Path, rev: &str, node: &str) -> Result<bool> {
-    let stem = node.rsplit('/').next().unwrap_or(node);
     let out = crate::git::Git::new(root)
         .args([
             "grep",
-            "--name-only",
+            "-h",
+            "--no-color",
+            "--no-line-number",
+            "--no-column",
+            "-I",
             "-F",
             "-e",
             node,
-            "-e",
-            stem,
-            rev,
-            "--",
-            POSITIONS,
         ])
+        .rev(rev)
+        .paths([POSITIONS])
         .output()
         .map_err(|why| said("grep", &why))?;
     match out.status.code() {
-        Some(0) => Ok(!String::from_utf8_lossy(&out.stdout).trim().is_empty()),
+        Some(0) => Ok(names_node(&String::from_utf8_lossy(&out.stdout), node)),
         Some(1) => Ok(false),
         _ => anyhow::bail!(
             "`git grep` failed: {}",
@@ -1315,6 +1318,75 @@ mod tests {
             ..
         } = run(root);
         assert!(unheld.passed(), "{unheld:?}");
+    }
+
+    #[test]
+    fn incidental_position_prose_cannot_witness_a_new_node() {
+        let (tmp, _) = repo();
+        let root = tmp.path();
+        git(root, &["switch", "-q", "ma/one"]);
+        write(root, ".yidam/sangha/positions/one-e.md", "Still unclear.\n");
+        commit(root, "open: my position on e");
+        let tip = head(root);
+        git(root, &["switch", "-q", "main"]);
+
+        write(root, ".yidam/corpus/concept/c.yml", "class: concept\n");
+        write(
+            root,
+            ".yidam/sangha/resolutions/e.md",
+            &record(&[format!("ma/one@{tip}")], "Nothing."),
+        );
+        commit(root, "resolve: e");
+
+        let checks = run(root);
+        assert!(checks.resolution_scope_unverifiable.passed());
+        let findings = checks.resolution_scope_unheld.violations;
+        assert_eq!(findings.len(), 1, "{findings:?}");
+        assert!(findings[0].detail.contains("`concept/c`"));
+    }
+
+    #[test]
+    fn a_position_must_name_the_complete_node() {
+        let (tmp, _) = repo();
+        let root = tmp.path();
+        write(
+            root,
+            ".yidam/sangha/positions/one-e.md",
+            "See concept/why-now, question/where, preconcept/when, and `how`.\n",
+        );
+        commit(root, "open: distinguish similar names");
+        for id in [
+            "concept/why",
+            "concept/where",
+            "concept/when",
+            "concept/how",
+        ] {
+            assert!(!named_in_a_position(root, "HEAD", id).unwrap(), "{id}");
+        }
+    }
+
+    #[test]
+    fn a_nested_position_witness_comes_from_the_named_tip_and_corpus() {
+        let (tmp, _) = repo();
+        let root = tmp.path();
+        let nested = root.join("nested");
+        let position = ".yidam/sangha/positions/one-e.md";
+        write(root, position, "See concept/outside.\n");
+        write(
+            &nested,
+            position,
+            "See concept/why-now.\nConsider concept/why.\n[Where](../../corpus/concept/where.yml)\n",
+        );
+        commit(root, "open: name two nodes in the nested position");
+        let tip = head(root);
+        write(&nested, position, "See concept/later.\n");
+        commit(root, "revise: change the position after the tip");
+        for id in ["concept/why", "concept/where"] {
+            assert!(named_in_a_position(&nested, &tip, id).unwrap(), "{id}");
+        }
+        for id in ["concept/outside", "concept/later", "concept/wh"] {
+            assert!(!named_in_a_position(&nested, &tip, id).unwrap(), "{id}");
+        }
     }
 
     /// A tip held the source, and the record licenses the question as a new
