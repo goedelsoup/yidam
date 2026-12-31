@@ -54,7 +54,7 @@ pub(super) fn require_template_root(root: &Path, command: &str, remedy: &str) ->
 
 /// What `clone` tells a reader to run instead: a checkout of the template, then the command
 /// they already had, whose target is a directory that does not exist yet either way.
-const CLONE_REMEDY: &str = "      git clone https://github.com/goedelsoup/yidam && cd yidam";
+const CLONE_REMEDY: &str = "      git clone https://github.com/rigpai/yidam && cd yidam";
 
 pub fn clone(target: &Path, git_ref: Option<&str>) -> Result<()> {
     if target.exists() {

@@ -19,7 +19,7 @@ bootstrap has nobody to interrogate and the Q1 clarifying-question criterion can
 measured. The judge runs only when scoring is requested.
 
 The full description lives in
-[`yidam/tests/HARNESS.md`](https://github.com/goedelsoup/yidam/blob/main/yidam/tests/HARNESS.md).
+[`yidam/tests/HARNESS.md`](https://github.com/rigpai/yidam/blob/main/yidam/tests/HARNESS.md).
 
 ## Scenario schema
 

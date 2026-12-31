@@ -8,7 +8,7 @@ import { SOURCE_ID, rewriteRepoLinks } from './rewrite-repo-links.ts';
 import { exampleLanguages } from './example-languages.ts';
 
 /** The repository this site publishes, and the branch it is built from. */
-export const REPO_URL = 'https://github.com/goedelsoup/yidam';
+export const REPO_URL = 'https://github.com/rigpai/yidam';
 export const BRANCH = 'main';
 
 // Parse a simple frontmatter block (---\nkey: value\n---) from raw markdown.

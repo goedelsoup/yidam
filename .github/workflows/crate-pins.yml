@@ -37,5 +37,5 @@ jobs:
       - name: Compare the pin with the crates.io index
         run: |
           set -euo pipefail
-          curl -fsS -m 30 --retry 3 -H 'User-Agent: yidam-ci (github.com/goedelsoup/yidam)' \
+          curl -fsS -m 30 --retry 3 -H 'User-Agent: yidam-ci (github.com/rigpai/yidam)' \
             https://index.crates.io/ml/-k/ml-kem | scripts/crate-pin.sh ml-kem

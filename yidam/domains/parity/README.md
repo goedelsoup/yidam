@@ -1,7 +1,7 @@
 # Domain Parity
 
 Cross-language fixture suite for domain calculator functions. Same discipline as
-[`yidam/sdks/parity/`](https://github.com/goedelsoup/yidam/blob/main/yidam/sdks/parity/README.md) — same TOML format, same MUST
+[`yidam/sdks/parity/`](https://github.com/rigpai/yidam/blob/main/yidam/sdks/parity/README.md) — same TOML format, same MUST
 rule, Rust is always the reference implementation.
 
 ## What belongs here

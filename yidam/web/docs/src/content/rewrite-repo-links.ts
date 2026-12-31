@@ -70,7 +70,7 @@ export interface RewriteOptions {
   published: Set<string>;
   /** Astro's `base`, e.g. `/docs`. */
   base: string;
-  /** e.g. `https://github.com/goedelsoup/yidam` */
+  /** e.g. `https://github.com/rigpai/yidam` */
   repoUrl: string;
   /** Branch the site is built from. */
   branch: string;

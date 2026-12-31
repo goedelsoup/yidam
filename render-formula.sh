@@ -44,7 +44,7 @@ sums="${2:-}"
 # to look for an asset that is sitting there.
 [ -e "$sums" ] || { echo "no checksums at $sums" >&2; exit 1; }
 
-repo="${YIDAM_REPO:-goedelsoup/yidam}"
+repo="${YIDAM_REPO:-rigpai/yidam}"
 tag="cli/v$version"
 base="https://github.com/$repo/releases/download/$tag"
 

@@ -447,7 +447,7 @@ fn sarif(run: &Run) -> Value {
             "tool": { "driver": {
                 "name": "yidam",
                 "semanticVersion": env!("CARGO_PKG_VERSION"),
-                "informationUri": "https://github.com/goedelsoup/yidam",
+                "informationUri": "https://github.com/rigpai/yidam",
                 "rules": rules,
             }},
             // Two gates of one tool. GitHub replaces a tool's last upload with its next one

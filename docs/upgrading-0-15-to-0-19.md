@@ -1584,7 +1584,7 @@ exited 0.
 binary carries the CLI, not the template, so this is the prerequisite:
 
 ```sh
-git clone https://github.com/goedelsoup/yidam && cd yidam
+git clone https://github.com/rigpai/yidam && cd yidam
 yidam clone ~/my-corpus
 ```
 

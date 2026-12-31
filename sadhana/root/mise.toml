@@ -47,7 +47,7 @@ _.path = [".yidam/bin"]
 #
 # The block above is the one part of this file yidam owns. `mise run
 # yidam-vendor-update` rewrites it from the commit .yidam.toml pins: when that
-# commit carries a `cli/v*` tag it becomes a `github:goedelsoup/yidam` entry and
+# commit carries a `cli/v*` tag it becomes a `github:rigpai/yidam` entry and
 # `mise install` fetches the released binary, no compiler involved. When it does
 # not — most commits are not tagged — the block stays as it is and
 # `mise run yidam-build` compiles. The version is never a third pin to keep in
