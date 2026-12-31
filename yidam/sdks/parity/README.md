@@ -6,10 +6,10 @@ is a build error — `mise run parity` enforces it before running any SDK tests.
 
 ## Executable Dafny examples
 
-The template's `mise run verify` verifies `graph.dfy` and `sangha.dfy`, then
-[fixtures.py](../spec/fixtures.py) translates `graph.dfy` to Python in a temporary
+The template's `mise run verify` verifies `graph.dfy`, `links.dfy` and `sangha.dfy`, then
+[fixtures.py](../spec/fixtures.py) translates the graph and link models to Python in a temporary
 directory with the same Dafny installation. Translation skips a second proof run.
-The generator imports only the generated model and its runtime alongside the
+The generator uses local inputs, the generated models, their runtime and the
 Python standard library. A missing or stale [dafny.json](dafny.json) fails the
 task with a diff. The template's `mise run parity` runs the Rust, Python and
 TypeScript tests against this one file. SDK tests and derived repositories
@@ -47,6 +47,43 @@ operational verbs for one process. The test should report `Operational` for
 cd yidam/sdks/python
 .venv/bin/python -c 'import pytest; from yidam_core import git; git._OPERATIONAL_VERBS |= {"unknown"}; raise SystemExit(pytest.main(["-q", "tests/parity/test_dafny.py", "-k", "unknown"]))'
 ```
+
+### Instance links and cycles
+
+[link_examples.py](../spec/link_examples.py) supplies the node paths, raw
+targets and effective acyclic declarations for the `links` section of
+[dafny.json](dafny.json). A declaration gives the owner class, direction,
+relationship and either `true` or a group name. Each source creates one
+instance. Targets alone create nothing. Dafny computes the resolutions,
+orders, components and projected edges. The generator sorts set outputs.
+
+The CLI suite runs [check_links.py](check_links.py) against its built binary.
+To use an installed binary from the repository root, run
+
+```sh
+python3 yidam/sdks/parity/check_links.py "$(command -v yidam)"
+```
+
+Each input becomes a temporary corpus. `graph --format json` supplies the
+resolved paths and file existence. `lint --warn --format json` supplies
+`edge-cycle` findings. Each finding must consume one expected component by
+anchor and participating relationships. The runner checks every member and
+every hop of the printed loop against the model. A self-link is one hop.
+Missing, duplicate or extra findings fail. The model allows any witness.
+The CLI chooses a shortest one.
+
+The model works on absolute component sequences with a supplied corpus root.
+Both slash spellings separate target components. It folds dot segments
+lexically and checks the final boundary, so a path can leave and re-enter.
+An in-scope path absent from the instance set is missing. The examples put
+no other files at target paths. Symlinks, drive letters and filesystem
+existence outside the instance set are outside this comparison.
+
+HTTP(S) follows the historical Dafny external rule. The CLI treats these
+spellings as paths ([#3372](https://github.com/rigpai/yidam/issues/3372)).
+For these inputs the runner checks that neither reaches a local instance
+or creates a cycle. It does not equate their path spellings or require
+agreement about the separate `dangling-edge` finding.
 
 ## Parity surface
 

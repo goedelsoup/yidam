@@ -365,5 +365,588 @@
       "replacement": "new",
       "result": "🪷 é <!-- REGEN: count-all --> 旧 <!-- /REGEN --> and <!-- REGEN: count -->new<!-- /REGEN -->."
     }
+  ],
+  "links": [
+    {
+      "name": "reentry",
+      "declarations": [
+        [
+          "unit",
+          "out",
+          "requires",
+          true
+        ]
+      ],
+      "links": [
+        {
+          "source": "unit/a.yml",
+          "relationship": "requires",
+          "target": "../../corpus/unit/a.yml",
+          "resolution": "Local",
+          "path": "unit/a.yml"
+        }
+      ],
+      "reports": [
+        {
+          "relationships": [
+            "requires"
+          ],
+          "order": [
+            "requires"
+          ],
+          "members": [
+            "unit/a.yml"
+          ],
+          "edges": [
+            [
+              "unit/a.yml",
+              "unit/a.yml"
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "self-loop",
+      "declarations": [
+        [
+          "unit",
+          "out",
+          "requires",
+          true
+        ]
+      ],
+      "links": [
+        {
+          "source": "unit/a.yml",
+          "relationship": "requires",
+          "target": "./a.yml",
+          "resolution": "Local",
+          "path": "unit/a.yml"
+        }
+      ],
+      "reports": [
+        {
+          "relationships": [
+            "requires"
+          ],
+          "order": [
+            "requires"
+          ],
+          "members": [
+            "unit/a.yml"
+          ],
+          "edges": [
+            [
+              "unit/a.yml",
+              "unit/a.yml"
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "one-group",
+      "declarations": [
+        [
+          "unit",
+          "out",
+          "requires",
+          "sequence"
+        ],
+        [
+          "unit",
+          "out",
+          "amends",
+          "sequence"
+        ]
+      ],
+      "links": [
+        {
+          "source": "unit/a.yml",
+          "relationship": "requires",
+          "target": "./b.yml",
+          "resolution": "Local",
+          "path": "unit/b.yml"
+        },
+        {
+          "source": "unit/b.yml",
+          "relationship": "amends",
+          "target": "a.yml",
+          "resolution": "Local",
+          "path": "unit/a.yml"
+        }
+      ],
+      "reports": [
+        {
+          "relationships": [
+            "amends",
+            "requires"
+          ],
+          "order": [
+            "amends",
+            "requires"
+          ],
+          "members": [
+            "unit/a.yml",
+            "unit/b.yml"
+          ],
+          "edges": [
+            [
+              "unit/a.yml",
+              "unit/b.yml"
+            ],
+            [
+              "unit/b.yml",
+              "unit/a.yml"
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "separate-groups",
+      "declarations": [
+        [
+          "unit",
+          "out",
+          "requires",
+          "sequence"
+        ],
+        [
+          "unit",
+          "out",
+          "amends",
+          "other"
+        ]
+      ],
+      "links": [
+        {
+          "source": "unit/a.yml",
+          "relationship": "requires",
+          "target": "./b.yml",
+          "resolution": "Local",
+          "path": "unit/b.yml"
+        },
+        {
+          "source": "unit/b.yml",
+          "relationship": "amends",
+          "target": "a.yml",
+          "resolution": "Local",
+          "path": "unit/a.yml"
+        }
+      ],
+      "reports": []
+    },
+    {
+      "name": "unrestricted",
+      "declarations": [],
+      "links": [
+        {
+          "source": "unit/a.yml",
+          "relationship": "requires",
+          "target": "./b.yml",
+          "resolution": "Local",
+          "path": "unit/b.yml"
+        },
+        {
+          "source": "unit/b.yml",
+          "relationship": "amends",
+          "target": "a.yml",
+          "resolution": "Local",
+          "path": "unit/a.yml"
+        }
+      ],
+      "reports": []
+    },
+    {
+      "name": "incoming",
+      "declarations": [
+        [
+          "topic",
+          "in",
+          "requires",
+          "chain"
+        ],
+        [
+          "topic",
+          "out",
+          "returns",
+          "chain"
+        ]
+      ],
+      "links": [
+        {
+          "source": "unit/a.yml",
+          "relationship": "requires",
+          "target": "..\\topic\\x.yml",
+          "resolution": "Local",
+          "path": "topic/x.yml"
+        },
+        {
+          "source": "topic/x.yml",
+          "relationship": "returns",
+          "target": "../unit//./a.yml",
+          "resolution": "Local",
+          "path": "unit/a.yml"
+        }
+      ],
+      "reports": [
+        {
+          "relationships": [
+            "requires",
+            "returns"
+          ],
+          "order": [
+            "requires",
+            "returns"
+          ],
+          "members": [
+            "topic/x.yml",
+            "unit/a.yml"
+          ],
+          "edges": [
+            [
+              "topic/x.yml",
+              "unit/a.yml"
+            ],
+            [
+              "unit/a.yml",
+              "topic/x.yml"
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "wrong-end",
+      "declarations": [
+        [
+          "topic",
+          "out",
+          "requires",
+          true
+        ]
+      ],
+      "links": [
+        {
+          "source": "unit/a.yml",
+          "relationship": "requires",
+          "target": "../topic/x.yml",
+          "resolution": "Local",
+          "path": "topic/x.yml"
+        },
+        {
+          "source": "topic/x.yml",
+          "relationship": "requires",
+          "target": "../unit/a.yml",
+          "resolution": "Local",
+          "path": "unit/a.yml"
+        }
+      ],
+      "reports": []
+    },
+    {
+      "name": "transitive-groups",
+      "declarations": [
+        [
+          "unit",
+          "out",
+          "requires",
+          "sequence"
+        ],
+        [
+          "unit",
+          "out",
+          "bridge",
+          "sequence"
+        ],
+        [
+          "topic",
+          "in",
+          "bridge",
+          "revision"
+        ],
+        [
+          "unit",
+          "out",
+          "amends",
+          "revision"
+        ]
+      ],
+      "links": [
+        {
+          "source": "unit/a.yml",
+          "relationship": "requires",
+          "target": "./b.yml",
+          "resolution": "Local",
+          "path": "unit/b.yml"
+        },
+        {
+          "source": "unit/b.yml",
+          "relationship": "amends",
+          "target": "a.yml",
+          "resolution": "Local",
+          "path": "unit/a.yml"
+        }
+      ],
+      "reports": [
+        {
+          "relationships": [
+            "amends",
+            "requires"
+          ],
+          "order": [
+            "amends",
+            "bridge",
+            "requires"
+          ],
+          "members": [
+            "unit/a.yml",
+            "unit/b.yml"
+          ],
+          "edges": [
+            [
+              "unit/a.yml",
+              "unit/b.yml"
+            ],
+            [
+              "unit/b.yml",
+              "unit/a.yml"
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "overlapping-loops-and-a-separate-self-loop",
+      "declarations": [
+        [
+          "unit",
+          "out",
+          "requires",
+          true
+        ]
+      ],
+      "links": [
+        {
+          "source": "unit/a.yml",
+          "relationship": "requires",
+          "target": "b.yml",
+          "resolution": "Local",
+          "path": "unit/b.yml"
+        },
+        {
+          "source": "unit/b.yml",
+          "relationship": "requires",
+          "target": "a.yml",
+          "resolution": "Local",
+          "path": "unit/a.yml"
+        },
+        {
+          "source": "unit/b.yml",
+          "relationship": "requires",
+          "target": "c.yml",
+          "resolution": "Local",
+          "path": "unit/c.yml"
+        },
+        {
+          "source": "unit/c.yml",
+          "relationship": "requires",
+          "target": "b.yml",
+          "resolution": "Local",
+          "path": "unit/b.yml"
+        },
+        {
+          "source": "unit/c.yml",
+          "relationship": "requires",
+          "target": "d.yml",
+          "resolution": "Local",
+          "path": "unit/d.yml"
+        },
+        {
+          "source": "unit/d.yml",
+          "relationship": "requires",
+          "target": "d.yml",
+          "resolution": "Local",
+          "path": "unit/d.yml"
+        }
+      ],
+      "reports": [
+        {
+          "relationships": [
+            "requires"
+          ],
+          "order": [
+            "requires"
+          ],
+          "members": [
+            "unit/a.yml",
+            "unit/b.yml",
+            "unit/c.yml"
+          ],
+          "edges": [
+            [
+              "unit/a.yml",
+              "unit/b.yml"
+            ],
+            [
+              "unit/b.yml",
+              "unit/a.yml"
+            ],
+            [
+              "unit/b.yml",
+              "unit/c.yml"
+            ],
+            [
+              "unit/c.yml",
+              "unit/b.yml"
+            ]
+          ]
+        },
+        {
+          "relationships": [
+            "requires"
+          ],
+          "order": [
+            "requires"
+          ],
+          "members": [
+            "unit/d.yml"
+          ],
+          "edges": [
+            [
+              "unit/d.yml",
+              "unit/d.yml"
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "same-members-in-two-orders",
+      "declarations": [
+        [
+          "unit",
+          "out",
+          "requires",
+          true
+        ],
+        [
+          "unit",
+          "out",
+          "amends",
+          "requires"
+        ]
+      ],
+      "links": [
+        {
+          "source": "unit/a.yml",
+          "relationship": "requires",
+          "target": "a.yml",
+          "resolution": "Local",
+          "path": "unit/a.yml"
+        },
+        {
+          "source": "unit/a.yml",
+          "relationship": "amends",
+          "target": "a.yml",
+          "resolution": "Local",
+          "path": "unit/a.yml"
+        }
+      ],
+      "reports": [
+        {
+          "relationships": [
+            "amends"
+          ],
+          "order": [
+            "amends"
+          ],
+          "members": [
+            "unit/a.yml"
+          ],
+          "edges": [
+            [
+              "unit/a.yml",
+              "unit/a.yml"
+            ]
+          ]
+        },
+        {
+          "relationships": [
+            "requires"
+          ],
+          "order": [
+            "requires"
+          ],
+          "members": [
+            "unit/a.yml"
+          ],
+          "edges": [
+            [
+              "unit/a.yml",
+              "unit/a.yml"
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "name": "missing-and-outside",
+      "declarations": [
+        [
+          "unit",
+          "out",
+          "requires",
+          true
+        ]
+      ],
+      "links": [
+        {
+          "source": "unit/a.yml",
+          "relationship": "requires",
+          "target": "./missing.yml",
+          "resolution": "Missing",
+          "path": "unit/missing.yml"
+        },
+        {
+          "source": "unit/a.yml",
+          "relationship": "requires",
+          "target": "../../outside.yml",
+          "resolution": "Escape",
+          "path": null
+        }
+      ],
+      "reports": []
+    },
+    {
+      "name": "external",
+      "declarations": [
+        [
+          "unit",
+          "out",
+          "requires",
+          true
+        ]
+      ],
+      "links": [
+        {
+          "source": "unit/a.yml",
+          "relationship": "requires",
+          "target": "http://example.org/a.yml",
+          "resolution": "External",
+          "path": null
+        },
+        {
+          "source": "unit/a.yml",
+          "relationship": "requires",
+          "target": "https://example.org/a.yml",
+          "resolution": "External",
+          "path": null
+        }
+      ],
+      "reports": []
+    }
   ]
 }
