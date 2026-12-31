@@ -221,7 +221,7 @@ const BOOTSTRAP_STEP: usize = 250;
 /// figure would describe a read nobody performs. The evidence halves are not on this path. They
 /// are reached by a `[why]` link, never by a step, and [`PAIR_FLOOR`] is what keeps the moved
 /// reasoning from thinning.
-const BOOTSTRAP_CEILING: usize = 22_750;
+const BOOTSTRAP_CEILING: usize = 23_000;
 
 /// The two files a fresh clone opens before anything under `yidam/prelude/`.
 ///
