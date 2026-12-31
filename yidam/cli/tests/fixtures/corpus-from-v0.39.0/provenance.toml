@@ -1,0 +1,23 @@
+# Where corpus.bundle and findings.json came from. Written by recipe.sh beside it, which
+# regenerates all three. tests/suite/kept_corpus.rs refuses a bundle whose `main` is not `head`,
+# or whose other refs are not the ones below it.
+
+# The release that wrote the corpus, and the commit it was built from.
+tag = "cli/v0.39.0"
+commit = "39b8bb609342b66a71c0fa1428126aff913f9506"
+
+# The release asset the binary came out of, its SHA-256, which matched the `.sha256` published
+# beside it, and what the binary says it is. Another host's asset has another digest and writes
+# the same `head`.
+asset = "yidam-0.39.0-aarch64-apple-darwin.tar.gz"
+sha256 = "f0813ce6bbd72a09af5f2e4eb487dbd172d275da23ea4c528b7f7aaa3e4cd3aa"
+binary = "yidam 0.39.0 (39b8bb6)"
+
+# `main` in the bundle. A commit id names every byte of every file under it, so the same id from
+# a rerun of the recipe is the byte-for-byte check.
+head = "51d87468737a834b0316b7ad57386a1d8605a8b0"
+
+# The branch the phase record is on, and the corpus `tonpa.lock` pins, as the bundle names them.
+[refs]
+"refs/heads/phase/low-flow-survey" = "4511ebfa378aa0958a8eee9e32c61462eb90c295"
+"refs/kept/fleet-controls" = "4a81b7fcefa343ff690aedd324b7b92674ad5b19"
