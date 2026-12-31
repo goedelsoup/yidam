@@ -20,7 +20,7 @@ tree that held `docs/`, `examples/`, `.github/` and the rest of what `yidam clon
 `docs/quality-rubric.md` is a copy of the rubric, so the tree held the criteria it was scored by.
 A run made now is given none of that. A difference between the two may be the model, or may be
 what the agent could read, and nothing in either snapshot says which. `harness diff` does not
-refuse the pair: both are at protocol 0.5.0, and the protocol version covers the checks and the
+refuse the pair: both are at protocol 0.6.0, and the protocol version covers the checks and the
 rubric, not what the worktree holds. Record a new baseline before reading any comparison. That
 is a paid run, and nobody has made it yet.
 
@@ -162,8 +162,9 @@ Protocol 0.5.0 adds runner identity and optional CLI version and token usage. Ol
 default to Claude. Token counts retain provider semantics. Codex includes cached reads in
 input, while Claude counts them separately. This Codex stream reports no resolved model,
 price, duration or comparable assistant-turn count. A shell command can write before the
-first file-change event. Those metrics stay unknown. A run with no resolved model cannot
-be committed as a baseline under the current gate. Keep raw transcripts out of git.
+first file-change event. Those metrics stay unknown. A Codex run with no resolved model
+needs [explicit owner acceptance](#accepting-a-requested-codex-model) before it can serve
+as a baseline. Keep raw transcripts out of git.
 
 A refused command can appear as `Command denied by sandbox` inside a failed command even
 when the turn succeeds. The harness records evidence of blocked writes, commits and
@@ -224,6 +225,33 @@ rubric. [Status](#status) says what that means for a comparison.
 
 Re-recording is a judgement, not a refresh. A baseline updated without a stated reason is a
 baseline that follows the code rather than holding it to anything.
+
+### Accepting a requested Codex model
+
+Use the resolved model whenever the runner reports it. Claude must report one, including
+for older records whose runner defaults to Claude. If Codex leaves `model_resolved` null,
+the baseline gate requires a successful turn, an explicit model request, the Codex CLI
+version and a decision by the repository owner. A denied, interrupted or failed run
+cannot qualify. A structural check failure is still a valid observation.
+
+After reviewing the capture, the owner can record why it is useful despite the uncertainty.
+Run this on a current-protocol result, substituting the owner's name and reason.
+
+```sh
+harness accept-requested-model --result "$HOME/yidam-results/codex-run" \
+  --owner "<owner>" --reason "<why this comparison is useful despite the unknown model>"
+```
+
+The command makes no model call. It writes `requested_model_acceptance` to
+`structural.json` and leaves `run.model_resolved` null. The gate matches the decision
+to the requested name, CLI version and session ID when present. The owner name is a
+declaration reviewed in git. The CLI does not authenticate it. The command refuses
+to overwrite an existing decision. Neither re-scoring nor `rebaseline` grants acceptance,
+and both preserve a recorded decision.
+
+Even after acceptance, `harness diff` warns for each side with an unverified model
+identity. A provider can change the model behind an alias between two requests. The
+warning leaves the regression verdict unchanged.
 
 ### Carrying a baseline across a protocol bump
 

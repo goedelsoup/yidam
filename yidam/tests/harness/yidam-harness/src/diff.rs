@@ -128,6 +128,7 @@ mod tests {
         Snapshot {
             protocol_version: version.map(str::to_string),
             revalidated: None,
+            requested_model_acceptance: None,
             run: None,
             quality: None,
             structural: CheckReport {

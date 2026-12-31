@@ -45,7 +45,8 @@ use std::path::{Path, PathBuf};
 /// check moved rather than that the model got worse, which is exactly what `diff` refuses.
 ///
 /// 0.5.0 adds runner provenance and token usage to the snapshot (Layer 3 format change).
-pub const PROTOCOL_VERSION: &str = "0.5.0";
+/// 0.6.0 records owner acceptance of requested-only Codex provenance in the snapshot.
+pub const PROTOCOL_VERSION: &str = "0.6.0";
 
 /// Where the rubric and the judge's guidance live, relative to the template root. Held out
 /// from the worktree; read from the repository the harness itself runs in.
@@ -178,13 +179,10 @@ pub fn judge_result(result: PathBuf, scenario: PathBuf, model: String) -> Result
     // `quality.json` left a scored result that `diff` read as unscored — so a baseline
     // produced this way could never register a band drop, and would have reported that as
     // "no regressions" rather than as "nothing to compare".
-    if let Ok(existing) = snapshot::load(&result) {
-        snapshot::write(
-            &result,
-            &existing.structural,
-            existing.run,
-            Some(report.clone()),
-        )?;
+    if let Ok(mut existing) = snapshot::load(&result) {
+        // Re-scoring must preserve the owner's decision and protocol history.
+        existing.quality = Some(report.clone());
+        snapshot::save(&result, &existing)?;
     }
 
     report.print();
@@ -231,9 +229,29 @@ pub fn check(result: PathBuf, verify: bool) -> Result<()> {
     std::process::exit(1);
 }
 
+pub fn accept_requested_model(result: PathBuf, owner: String, reason: String) -> Result<()> {
+    let snap = snapshot::load(&result)?.accept_requested_model(&owner, &reason)?;
+    snapshot::save(&result, &snap)?;
+    println!(
+        "{}: accepted requested Codex model. Model identity remains unverified.",
+        result.display()
+    );
+    Ok(())
+}
+
 pub fn diff(baseline: PathBuf, candidate: PathBuf) -> Result<()> {
     let base = snapshot::load(&baseline)?;
     let cand = snapshot::load(&candidate)?;
+    for (side, snapshot) in [("baseline", &base), ("candidate", &cand)] {
+        if !snapshot.has_resolved_model() {
+            let requested = snapshot
+                .run
+                .as_ref()
+                .map(|r| r.model_requested.as_str())
+                .unwrap_or("unknown");
+            println!("WARNING: {side} has an unverified model identity (requested {requested}). A model alias can change between runs.");
+        }
+    }
     if let (Some(a), Some(b)) = (&base.run, &cand.run) {
         if a.runner != b.runner {
             println!(
