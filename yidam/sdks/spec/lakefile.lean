@@ -8,7 +8,8 @@ open Lake DSL
 package Yidam
 
 -- The Yidam library: type-theoretic corpus and resolution model.
--- Source: Core.lean at this directory root.
+-- Core imports Resolution, a sibling module outside the Core namespace.
 lean_lib Yidam where
   roots   := #[`Core]
+  globs   := #[.one `Core, .one `Resolution]
   srcDir  := "."
