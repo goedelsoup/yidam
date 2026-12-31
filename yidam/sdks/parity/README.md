@@ -65,12 +65,15 @@ python3 yidam/sdks/parity/check_links.py "$(command -v yidam)"
 ```
 
 The `migrations` section uses `Migration.Allowed` and `Migration.Rewrite`
-to predict a collision, a same-class rename and a move to another class.
+to predict a collision, a same-class rename and two moves to another class.
 The suite runs `rename` in a temporary corpus and checks the graph before
 and after, including the raw spelling and resolved path of each target.
 The cases exercise a sibling, a self-link, an inbound link and an unaffected
 spelling containing `./`. A collision must fail without changing any instance
-bytes. The cross-class case checks reference rewriting only.
+bytes. One move exercises links that climb above the corpus and then re-enter it.
+The inbound link and self-link follow the move. An outgoing link that still
+resolves correctly keeps its spelling. Cross-class cases check reference
+rewriting only.
 
 Each input becomes a temporary corpus. `graph --format json` supplies the
 resolved paths and file existence. `lint --warn --format json` supplies

@@ -86,14 +86,29 @@ def paths(runtime):
 
 
 def migration_cases(module, migration, runtime):
-    string, root, path, relative = paths(runtime)
-    model = migration.default__
     written = [
         (A, "./b.yml"),
         (A, "./a.yml"),
         (B, "a.yml"),
         (X, "../unit/./b.yml"),
     ]
+    for dest in [B, C, "topic/new.yml"]:
+        yield migration_case(module, migration, runtime, written, A, dest)
+
+    # A path can climb above the corpus and still resolve to an instance.
+    # Move B with an inbound link, a self-link and an unchanged outbound link.
+    reentry = [
+        (A, "../../corpus/unit/b.yml"),
+        (B, "../../corpus/unit/b.yml"),
+        (B, "../../corpus/unit/a.yml"),
+        (X, "../unit/a.yml"),
+    ]
+    yield migration_case(module, migration, runtime, reentry, B, "topic/new.yml")
+
+
+def migration_case(module, migration, runtime, written, source, dest):
+    string, root, path, relative = paths(runtime)
+    model = migration.default__
     nodes = runtime.Set(path(src) for src, _ in written)
     links = [
         module.Link_Link(path(src), string(target), string("requires"))
@@ -112,20 +127,19 @@ def migration_cases(module, migration, runtime):
             "path": relative(r.path),
         }
 
-    for dest in [B, C, "topic/new.yml"]:
-        args = root, nodes, path(A), path(dest)
-        allowed = model.Allowed(*args)
-        after = model.After(*args[1:]) if allowed else nodes
-        yield {
-            "from": A,
-            "to": dest,
-            "allowed": allowed,
-            "before": [describe(nodes, link) for link in links],
-            "after": [
-                describe(after, model.Rewrite(*args, link) if allowed else link)
-                for link in links
-            ],
-        }
+    args = root, nodes, path(source), path(dest)
+    allowed = model.Allowed(*args)
+    after = model.After(*args[1:]) if allowed else nodes
+    return {
+        "from": source,
+        "to": dest,
+        "allowed": allowed,
+        "before": [describe(nodes, link) for link in links],
+        "after": [
+            describe(after, model.Rewrite(*args, link) if allowed else link)
+            for link in links
+        ],
+    }
 
 
 def link_cases(module, runtime):
