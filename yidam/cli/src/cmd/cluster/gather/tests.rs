@@ -626,3 +626,35 @@ fn a_locked_peer_with_no_commit_is_refused_before_it_is_asked() {
     assert_eq!(s.asking, 1);
     assert_eq!(outcomes(&s.peers)["beta"], Outcome::Refused);
 }
+
+/// #3315: a pod holds the gather to what `yidam gather` does, before there is a commit to land.
+#[test]
+fn a_file_another_gather_wrote_stops_the_gathering_pod() {
+    let w = World::new();
+    let path = ".yidam/corpus/question/gather-peaks.yml";
+    let theirs =
+        "class: question\nlabel: \"? Theirs\"\ndescription: Gathered by `yidam gather gage`.\n";
+    fixture::write(&w.root, path, theirs);
+    fixture::commit(&w.root, "open: theirs");
+    let serve = w.fetcher();
+    let outputs: Vec<AskOutput> = w.plan().asks.iter().map(|a| w.ask(a, &serve)).collect();
+    let scratch = tempfile::tempdir().unwrap();
+    let store = w.store();
+    let gathered = gather_in(
+        &w.root,
+        "peaks",
+        &w.head(),
+        &outputs,
+        store.as_ref(),
+        scratch.path(),
+    );
+    let err = gathered.unwrap_err().to_string();
+    for wanted in [path, "`peaks`", "`gage`"] {
+        assert!(err.contains(wanted), "no {wanted} in: {err}");
+    }
+    assert_eq!(
+        fixture::git_out(&w.root, &["for-each-ref", OUT_REF]),
+        "",
+        "nothing to land"
+    );
+}

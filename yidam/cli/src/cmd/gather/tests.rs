@@ -1280,3 +1280,354 @@ fn a_flat_peer_plans_the_ask_it_planned_before() {
         assert!(json.get("also").is_none(), "{json}");
     }
 }
+
+// ── one file per disagreement (#3315) ─────────────────────────────────────────
+
+/// Two peers that give every one of `keys` a different answer.
+fn disagreeing(keys: &[&str]) -> (tempfile::TempDir, std::path::PathBuf) {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().join("repo");
+    std::fs::create_dir_all(&root).unwrap();
+    fixture::init(&root);
+    fixture::write(&root, ".yidam/corpus/gage.ont.yml", GAGE);
+    fixture::write(&root, ".yidam/corpus/question.ont.yml", QUESTION);
+    two_peers(&root, "aaa1111", "1", keys);
+    gather_spec(&root, "peaks");
+    fixture::commit(&root, "genesis: seed");
+    (dir, root)
+}
+
+/// `alpha` at `commit`, answering `peak` for each of `keys`, beside a `beta` that answers 2.
+fn two_peers(root: &Path, commit: &str, peak: &str, keys: &[&str]) {
+    let files: Vec<String> = (0..keys.len()).map(|i| format!("s{i}")).collect();
+    for (name, commit, peak) in [("alpha", commit, peak), ("beta", "bbb2222", "2")] {
+        let nodes: Vec<_> = files
+            .iter()
+            .zip(keys)
+            .map(|(f, k)| (f.as_str(), *k, peak))
+            .collect();
+        peer(root, name, commit, "gauge", ["gid", "q_max"], &nodes);
+    }
+}
+
+fn gather_spec(root: &Path, name: &str) {
+    let mut spec = String::from(
+        "question = \"What has each gage recorded?\"\nquery = \"gage\"\nanswer = \"peak_cfs\"\n\
+         key = \"station\"\nlands_as = \"question\"\n",
+    );
+    for p in ["alpha", "beta"] {
+        let _ = write!(
+            spec,
+            "\n[peers.{p}]\nclasses = {{ gage = \"gauge\" }}\nproperties = {{ station = \"gid\", \
+             peak_cfs = \"q_max\" }}\n"
+        );
+    }
+    fixture::write(root, &format!(".yidam/gathers/{name}.toml"), &spec);
+}
+
+fn named(name: &str) -> Options {
+    Options {
+        name: name.into(),
+        ..opts(false, false)
+    }
+}
+
+/// Run the gather and merge what it proposed, as a person who accepts it does.
+fn accept(root: &Path, name: &str) -> GatherReport {
+    let r = run(root, &named(name)).unwrap();
+    let branch = r.landed.as_ref().unwrap().branch.clone();
+    fixture::git(root, &["merge", "-q", "--no-ff", "--no-edit", &branch]);
+    r
+}
+
+/// The label of every question in `rev`, by file name.
+fn questions(root: &Path, rev: &str) -> BTreeMap<String, String> {
+    let dir = ".yidam/corpus/question/";
+    let list = fixture::git_out(root, &["ls-tree", "-r", "--name-only", rev, "--", dir]);
+    list.lines()
+        .map(|path| {
+            let text = show(root, &format!("{rev}:{path}"));
+            let node = yidam_core::yaml::from_str::<crate::parse::CorpusInstance>(&text).unwrap();
+            let file = path.strip_prefix(dir).unwrap().to_string();
+            (file, node.label.unwrap())
+        })
+        .collect()
+}
+
+fn label_of(key: &str) -> String {
+    format!("? alpha, beta disagree on peak_cfs for station = {key}")
+}
+
+/// The file that asks about `key`, and that there is just the one.
+fn file_of(held: &BTreeMap<String, String>, key: &str) -> String {
+    let label = label_of(key);
+    let files: Vec<&String> = held
+        .iter()
+        .filter(|(_, l)| **l == label)
+        .map(|(f, _)| f)
+        .collect();
+    assert_eq!(files.len(), 1, "{key:?} is in {files:?} of {held:?}");
+    files[0].clone()
+}
+
+#[test]
+fn seven_keys_that_slug_alike_land_seven_disagreements() {
+    let keys = ["C", "C++", "C#", "HB 1", "HB-1", "日本", "東京"];
+    let (_d, root) = disagreeing(&keys);
+    let r = run(&root, &named("peaks")).unwrap();
+    let landed = r.landed.unwrap();
+    let held = questions(&root, &landed.branch);
+    assert_eq!(held.len(), 1 + keys.len(), "{held:?}");
+    for key in keys {
+        file_of(&held, key);
+    }
+}
+
+/// Keys that differ in case alone, a key that is blank or empty, and a key that is the word an
+/// empty name falls back to. No two may differ in case alone, or in what a mark strips.
+#[test]
+fn every_key_has_its_own_file_and_each_path_is_named_once() {
+    let keys = [
+        "C", "c", "C++", "HB-1", "hb-1", "Hb-1", "", " ", "  ", "key", "Key", "日本", "a_b", "a-b",
+        "a--b", "-a-b", "é", "e",
+    ];
+    let (_d, root) = disagreeing(&keys);
+    let r = run(&root, &named("peaks")).unwrap();
+    let landed = r.landed.unwrap();
+    let held = questions(&root, &landed.branch);
+    assert_eq!(held.len(), 1 + keys.len(), "{held:?}");
+    for key in keys {
+        file_of(&held, key);
+    }
+    for file in held.keys() {
+        let stem = file.strip_suffix(".yml").unwrap();
+        assert!(yidam_core::uri::is_slug(stem), "{stem} is not a node name");
+    }
+
+    let once = |paths: &[String]| paths.iter().collect::<BTreeSet<_>>().len() == paths.len();
+    assert_eq!(landed.nodes.len(), 1 + keys.len());
+    assert!(once(&landed.nodes), "{:?}", landed.nodes);
+    for receipt in &landed.receipts {
+        let text = show(&root, &format!("{}:{receipt}", landed.branch));
+        let outputs: Vec<String> = text
+            .lines()
+            .filter_map(|l| l.strip_prefix("- path: .yidam/corpus/"))
+            .map(str::to_string)
+            .collect();
+        assert_eq!(outputs.len(), 1 + keys.len(), "{text}");
+        assert!(once(&outputs), "{outputs:?}");
+    }
+}
+
+#[test]
+fn a_file_name_does_not_turn_on_which_other_keys_disagree() {
+    let landed = |keys: &[&str]| {
+        let (d, root) = disagreeing(keys);
+        let r = run(&root, &named("peaks")).unwrap();
+        (d, questions(&root, &r.landed.unwrap().branch))
+    };
+    let (_a, alone) = landed(&["C++"]);
+    let (_b, among) = landed(&["C#", "c", "C++", "C"]);
+    assert_eq!(file_of(&alone, "C++"), file_of(&among, "C++"));
+    assert_ne!(file_of(&alone, "C++"), "gather-peaks-c.yml");
+    // The key that is its own slug keeps the plain name, whoever else is there.
+    assert_eq!(file_of(&among, "c"), "gather-peaks-c.yml");
+}
+
+/// Merged and not only committed: a name too long is an error of the checkout.
+#[test]
+fn long_keys_land_under_names_a_checkout_can_write() {
+    let long = "x".repeat(300);
+    let spaced = "long key ".repeat(40);
+    let keys = [
+        format!("{long}a"),
+        format!("{long}b"),
+        format!("{spaced}a"),
+        format!("{spaced}b"),
+    ];
+    let keys: Vec<&str> = keys.iter().map(String::as_str).collect();
+    let (_d, root) = disagreeing(&keys);
+    accept(&root, "peaks");
+    let held = questions(&root, "HEAD");
+    assert_eq!(held.len(), 1 + keys.len());
+    for key in keys {
+        let file = file_of(&held, key);
+        assert!(file.len() <= 160, "{} characters: {file}", file.len());
+        assert!(root.join(".yidam/corpus/question").join(&file).is_file());
+    }
+    assert_eq!(fixture::git_out(&root, &["status", "--porcelain"]), "");
+}
+
+/// `peaks` with a key `c`, and `peaks-c`: both would write `gather-peaks-c.yml`.
+fn two_gathers() -> (tempfile::TempDir, std::path::PathBuf) {
+    let (d, root) = disagreeing(&["c"]);
+    gather_spec(&root, "peaks-c");
+    fixture::commit(&root, "configure: a second gather");
+    (d, root)
+}
+
+const SHARED: &str = ".yidam/corpus/question/gather-peaks-c.yml";
+
+fn refused_over(root: &Path, name: &str, other: &str) {
+    for force in [false, true] {
+        let o = Options {
+            force,
+            ..named(name)
+        };
+        let err = run(root, &o).unwrap_err().to_string();
+        for wanted in [SHARED, &format!("`{name}`"), &format!("`{other}`")] {
+            assert!(err.contains(wanted), "no {wanted} in: {err}");
+        }
+    }
+    let heads = format!("refs/heads/propose/gather/{name}/");
+    assert_eq!(fixture::git_out(root, &["for-each-ref", &heads]), "");
+}
+
+#[test]
+fn a_gather_stops_before_it_replaces_a_file_another_gather_wrote() {
+    let (_d, root) = two_gathers();
+    accept(&root, "peaks");
+    refused_over(&root, "peaks-c", "peaks");
+
+    let (_d, root) = two_gathers();
+    accept(&root, "peaks-c");
+    refused_over(&root, "peaks", "peaks-c");
+}
+
+/// A person who answers a question rewrites its description, and the line that says who asked
+/// goes with it. The receipts still say.
+#[test]
+fn a_file_another_gather_wrote_is_still_its_own_once_a_person_rewrote_it() {
+    let (_d, root) = two_gathers();
+    accept(&root, "peaks");
+    let answered = "class: question\nlabel: Alpha has it\ndescription: Settled by hand.\n";
+    fixture::write(&root, SHARED, answered);
+    fixture::commit(&root, "resolve: alpha has it");
+    refused_over(&root, "peaks-c", "peaks");
+    // Its own gather may still propose the question again, as it could before.
+    let r = run(&root, &named("peaks")).unwrap();
+    assert!(!r.landed.unwrap().unchanged);
+}
+
+/// Nobody gathered it, so there is no other gather to name. The proposal shows the change and
+/// the checkout keeps the file.
+#[test]
+fn a_file_a_person_wrote_is_replaced_on_the_proposal_only() {
+    let (_d, root) = disagreeing(&["c"]);
+    let own = "class: question\nlabel: \"? Mine\"\ndescription: Written by hand.\n";
+    fixture::write(&root, SHARED, own);
+    fixture::commit(&root, "open: mine");
+    let r = run(&root, &named("peaks")).unwrap();
+    let branch = r.landed.unwrap().branch;
+    let changed = fixture::git_out(
+        &root,
+        &["diff", "--name-status", &format!("HEAD..{branch}")],
+    );
+    assert!(changed.contains(&format!("M\t{SHARED}")), "{changed}");
+    assert_eq!(std::fs::read_to_string(root.join(SHARED)).unwrap(), own);
+}
+
+#[test]
+fn a_gather_updates_its_own_files_and_a_repeat_is_unchanged() {
+    let keys = ["c", "C++"];
+    let (_d, root) = disagreeing(&keys);
+    accept(&root, "peaks");
+    let before = questions(&root, "HEAD");
+    assert!(
+        run(&root, &named("peaks"))
+            .unwrap()
+            .landed
+            .unwrap()
+            .unchanged
+    );
+
+    two_peers(&root, "aaa9999", "9", &keys);
+    fixture::commit(&root, "tonpa: alpha moved");
+    let r = accept(&root, "peaks");
+    assert!(!r.landed.unwrap().unchanged);
+    assert_eq!(questions(&root, "HEAD"), before, "the same files");
+    assert!(show(&root, &format!("HEAD:{SHARED}")).contains("aaa9999"));
+    assert!(
+        run(&root, &named("peaks"))
+            .unwrap()
+            .landed
+            .unwrap()
+            .unchanged
+    );
+}
+
+/// What 0.39.0 and earlier wrote for `C++`. It may be answered or linked to by now, so it is
+/// left as it is and the new name is proposed beside it.
+#[test]
+fn a_file_under_the_old_name_is_left_alone() {
+    let (_d, root) = disagreeing(&["C++"]);
+    let old = format!(
+        "class: question\nlabel: \"{}\"\ndescription: Gathered by `yidam gather peaks`.\n",
+        label_of("C++")
+    );
+    fixture::write(&root, SHARED, &old);
+    fixture::commit(&root, "open: as 0.39.0 wrote it");
+    accept(&root, "peaks");
+    assert_eq!(show(&root, &format!("HEAD:{SHARED}")), old.trim());
+    let held = questions(&root, "HEAD");
+    let asking = held.values().filter(|l| **l == label_of("C++")).count();
+    assert_eq!(asking, 2, "{held:?}");
+}
+
+/// These name files that corpora hold, so a row that changes is a question asked twice.
+#[test]
+fn a_question_file_is_named_by_its_key_and_by_a_hash_where_the_name_lost_some_of_it() {
+    for (key, file) in [
+        ("01646500", "gather-peaks-01646500.yml"),
+        ("little-falls", "gather-peaks-little-falls.yml"),
+        ("key", "gather-peaks-key.yml"),
+        ("C", "gather-peaks-c-HASH.yml"),
+        ("C++", "gather-peaks-c-HASH.yml"),
+        ("HB 1", "gather-peaks-hb-1-HASH.yml"),
+        ("日本", "gather-peaks-key-HASH.yml"),
+        ("", "gather-peaks-key-HASH.yml"),
+    ] {
+        let hash = &crate::deps::sha256_hex(key.as_bytes())[..12];
+        assert_eq!(question_file("peaks", key), file.replace("HASH", hash));
+    }
+    assert_eq!(
+        question_file("peaks", "C++"),
+        "gather-peaks-c-f1deb75fa21d.yml",
+        "the hash itself"
+    );
+}
+
+/// The two sides of the cut, for a gather's name of any length that leaves room for a hash.
+#[test]
+fn a_question_file_is_never_longer_than_the_limit() {
+    for name in ["p".to_string(), "n".repeat(60), "n".repeat(130)] {
+        let room = LONGEST_FILE_NAME - format!("gather-{name}-.yml").len();
+        for (len, whole) in [
+            (room - 1, true),
+            (room, true),
+            (room + 1, false),
+            (900, false),
+        ] {
+            let key = "k".repeat(len);
+            let file = question_file(&name, &key);
+            assert!(file.len() <= LONGEST_FILE_NAME, "{} {file}", file.len());
+            assert_eq!(
+                file == format!("gather-{name}-{key}.yml"),
+                whole,
+                "{len} {file}"
+            );
+            assert!(yidam_core::uri::is_slug(file.strip_suffix(".yml").unwrap()));
+        }
+    }
+}
+
+/// `c-<hash of C>` is a key that is its own slug, so it keeps its name, and that is `C`'s.
+#[test]
+fn two_disagreements_that_would_share_a_file_stop_the_gather() {
+    let hash = &crate::deps::sha256_hex(b"C")[..12];
+    let (_d, root) = disagreeing(&["C", &format!("c-{hash}")]);
+    let err = run(&root, &named("peaks")).unwrap_err().to_string();
+    assert!(err.contains(&format!("gather-peaks-c-{hash}.yml")), "{err}");
+    let heads = fixture::git_out(&root, &["for-each-ref", "refs/heads/propose/"]);
+    assert_eq!(heads, "");
+}
