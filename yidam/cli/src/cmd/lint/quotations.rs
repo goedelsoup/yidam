@@ -103,10 +103,10 @@ pub const UNRESOLVED: CheckSpec = CheckSpec {
          corpus catalogued, and a quotation whose `of:` names no entry, or an entry that \
          records no artifact, names no bytes those words could be in. An entry holding \
          several artifacts is several revisions, unless each later one records that it reads \
-         the same, and a quotation that does not pin one with `sha256:` would be satisfied by whichever revision happens to hold the words — the \
-         retyping from the wrong revision that motivated the type. Error: the population is \
-         empty in a corpus that declares no quotation, so no repository that predates it is \
-         put in debt.",
+         the same, and a quotation that does not pin one with `sha256:` would be satisfied by \
+         whichever revision happens to hold the words — the retyping from the wrong revision \
+         that motivated the type. Error: the population is empty in a corpus that declares no \
+         quotation, so no repository that predates it is put in debt.",
 };
 pub const SPAN_DRIFT: CheckSpec = CheckSpec {
     id: "quotation-span-drift",

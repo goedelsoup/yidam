@@ -224,8 +224,8 @@ fn supersedes_beside(
 /// say they read the same as the latest before them. An unpinned quotation of such an entry has
 /// one text to mean (#3354).
 ///
-/// Narrower than nothing in the list superseding anything. A second source supersedes nothing
-/// either, and is a second text.
+/// Not the same as asking whether anything here supersedes. A second source supersedes nothing,
+/// and is still a second text.
 pub(crate) fn one_edition(artifacts: &[CatalogArtifact]) -> bool {
     let digested = artifacts.iter().enumerate();
     digested
