@@ -7,30 +7,22 @@
  */
 /**
  * Stable identifier. A consumer keys on this; the prose is free to change. In `lint` it is also half of a violation's identity in the baseline.
- *
- * This interface was referenced by `YidamReportEnvelope`'s JSON-Schema
- * via the `definition` "check_id".
  */
 export type CheckId = string;
 /**
+ * The lint severity vocabulary, declared once. It had three literal copies — the check's declared level, a violation's effective level, and `vocabulary --subject`'s — and each site keeps its own `description` beside the `$ref` because the three mean different things about the same three words. What is shared is the vocabulary, and a fourth value added to one copy and not the others is the drift this closes.
+ */
+export type Severity = "error" | "warn" | "info";
+/**
  * Whether an act is a command to run or a judgement to make (#1442). `tool`: running `argv` from the report's `root` IS the act. `person`: a judgement, named in the prose — a command that only LISTS what to do is not a tool act, which is why a gate's findings are `person`. An agent may draft what a person act asks for; it lands only by a person. A consumer MUST read a missing `kind` as `person`, never as `tool`: a producer older than this field emits none, and the safe reading of silence is the one that stops a loop.
- *
- * This interface was referenced by `YidamReportEnvelope`'s JSON-Schema
- * via the `definition` "act_kind".
  */
 export type ActKind = "tool" | "person";
 /**
  * How `classify_commit` files a commit, declared once. Total by construction: operational verbs are the explicitly marked case and every other verb is epistemic, which the Dafny spec proves — so this enum is closed and a third member would be a change to that proof, not to a report.
- *
- * This interface was referenced by `YidamReportEnvelope`'s JSON-Schema
- * via the `definition` "commit_kind".
  */
 export type CommitKind = "epistemic" | "operational";
 /**
  * A verdict of a norm evaluated under a binding, which the host's `[[precedence]]` may mark. `intersect check` prints it under `intersections[]`.
- *
- * This interface was referenced by `YidamReportEnvelope`'s JSON-Schema
- * via the `definition` "intersect_norm_verdict".
  */
 export type IntersectNormVerdict = IntersectVerdict & {
   /**
@@ -40,9 +32,6 @@ export type IntersectNormVerdict = IntersectVerdict & {
 };
 /**
  * A quantity of a norm evaluated under a binding, which the host's `[[precedence]]` may mark. `intersect check` prints it under `intersections[]`.
- *
- * This interface was referenced by `YidamReportEnvelope`'s JSON-Schema
- * via the `definition` "intersect_norm_quantity".
  */
 export type IntersectNormQuantity = IntersectQuantity & {
   /**
@@ -51,10 +40,15 @@ export type IntersectNormQuantity = IntersectQuantity & {
   preempted_by?: IntersectPreemption[];
 };
 /**
+ * Why the norm said nothing of the node at one side (RFC-0085 §6). `absent`: the node is not bound at that commit. `not-selected`: it is bound there and the norm did not apply to it. `not-evaluated`: the norm did not run there: it was unaligned, did not exist, or names no rule of this kind there.
+ */
+export type IntersectDiffReason = "absent" | "not-selected" | "not-evaluated";
+/**
+ * Why one side of a quantity has no value (RFC-0085 §6): as `intersect_diff_reason`, or `no-value`, where the norm applied to the node there and its `measures` script gave the quantity no value.
+ */
+export type IntersectDiffQuantityReason = "absent" | "not-selected" | "not-evaluated" | "no-value";
+/**
  * A failure under a binding, which names the layer it is in.
- *
- * This interface was referenced by `YidamReportEnvelope`'s JSON-Schema
- * via the `definition` "intersect_failure".
  */
 export type IntersectFailure = IntersectNormFailure & {
   /**
@@ -64,9 +58,6 @@ export type IntersectFailure = IntersectNormFailure & {
 };
 /**
  * `intersect diff` only. A failure as `intersect run` reports it, at one of the two commits. The norm's transitions are withheld, and so is its `empty-norm` or `unaligned-norm` gap.
- *
- * This interface was referenced by `YidamReportEnvelope`'s JSON-Schema
- * via the `definition` "intersect_diff_failure".
  */
 export type IntersectDiffFailure = IntersectFailure & {
   /**
@@ -80,9 +71,6 @@ export type IntersectDiffFailure = IntersectFailure & {
 };
 /**
  * A failure of a role's own check. It has no layer, since a role is checked against no subject.
- *
- * This interface was referenced by `YidamReportEnvelope`'s JSON-Schema
- * via the `definition` "intersect_role_failure".
  */
 export type IntersectRoleFailure = IntersectNormFailure & {
   /**
@@ -92,9 +80,6 @@ export type IntersectRoleFailure = IntersectNormFailure & {
 };
 /**
  * The flat arm of a goal. It is judged as the anchored arm is, and may have no verdict to give.
- *
- * This interface was referenced by `YidamReportEnvelope`'s JSON-Schema
- * via the `definition` "bench_flat_arm".
  */
 export type BenchFlatArm = BenchArm & {
   /**
@@ -112,9 +97,6 @@ export type BenchFlatArm = BenchArm & {
 };
 /**
  * The anchored arm of a goal, which can report an absence. Where it ran, it has a verdict on every negative goal.
- *
- * This interface was referenced by `YidamReportEnvelope`'s JSON-Schema
- * via the `definition` "bench_anchored_arm".
  */
 export type BenchAnchoredArm = BenchArm & {
   /**
@@ -128,9 +110,6 @@ export type BenchAnchoredArm = BenchArm & {
 };
 /**
  * A peer of a gather that ran, with the pin and the query of one that was asked.
- *
- * This interface was referenced by `YidamReportEnvelope`'s JSON-Schema
- * via the `definition` "gather_peer".
  */
 export type GatherPeer = GatherPeerOutcome & {
   /**
@@ -144,33 +123,9 @@ export type GatherPeer = GatherPeerOutcome & {
 };
 /**
  * `answered`: asked, and at least one answer was cited. `empty`: asked, and nothing matched or could be quoted. The rest were not asked. `unaligned`: the maps do not reach what the query needs, or the peer's schema rejected it. `refused`: it has no pin the citation could carry, or is not what the lock pins. `missing`: named and not installed. `undeclared`: installed and not named.
- *
- * This interface was referenced by `YidamReportEnvelope`'s JSON-Schema
- * via the `definition` "gather_outcome".
  */
 export type GatherOutcome =
   "answered" | "empty" | "unaligned" | "refused" | "missing" | "undeclared";
-/**
- * The lint severity vocabulary, declared once. It had three literal copies — the check's declared level, a violation's effective level, and `vocabulary --subject`'s — and each site keeps its own `description` beside the `$ref` because the three mean different things about the same three words. What is shared is the vocabulary, and a fourth value added to one copy and not the others is the drift this closes.
- *
- * This interface was referenced by `YidamReportEnvelope`'s JSON-Schema
- * via the `definition` "severity".
- */
-export type Severity = "error" | "warn" | "info";
-/**
- * Why the norm said nothing of the node at one side (RFC-0085 §6). `absent`: the node is not bound at that commit. `not-selected`: it is bound there and the norm did not apply to it. `not-evaluated`: the norm did not run there: it was unaligned, did not exist, or names no rule of this kind there.
- *
- * This interface was referenced by `YidamReportEnvelope`'s JSON-Schema
- * via the `definition` "intersect_diff_reason".
- */
-export type IntersectDiffReason = "absent" | "not-selected" | "not-evaluated";
-/**
- * Why one side of a quantity has no value (RFC-0085 §6): as `intersect_diff_reason`, or `no-value`, where the norm applied to the node there and its `measures` script gave the quantity no value.
- *
- * This interface was referenced by `YidamReportEnvelope`'s JSON-Schema
- * via the `definition` "intersect_diff_quantity_reason".
- */
-export type IntersectDiffQuantityReason = "absent" | "not-selected" | "not-evaluated" | "no-value";
 
 /**
  * The machine-readable report contract (RFC-0016 Phase 0). Every `yidam <command> --format json` emits this envelope with the command's own fields flattened alongside. Consumers MUST ignore unknown fields: adding one is not a breaking change, and `format_version` is bumped only when a consumer that understood the previous version would mis-read this one. Every `enum` here may gain a value in a minor release: a consumer treats a value it does not know as unknown.
@@ -344,13 +299,14 @@ export interface YidamReportEnvelope {
    * Two commands, two shapes. `propose`: what reached the repository. Null on `--dry-run` and on a run with nothing to propose — the two states a consumer must not read as a write. `pack`: how many reachable nodes `text` holds a section for, in full or by label alone.
    */
   written?:
-    | ({
+    | {
         branch: string;
         /**
          * Short shas, oldest first — the order `git log --reverse` prints them in.
          */
         commits: string[];
-      } | null)
+      }
+    | null
     | number;
   /**
    * `propose` only. What the corpus licensed via `[propose] revise_class_after`, counted in nodes. Null means no class change is ever drafted there, which is every corpus that has not said otherwise (RFC-0096).
@@ -979,7 +935,7 @@ export interface YidamReportEnvelope {
       shared: string;
     };
     file: string;
-    span: Span1;
+    span: Span;
     /**
      * Phrased as a question, deliberately — the answer is a person's. Matching is by name, so a type that matches nothing may be a genuine gap in the ontology or a helper the ontology has no reason to know about. The check cannot tell, and must not phrase itself as though it could.
      */
@@ -1337,6 +1293,9 @@ export interface YidamReportEnvelope {
    * Three commands, two shapes. `intersect run --land` and `intersect collate --land`: the record the rows were committed as, and absent from a run that was not asked to land. `gather`: what was committed, or null on `--dry-run` and when no peer answered.
    */
   landed?:
+    /**
+     * `intersect run --land` and `intersect collate --land` only. The record the rows were committed as.
+     */
     | {
         /**
          * The record, from the repository's root: `.yidam/runs/intersect/<name>/record.json`.
@@ -1759,6 +1718,9 @@ export interface YidamReportEnvelope {
           kind?: "former" | "abbreviation";
         }[];
       }
+    /**
+     * `fit` only. One class the corpus owns, and where its declarations and its instances have parted (RFC-0080 §2). Told from `graph`'s class by its required fields: this one has `instances` and no `label`. Nothing here is a finding. A relationship under `undeclared` is licensed wherever `edge_policy` is `characteristic`, and the report says how many there are and for how long.
+     */
     | {
         /**
          * The class name, as `graph` reports it.
@@ -2038,6 +2000,9 @@ export interface YidamReportEnvelope {
    * `rename` gives one object and `migrate` an array of them, one for each instance a class rename moves. The `moved-from:` line written into the moved node, naming the path it left the way a `target:` would, so that `orphan-in`'s uncited age and `due`'s open-question age carry across the move instead of restarting. `file` is the node's new path. `line` is where the line lands: past the end when the node declared none, or the line it replaces, whose value `from` then carries (empty otherwise). Absent from `rename` for a catalog entry and when blocked, and from `migrate` where nothing moved.
    */
   moved_from?:
+    /**
+     * The `moved-from:` line written into one moved node.
+     */
     | {
         /**
          * Repository-relative.
@@ -2163,9 +2128,9 @@ export interface YidamReportEnvelope {
     hash: string;
     short: string;
     /**
-     * How `classify_commit` files a commit, declared once. Total by construction: operational verbs are the explicitly marked case and every other verb is epistemic, which the Dafny spec proves — so this enum is closed and a third member would be a change to that proof, not to a report.
+     * From the parity-certified `classify_commit`. Operational verbs are the explicitly marked case; every other verb is epistemic, a totality the Dafny spec proves.
      */
-    kind: "epistemic" | "operational";
+    kind: CommitKind;
     /**
      * Leading verb, or empty when the subject carries none.
      */
@@ -2301,11 +2266,26 @@ export interface YidamReportEnvelope {
        * The artifact files read: tracked, claimed by a glob, one of `.md`/`.rs`/`.ts`, and outside every authorship region.
        */
       files: number;
+      /**
+       * Links from the artifact into `.yidam/`.
+       */
       inbound: CouplingLinks;
-      outbound: CouplingLinks1;
+      /**
+       * Links from corpus records into the artifact.
+       */
+      outbound: CouplingLinks;
+      /**
+       * Instance nodes under `.yidam/corpus/`.
+       */
       nodes: CouplingReach;
-      decisions: CouplingReach1;
-      catalog: CouplingReach2;
+      /**
+       * Decision records under `.yidam/decisions/`.
+       */
+      decisions: CouplingReach;
+      /**
+       * Catalog entries under `.yidam/catalog/`.
+       */
+      catalog: CouplingReach;
     } | null;
   };
   /**
@@ -4074,11 +4054,11 @@ export interface YidamReportEnvelope {
   /**
    * Which shape the report is. `query` has three: `query`, `series` under `--between`, and `paths` under `--paths`. `gather` and `dispatch` each have one, named for the command.
    */
-  kind?: ("query" | "series" | "paths") | "gather" | "dispatch";
+  kind?: "query" | "series" | "paths" | "gather" | "dispatch";
   /**
    * `query`, `estimate` and `pack`. The corpora the answer is about: `local` for this repository alone, `across` when `query --across` asked its installed dependencies too. Stated rather than left to infer from qualified ids, since a corpus with no dependency answers `across` with the rows a local run gives.
    */
-  scope?: ("local" | "across") | "local";
+  scope?: "local" | "across";
   /**
    * `query`, `estimate` and `pack`. Why the answer is empty. Null when it is not, and null when `rejected` says the query never ran.
    */
@@ -4105,6 +4085,9 @@ export interface YidamReportEnvelope {
    * `query`, `estimate` and `pack`. Notes about steps that ran anyway. Never affects the exit status.
    */
   diagnostics?: QueryDiagnostic[];
+  /**
+   * `query`, `estimate` and `pack`. What the traversal cost the binary, which is not what the caller pays to read the answer: `estimate`'s `projections` and `pack`'s `budget` say that.
+   */
   cost?: QueryCost;
   /**
    * `query` and `pack`. What a `~` anchor did, or null when the query has none.
@@ -4277,7 +4260,7 @@ export interface YidamReportEnvelope {
   /**
    * Two shapes. An integer in `bench`, the token budget its flat arm was given, and in `estimate`, the budget each quote was priced against, null when none was given. An object in `pack`.
    */
-  budget?: (number | null) | PackBudget;
+  budget?: number | null | PackBudget;
   /**
    * `pack` only. Nodes the query matched, before any budget. `written` and `omitted` sum to it.
    */
@@ -5497,7 +5480,7 @@ export interface ALintCheck {
   /**
    * `lint` only. The severity the check is DECLARED at — not necessarily the severity of its findings, which is `violations[].severity` below. A consumer filtering gate-relevant findings on this field drops every escalated one: `missing-property` is declared `warn` and gates the properties a class marked `required: true`, and any corpus-state check can escalate on age. This said 'Only `error` gates, and only `error` is ever baselined' until #650, which contradicted the field 30 lines down and is how the consumers named there came to read the wrong one.
    */
-  severity: "error" | "warn" | "info";
+  severity: Severity;
   /**
    * `lint` only. Why the check exists.
    */
@@ -5522,7 +5505,7 @@ export interface ALintCheck {
     /**
      * This violation's effective severity, and the one that decides whether it GATES. Normally the check's, and not always: `Check::severity_of` returns the finding's own override or an age escalation before falling back to the check's level, so `missing-property` is declared `warn` and raises the one property a class marked `required: true` to `error`. Read it here and never from the check — that is also what `in_baseline` above means by 'together with `severity`'. A consumer that reads the check's level renders the one finding whose whole purpose is to gate as advisory: that is what the VS Code extension, the web editor and the LSP each did until #655, undetected because no fixture held a violation whose severity was not its check's. `reports/basic` now does. This field went undeclared until #645 because the contract gate compared only the envelope's top level; a client older than that MAY find it absent, and MUST then fall back to the check's severity, which is what that binary's own gate used.
      */
-    severity: "error" | "warn" | "info";
+    severity: Severity;
     /**
      * How long a corpus-state finding has held. Present only on the checks that measure it; absent is the normal case and means the finding has no age, not that it is new.
      */
@@ -5540,6 +5523,9 @@ export interface ALintCheck {
        */
       commits: number;
     };
+    /**
+     * Best-effort location. Output-only and never part of the violation's identity: a line number in the baseline's comparison would make it churn on every edit above a violation. Absent is a normal outcome — anchor at line 1.
+     */
     span?: Span;
     /**
      * The one correct repair, as edits to make together, where the check knows it (#2539). `yidam lint --fix` makes these same edits. Absent on almost every finding, and absence says only that no single edit follows from the tree. Unlike `span` this is exact, so an applier MUST check that the text it is editing is the text this report was computed from.
@@ -5593,16 +5579,13 @@ export interface ALintCheck {
   }[];
 }
 /**
- * Best-effort location. Output-only and never part of the violation's identity: a line number in the baseline's comparison would make it churn on every edit above a violation. Absent is a normal outcome — anchor at line 1.
+ * A best-effort source location, declared once. Output-only wherever it appears and never part of anything's identity: a line number inside a violation's identity would make the baseline churn on every edit above it. Absent is a normal outcome — anchor at line 1.
  */
 export interface Span {
   line: number;
 }
 /**
  * One end of a repair's range. The end position is excluded.
- *
- * This interface was referenced by `YidamReportEnvelope`'s JSON-Schema
- * via the `definition` "fix_position".
  */
 export interface FixPosition {
   /**
@@ -5653,9 +5636,6 @@ export interface ADoctorCheck {
 }
 /**
  * `cohort` only. A path given that is not a derived repository.
- *
- * This interface was referenced by `YidamReportEnvelope`'s JSON-Schema
- * via the `definition` "cohort_skipped".
  */
 export interface CohortSkipped {
   /**
@@ -5669,9 +5649,6 @@ export interface CohortSkipped {
 }
 /**
  * `query --paths` only. A class path that was found and could not be offered.
- *
- * This interface was referenced by `YidamReportEnvelope`'s JSON-Schema
- * via the `definition` "query_withheld".
  */
 export interface QueryWithheld {
   /**
@@ -5686,15 +5663,6 @@ export interface QueryWithheld {
   reason: string;
 }
 /**
- * A best-effort source location, declared once. Output-only wherever it appears and never part of anything's identity: a line number inside a violation's identity would make the baseline churn on every edit above it. Absent is a normal outcome — anchor at line 1.
- *
- * This interface was referenced by `YidamReportEnvelope`'s JSON-Schema
- * via the `definition` "span".
- */
-export interface Span1 {
-  line: number;
-}
-/**
  * `vocabulary --check` only. One subject line checked the way `lint --commits` checks a committed one — but before the commit exists. Absent when `--check` was not given.
  */
 export interface AVocabularyCheckSubjectLine {
@@ -5707,9 +5675,9 @@ export interface AVocabularyCheckSubjectLine {
    */
   verb: string;
   /**
-   * How `classify_commit` files a commit, declared once. Total by construction: operational verbs are the explicitly marked case and every other verb is epistemic, which the Dafny spec proves — so this enum is closed and a third member would be a change to that proof, not to a report.
+   * What the commit would be filed as. Total: every subject gets a kind, including one whose verb is unrecognized — which is precisely how a scoped operational verb ends up filed as Epistemic.
    */
-  kind: "epistemic" | "operational";
+  kind: CommitKind;
   /**
    * Whether `verb` is in the closed vocabulary. Not the verdict: `violations` is. A subject git wraps — `Revert "…"`, `fixup! …` — has no `verb` of its own and is judged by the subject inside the wrapper, and a generated merge subject or a commit staging only `[object]` paths is not judged at all, so either can read `false` here with no violations.
    */
@@ -5741,9 +5709,6 @@ export interface AnIntersectSubjectCorpus {
 }
 /**
  * `intersect collate` only. The role every seat was read against, and the corpus that carries it. Listed once, since every seat was read through the same files (RFC-0086 §8).
- *
- * This interface was referenced by `YidamReportEnvelope`'s JSON-Schema
- * via the `definition` "intersect_collate_template".
  */
 export interface IntersectCollateTemplate {
   /**
@@ -5762,9 +5727,6 @@ export interface IntersectCollateTemplate {
 }
 /**
  * One role file the evaluation read, and its content hash. With the pins, enough to say which bytes the rows were computed from.
- *
- * This interface was referenced by `YidamReportEnvelope`'s JSON-Schema
- * via the `definition` "intersect_file".
  */
 export interface IntersectFile {
   /**
@@ -5775,9 +5737,6 @@ export interface IntersectFile {
 }
 /**
  * `intersect diff` only. One seat of the binding, read at both commits (RFC-0085 §2): the binding file itself, the subject, and each layer in the binding's order.
- *
- * This interface was referenced by `YidamReportEnvelope`'s JSON-Schema
- * via the `definition` "intersect_diff_seat".
  */
 export interface IntersectDiffSeat {
   seat: "binding" | "subject" | "layer";
@@ -5807,9 +5766,6 @@ export interface IntersectDiffSeat {
 }
 /**
  * `intersect collate` only. One seat of the collation, in the file's order.
- *
- * This interface was referenced by `YidamReportEnvelope`'s JSON-Schema
- * via the `definition` "intersect_collate_seat".
  */
 export interface IntersectCollateSeat {
   /**
@@ -5831,9 +5787,6 @@ export interface IntersectCollateSeat {
 }
 /**
  * `dispatch` only. One seat, and what became of the run asked of it. An optional field is absent where the run did not get that far.
- *
- * This interface was referenced by `YidamReportEnvelope`'s JSON-Schema
- * via the `definition` "dispatch_seat".
  */
 export interface DispatchSeat {
   seat: string;
@@ -5879,9 +5832,6 @@ export interface DispatchSeat {
 }
 /**
  * The rule corpus a binding reads its norms from, through one role. A binding's layers are listed in the order it declares them, which is the report's order and decides nothing else.
- *
- * This interface was referenced by `YidamReportEnvelope`'s JSON-Schema
- * via the `definition` "intersect_layer".
  */
 export interface IntersectLayer {
   /**
@@ -5904,9 +5854,6 @@ export interface IntersectLayer {
 }
 /**
  * `intersect diff` only. One layer's change, seen through its binding, in the binding's order.
- *
- * This interface was referenced by `YidamReportEnvelope`'s JSON-Schema
- * via the `definition` "intersect_diff_layer".
  */
 export interface IntersectDiffLayer {
   /**
@@ -5922,9 +5869,6 @@ export interface IntersectDiffLayer {
 }
 /**
  * The subject nodes the layer binds at each commit, joined on identity (RFC-0085 §3): a node is the same node at both when its `class/name` is, or when its `moved-from:` resolves to a node that was at `base` and is not at `head`, and no other node claims it. A node is bound at a commit when its class is one the layer binds there.
- *
- * This interface was referenced by `YidamReportEnvelope`'s JSON-Schema
- * via the `definition` "intersect_diff_nodes".
  */
 export interface IntersectDiffNodes {
   entered: {
@@ -5984,9 +5928,6 @@ export interface IntersectDiffNodes {
 }
 /**
  * The bound links the layer keeps at each commit, joined on identity (RFC-0085 §5). A bound link is over a bound relationship and lands on a bound node, and is written in the role's relationship name and the role's direction. Two links are the same link when their relationship and both ends are the same node, so a link whose only change is a renamed end is not listed.
- *
- * This interface was referenced by `YidamReportEnvelope`'s JSON-Schema
- * via the `definition` "intersect_diff_links".
  */
 export interface IntersectDiffLinks {
   /**
@@ -5998,10 +5939,6 @@ export interface IntersectDiffLinks {
    */
   gained: IntersectDiffLinkGained[];
 }
-/**
- * This interface was referenced by `YidamReportEnvelope`'s JSON-Schema
- * via the `definition` "intersect_diff_link_lost".
- */
 export interface IntersectDiffLinkLost {
   /**
    * The role's name for the relationship.
@@ -6020,10 +5957,6 @@ export interface IntersectDiffLinkLost {
    */
   reason: "endpoint-left" | "link-removed" | "relationship-unbound";
 }
-/**
- * This interface was referenced by `YidamReportEnvelope`'s JSON-Schema
- * via the `definition` "intersect_diff_link_gained".
- */
 export interface IntersectDiffLinkGained {
   /**
    * The role's name for the relationship.
@@ -6042,10 +5975,6 @@ export interface IntersectDiffLinkGained {
    */
   reason: "endpoint-entered" | "link-added" | "relationship-bound";
 }
-/**
- * This interface was referenced by `YidamReportEnvelope`'s JSON-Schema
- * via the `definition` "intersect_diff_value".
- */
 export interface IntersectDiffValue {
   /**
    * `class/name` at `head`.
@@ -6062,21 +5991,14 @@ export interface IntersectDiffValue {
   /**
    * The value at `base`, or null when the node carried none.
    */
-  before: {
-    [k: string]: unknown;
-  };
+  before: unknown;
   /**
    * The value at `head`, or null when the node carries none.
    */
-  after: {
-    [k: string]: unknown;
-  };
+  after: unknown;
 }
 /**
  * One norm and the subject nodes its translated `selects` returned.
- *
- * This interface was referenced by `YidamReportEnvelope`'s JSON-Schema
- * via the `definition` "intersect_norm".
  */
 export interface IntersectNorm {
   /**
@@ -6119,9 +6041,6 @@ export interface IntersectNorm {
 }
 /**
  * One parameter a norm holds (RFC-0087 §2): a property its role declares under `[norms.parameters]`, and the number the norm's node holds for it. Its `measures` script reads it on each selected node's signal row, beside `selected`.
- *
- * This interface was referenced by `YidamReportEnvelope`'s JSON-Schema
- * via the `definition` "intersect_parameter".
  */
 export interface IntersectParameter {
   /**
@@ -6135,9 +6054,6 @@ export interface IntersectParameter {
 }
 /**
  * What a norm's `judges` module said of one node the norm selected (RFC-0079 §6).
- *
- * This interface was referenced by `YidamReportEnvelope`'s JSON-Schema
- * via the `definition` "intersect_verdict".
  */
 export interface IntersectVerdict {
   /**
@@ -6151,9 +6067,6 @@ export interface IntersectVerdict {
 }
 /**
  * A verdict, or a quantity, the host follows over this one: the `by` side of a `[[precedence]]` entry, judging, or measuring, the same node.
- *
- * This interface was referenced by `YidamReportEnvelope`'s JSON-Schema
- * via the `definition` "intersect_preemption".
  */
 export interface IntersectPreemption {
   /**
@@ -6171,9 +6084,6 @@ export interface IntersectPreemption {
 }
 /**
  * One named quantity a norm's `measures` script gave a node the norm selected (RFC-0079 §7).
- *
- * This interface was referenced by `YidamReportEnvelope`'s JSON-Schema
- * via the `definition` "intersect_quantity".
  */
 export interface IntersectQuantity {
   /**
@@ -6191,9 +6101,6 @@ export interface IntersectQuantity {
 }
 /**
  * One entry of a `measures` script's summary: about the norm's whole selection and no one node.
- *
- * This interface was referenced by `YidamReportEnvelope`'s JSON-Schema
- * via the `definition` "intersect_summary".
  */
 export interface IntersectSummary {
   name: string;
@@ -6204,9 +6111,6 @@ export interface IntersectSummary {
 }
 /**
  * `intersect diff` only. One norm's transitions: what it said at `base`, what it says at `head`, joined on identity (RFC-0085 §6). Every row is about one node, named at `head`, or at `base` if it left. A norm that failed at either commit is not listed: its failure is under `failures`.
- *
- * This interface was referenced by `YidamReportEnvelope`'s JSON-Schema
- * via the `definition` "intersect_diff_norm".
  */
 export interface IntersectDiffNorm {
   /**
@@ -6248,7 +6152,7 @@ export interface IntersectDiffNorm {
     /**
      * Present where `from` or `to` is null: why that side has no verdict.
      */
-    reason?: "absent" | "not-selected" | "not-evaluated";
+    reason?: IntersectDiffReason;
   }[];
   /**
    * The nodes whose verdict is the same at both commits. Present with `verdicts`.
@@ -6275,7 +6179,7 @@ export interface IntersectDiffNorm {
     /**
      * Present where `before` or `after` is null: why that side has no value.
      */
-    reason?: "absent" | "not-selected" | "not-evaluated" | "no-value";
+    reason?: IntersectDiffQuantityReason;
   }[];
   /**
    * Present only when the norm's alignment differs.
@@ -6291,10 +6195,6 @@ export interface IntersectDiffNorm {
     to: string | null;
   };
 }
-/**
- * This interface was referenced by `YidamReportEnvelope`'s JSON-Schema
- * via the `definition` "intersect_diff_applied".
- */
 export interface IntersectDiffApplied {
   /**
    * `class/name` at `head`, or at `base` for a node that left.
@@ -6307,13 +6207,10 @@ export interface IntersectDiffApplied {
   /**
    * Why the norm did not apply to the node at the other commit.
    */
-  reason: "absent" | "not-selected" | "not-evaluated";
+  reason: IntersectDiffReason;
 }
 /**
  * `intersect collate` only. One norm of the template, with a cell for every seat in the collation's order.
- *
- * This interface was referenced by `YidamReportEnvelope`'s JSON-Schema
- * via the `definition` "intersect_collate_norm".
  */
 export interface IntersectCollateNorm {
   norm: string;
@@ -6321,9 +6218,6 @@ export interface IntersectCollateNorm {
 }
 /**
  * `intersect collate` only. What one norm says of one seat: `intersect run`'s norm row with `seat` where that row has `layer`, and `counts` added. A withheld cell carries `withheld` and nothing else, and an `unaligned` cell its alignment and nothing else: a norm not asked is never a zero.
- *
- * This interface was referenced by `YidamReportEnvelope`'s JSON-Schema
- * via the `definition` "intersect_collate_cell".
  */
 export interface IntersectCollateCell {
   seat: string;
@@ -6355,9 +6249,6 @@ export interface IntersectCollateCell {
 }
 /**
  * `intersect collate` only. What an evaluated cell counts, beside the names it counts.
- *
- * This interface was referenced by `YidamReportEnvelope`'s JSON-Schema
- * via the `definition` "intersect_collate_counts".
  */
 export interface IntersectCollateCounts {
   /**
@@ -6373,9 +6264,6 @@ export interface IntersectCollateCounts {
 }
 /**
  * `cohort` only. How one norm stands across the members.
- *
- * This interface was referenced by `YidamReportEnvelope`'s JSON-Schema
- * via the `definition` "cohort_norm".
  */
 export interface CohortNorm {
   norm: string;
@@ -6404,9 +6292,6 @@ export interface CohortNorm {
 }
 /**
  * Something the binding leaves unanswered. A gap fails `intersect check` and not `intersect run`.
- *
- * This interface was referenced by `YidamReportEnvelope`'s JSON-Schema
- * via the `definition` "intersect_gap".
  */
 export interface IntersectGap {
   /**
@@ -6437,9 +6322,6 @@ export interface IntersectGap {
 }
 /**
  * `intersect collate` only. RFC-0079's gap, in one seat's maps, with `seat` where that one has `layer`. A gap does not fail `intersect collate`, and fails `intersect check`.
- *
- * This interface was referenced by `YidamReportEnvelope`'s JSON-Schema
- * via the `definition` "intersect_collate_gap".
  */
 export interface IntersectCollateGap {
   seat: string;
@@ -6458,9 +6340,6 @@ export interface IntersectCollateGap {
 }
 /**
  * `intersect diff` only. The gaps at each commit, joined: a gap is the same gap when its kind, layer, term and subject class are, and its node is the same node where it names one. An `empty-norm` or `unaligned-norm` gap is the same gap only when its norm is the same too, by name (RFC-0085 §6). Where that norm failed at either commit, its gap is in none of the three: the failure is under `failures`. Nor is a `missing-property` gap found at one commit only, where a norm in its `norms` failed at the other and no norm that did not fail there selects the node: that failure's `withheld` lists it.
- *
- * This interface was referenced by `YidamReportEnvelope`'s JSON-Schema
- * via the `definition` "intersect_diff_gaps".
  */
 export interface IntersectDiffGaps {
   /**
@@ -6475,9 +6354,6 @@ export interface IntersectDiffGaps {
 }
 /**
  * One gap at one commit. A `missing-property` gap is one row per node.
- *
- * This interface was referenced by `YidamReportEnvelope`'s JSON-Schema
- * via the `definition` "intersect_diff_gap".
  */
 export interface IntersectDiffGap {
   kind:
@@ -6503,9 +6379,6 @@ export interface IntersectDiffGap {
 }
 /**
  * A norm that could not be evaluated: refused by the role's own check, or, translated, by the subject's; or a norm's `judges` module that failed, which gives no verdict on any node; or its `measures` script that failed, which gives no quantity (RFC-0079 §6 to §8). A failure fails both commands.
- *
- * This interface was referenced by `YidamReportEnvelope`'s JSON-Schema
- * via the `definition` "intersect_norm_failure".
  */
 export interface IntersectNormFailure {
   /**
@@ -6536,9 +6409,6 @@ export interface IntersectNormFailure {
 }
 /**
  * One `missing-property` gap in a failure's `withheld`, for one node. The shape is `intersect_diff_gap`'s, and no other kind is listed here.
- *
- * This interface was referenced by `YidamReportEnvelope`'s JSON-Schema
- * via the `definition` "intersect_diff_withheld_gap".
  */
 export interface IntersectDiffWithheldGap {
   kind: "missing-property";
@@ -6566,9 +6436,6 @@ export interface IntersectDiffWithheldGap {
 }
 /**
  * `intersect collate` only. A seat that could not be read, code `seat-not-read`, whose every cell is withheld; or a norm that could not be evaluated for one seat, as `intersect run` reports it, whose one cell is withheld. Either fails the command.
- *
- * This interface was referenced by `YidamReportEnvelope`'s JSON-Schema
- * via the `definition` "intersect_collate_failure".
  */
 export interface IntersectCollateFailure {
   seat: string;
@@ -6591,9 +6458,6 @@ export interface IntersectCollateFailure {
 }
 /**
  * A subject node that norms of more than one layer select, with no `[[precedence]]` entry between them (RFC-0079 §10). Listed and not judged: whether the norms disagree is not something the binary can know. An overlap fails neither command.
- *
- * This interface was referenced by `YidamReportEnvelope`'s JSON-Schema
- * via the `definition` "intersect_overlap".
  */
 export interface IntersectOverlap {
   /**
@@ -6607,9 +6471,6 @@ export interface IntersectOverlap {
 }
 /**
  * One norm of one layer.
- *
- * This interface was referenced by `YidamReportEnvelope`'s JSON-Schema
- * via the `definition` "intersect_norm_ref".
  */
 export interface IntersectNormRef {
   /**
@@ -6623,9 +6484,6 @@ export interface IntersectNormRef {
 }
 /**
  * One `violated` verdict that fails the run, because its binding sets `fail_on_violated` (RFC-0079, the fifth amendment).
- *
- * This interface was referenced by `YidamReportEnvelope`'s JSON-Schema
- * via the `definition` "intersect_violation".
  */
 export interface IntersectViolation {
   /**
@@ -6643,9 +6501,6 @@ export interface IntersectViolation {
 }
 /**
  * `migrate` only. One instance, and what the migration left in it.
- *
- * This interface was referenced by `YidamReportEnvelope`'s JSON-Schema
- * via the `definition` "migrate_violation".
  */
 export interface MigrateViolation {
   /**
@@ -6656,9 +6511,6 @@ export interface MigrateViolation {
 }
 /**
  * `gather` only. What was committed, and where.
- *
- * This interface was referenced by `YidamReportEnvelope`'s JSON-Schema
- * via the `definition` "gather_landed".
  */
 export interface GatherLanded {
   branch: string;
@@ -6681,9 +6533,6 @@ export interface GatherLanded {
 }
 /**
  * One role in the repository's rule corpus, its norms checked against the role's own fixtures.
- *
- * This interface was referenced by `YidamReportEnvelope`'s JSON-Schema
- * via the `definition` "intersect_role".
  */
 export interface IntersectRole {
   /**
@@ -6733,9 +6582,6 @@ export interface IntersectRole {
 }
 /**
  * One binding evaluated: the shape `intersect run` emits at the top level, and each item of `intersect check`'s `intersections`.
- *
- * This interface was referenced by `YidamReportEnvelope`'s JSON-Schema
- * via the `definition` "intersect_run".
  */
 export interface IntersectRun {
   /**
@@ -6751,9 +6597,6 @@ export interface IntersectRun {
 }
 /**
  * The corpus the binding reads, and the version it was read at.
- *
- * This interface was referenced by `YidamReportEnvelope`'s JSON-Schema
- * via the `definition` "intersect_subject".
  */
 export interface IntersectSubject {
   /**
@@ -6767,9 +6610,6 @@ export interface IntersectSubject {
 }
 /**
  * One collation evaluated: the shape `intersect collate` emits at the top level, and each item of `intersect check`'s `collations`.
- *
- * This interface was referenced by `YidamReportEnvelope`'s JSON-Schema
- * via the `definition` "intersect_collation".
  */
 export interface IntersectCollation {
   collation: string;
@@ -6780,7 +6620,7 @@ export interface IntersectCollation {
   failures: IntersectCollateFailure[];
 }
 /**
- * Links from the artifact into `.yidam/`.
+ * Links counted in one direction across the boundary between a corpus and the artifact `[object] paths` declares.
  */
 export interface CouplingLinks {
   /**
@@ -6793,20 +6633,7 @@ export interface CouplingLinks {
   dead: number;
 }
 /**
- * Links from corpus records into the artifact.
- */
-export interface CouplingLinks1 {
-  /**
-   * Every relative markdown link read in this direction.
-   */
-  total: number;
-  /**
-   * The ones whose target is not on disk. Each is also a `lint` finding: `broken-object-link` for artifact → corpus, `broken-prose-link` for corpus → artifact. A consumer that wants the locations reads `lint`, not this count.
-   */
-  dead: number;
-}
-/**
- * Instance nodes under `.yidam/corpus/`.
+ * How far one kind of corpus record reaches across the boundary.
  */
 export interface CouplingReach {
   /**
@@ -6827,52 +6654,7 @@ export interface CouplingReach {
   uncited: string[];
 }
 /**
- * Decision records under `.yidam/decisions/`.
- */
-export interface CouplingReach1 {
-  /**
-   * Records of this kind the corpus holds.
-   */
-  total: number;
-  /**
-   * Records the artifact links to at least once.
-   */
-  cited: number;
-  /**
-   * Records that link into the artifact at least once.
-   */
-  citing: number;
-  /**
-   * Records nothing in the artifact links to, repository-relative and sorted. Where to look, NOT a list of defects: most records have no reason to be cited by code, and a consumer MUST NOT count these as findings.
-   */
-  uncited: string[];
-}
-/**
- * Catalog entries under `.yidam/catalog/`.
- */
-export interface CouplingReach2 {
-  /**
-   * Records of this kind the corpus holds.
-   */
-  total: number;
-  /**
-   * Records the artifact links to at least once.
-   */
-  cited: number;
-  /**
-   * Records that link into the artifact at least once.
-   */
-  citing: number;
-  /**
-   * Records nothing in the artifact links to, repository-relative and sorted. Where to look, NOT a list of defects: most records have no reason to be cited by code, and a consumer MUST NOT count these as findings.
-   */
-  uncited: string[];
-}
-/**
  * `migrate` only. The decision record a class change belongs to.
- *
- * This interface was referenced by `YidamReportEnvelope`'s JSON-Schema
- * via the `definition` "migrate_decision".
  */
 export interface MigrateDecision {
   id: string;
@@ -6887,9 +6669,6 @@ export interface MigrateDecision {
 }
 /**
  * `bench` only. What a corpus can show, whatever the arms did.
- *
- * This interface was referenced by `YidamReportEnvelope`'s JSON-Schema
- * via the `definition` "bench_shape".
  */
 export interface BenchShape {
   nodes: number;
@@ -6907,9 +6686,6 @@ export interface BenchShape {
 }
 /**
  * A note about a query step that ran anyway.
- *
- * This interface was referenced by `YidamReportEnvelope`'s JSON-Schema
- * via the `definition` "query_diagnostic".
  */
 export interface QueryDiagnostic {
   /**
@@ -6954,9 +6730,6 @@ export interface QueryCost {
 }
 /**
  * `query` only. One step of the path, parsed.
- *
- * This interface was referenced by `YidamReportEnvelope`'s JSON-Schema
- * via the `definition` "query_step".
  */
 export interface QueryStep {
   /**
@@ -6985,9 +6758,6 @@ export interface QueryStep {
 }
 /**
  * `run` only. One step of the plan, and what was done about it.
- *
- * This interface was referenced by `YidamReportEnvelope`'s JSON-Schema
- * via the `definition` "run_step".
  */
 export interface RunStep {
   /**
@@ -7077,9 +6847,6 @@ export interface RunStep {
 }
 /**
  * One matched node, holding the fields `--select` named: `node`, `class` and `label` unless it named others. A field the node does not have is null.
- *
- * This interface was referenced by `YidamReportEnvelope`'s JSON-Schema
- * via the `definition` "query_row".
  */
 export interface QueryRow {
   /**
@@ -7111,7 +6878,15 @@ export interface QueryRow {
             /**
              * A key of the corpus's own.
              */
-            [k: string]: string | number | boolean | unknown[] | {} | null;
+            [k: string]:
+              | string
+              | number
+              | boolean
+              | unknown[]
+              | {
+                  [k: string]: never;
+                }
+              | null;
           }
         | null
       )[]
@@ -7119,16 +6894,21 @@ export interface QueryRow {
         /**
          * A key of the corpus's own.
          */
-        [k: string]: string | number | boolean | unknown[] | {} | null;
+        [k: string]:
+          | string
+          | number
+          | boolean
+          | unknown[]
+          | {
+              [k: string]: never;
+            }
+          | null;
       }
     | null
     | undefined;
 }
 /**
  * `query --between` only. The answer at one commit.
- *
- * This interface was referenced by `YidamReportEnvelope`'s JSON-Schema
- * via the `definition` "query_series_row".
  */
 export interface QuerySeriesRow {
   commit: string;
@@ -7148,7 +6928,7 @@ export interface QuerySeriesRow {
   results: QueryRow[];
   matched: number;
   returned: number;
-  cost: QueryCost1;
+  cost: QueryCost;
   /**
    * As `unschematised` at the top of a `query` report, for this commit.
    */
@@ -7159,39 +6939,7 @@ export interface QuerySeriesRow {
   changed: boolean;
 }
 /**
- * What a query cost the binary that ran it.
- *
- * This interface was referenced by `YidamReportEnvelope`'s JSON-Schema
- * via the `definition` "query_cost".
- */
-export interface QueryCost1 {
-  /**
-   * The length of the path asked for.
-   */
-  steps: number;
-  edges_walked: number;
-  /**
-   * Nodes the walk evaluated, and not the ones it loaded.
-   */
-  nodes_read: number;
-  /**
-   * The serialized length of the rows, so the cost of the answer and not of the walk.
-   */
-  chars: number;
-  /**
-   * `chars` over 4.
-   */
-  tokens: number;
-  /**
-   * How many nodes the corpora asked hold.
-   */
-  corpus_nodes: number;
-}
-/**
  * `pack` only. What the pack cost, and what it was allowed to.
- *
- * This interface was referenced by `YidamReportEnvelope`'s JSON-Schema
- * via the `definition` "pack_budget".
  */
 export interface PackBudget {
   /**
@@ -7214,9 +6962,6 @@ export interface PackBudget {
 }
 /**
  * `bench` only. One arm's result, on one goal or as the mean of a size.
- *
- * This interface was referenced by `YidamReportEnvelope`'s JSON-Schema
- * via the `definition` "bench_arm".
  */
 export interface BenchArm {
   /**
@@ -7257,9 +7002,6 @@ export interface BenchArm {
 }
 /**
  * `bench` only. The means over the goals. A mean is null where its arm ran on none.
- *
- * This interface was referenced by `YidamReportEnvelope`'s JSON-Schema
- * via the `definition` "bench_summary".
  */
 export interface BenchSummary {
   /**
@@ -7295,9 +7037,6 @@ export interface BenchSummary {
 }
 /**
  * `gather` only. One peer, and how asking it went.
- *
- * This interface was referenced by `YidamReportEnvelope`'s JSON-Schema
- * via the `definition` "gather_peer_outcome".
  */
 export interface GatherPeerOutcome {
   package: string;
@@ -7315,9 +7054,6 @@ export interface GatherPeerOutcome {
 }
 /**
  * One citation into a peer, in RFC-0019's shape. It has no tag: a peer's standing is the peer's to record.
- *
- * This interface was referenced by `YidamReportEnvelope`'s JSON-Schema
- * via the `definition` "gather_cite".
  */
 export interface GatherCite {
   package: string;
@@ -7333,9 +7069,6 @@ export interface GatherCite {
 }
 /**
  * `cluster pin`, and `next` in `cluster land`. The corpus a step reads: a branch, its tip, and where the bytes are.
- *
- * This interface was referenced by `YidamReportEnvelope`'s JSON-Schema
- * via the `definition` "cluster_pin".
  */
 export interface ClusterPin {
   /**
@@ -7354,9 +7087,6 @@ export interface ClusterPin {
 }
 /**
  * `cluster step` and `cluster gather`. What a pod built, for the lander.
- *
- * This interface was referenced by `YidamReportEnvelope`'s JSON-Schema
- * via the `definition` "cluster_step".
  */
 export interface ClusterStep {
   /**
@@ -7367,12 +7097,17 @@ export interface ClusterStep {
   /**
    * `ran`: it built a commit. `fresh`: its committed receipt matches the input state, so it was not invoked, which only `cluster step` says. `unchanged`: it ran and built the tree already there.
    */
-  outcome: ("ran" | "fresh" | "unchanged") | ("ran" | "unchanged");
+  outcome: "ran" | "fresh" | "unchanged";
   /**
    * The commit built. Null unless `outcome` is `ran`.
    */
   sha: string | null;
-  class: CommitKind | "epistemic";
+  class:
+    | CommitKind
+    /**
+     * A gather lands as a proposal, so it is never `operational`.
+     */
+    | "epistemic";
   verb: string;
   /**
    * Where the receipt is in that commit's tree.
@@ -7389,9 +7124,6 @@ export interface ClusterStep {
 }
 /**
  * `cluster step --seat` only. One seat of a collation, read on its own.
- *
- * This interface was referenced by `YidamReportEnvelope`'s JSON-Schema
- * via the `definition` "cluster_column".
  */
 export interface ClusterColumn {
   /**
@@ -7414,9 +7146,6 @@ export interface ClusterColumn {
 }
 /**
  * `cluster land` only. What moved, and the pin the next step reads.
- *
- * This interface was referenced by `YidamReportEnvelope`'s JSON-Schema
- * via the `definition` "cluster_landing".
  */
 export interface ClusterLanding {
   /**
@@ -7445,9 +7174,6 @@ export interface ClusterLanding {
 }
 /**
  * `cluster land --drafts` only. What became of each draft a server left in the vault.
- *
- * This interface was referenced by `YidamReportEnvelope`'s JSON-Schema
- * via the `definition` "cluster_sweep".
  */
 export interface ClusterSweep {
   /**
@@ -7495,9 +7221,6 @@ export interface ClusterSweep {
 }
 /**
  * `cluster admit` only. Whether a run may start, and what decided it.
- *
- * This interface was referenced by `YidamReportEnvelope`'s JSON-Schema
- * via the `definition` "cluster_admission".
  */
 export interface ClusterAdmission {
   /**
@@ -7522,9 +7245,6 @@ export interface ClusterAdmission {
 }
 /**
  * `cluster survey` only. Who a gather will ask, and in what words.
- *
- * This interface was referenced by `YidamReportEnvelope`'s JSON-Schema
- * via the `definition` "cluster_survey".
  */
 export interface ClusterSurvey {
   /**
@@ -7606,9 +7326,6 @@ export interface ClusterSurvey {
 }
 /**
  * `cluster survey` only. One peer the plan does not ask, and why.
- *
- * This interface was referenced by `YidamReportEnvelope`'s JSON-Schema
- * via the `definition` "cluster_survey_peer".
  */
 export interface ClusterSurveyPeer {
   package: string;
@@ -7629,9 +7346,6 @@ export interface ClusterSurveyPeer {
 }
 /**
  * `cluster ask` only. How asking one peer went.
- *
- * This interface was referenced by `YidamReportEnvelope`'s JSON-Schema
- * via the `definition` "cluster_answer".
  */
 export interface ClusterAnswer {
   /**
@@ -7652,44 +7366,4 @@ export interface ClusterAnswer {
    * Where the peer's bundle came from. Absent when the ask was refused before one was needed.
    */
   source?: "vault" | "fetched";
-}
-/**
- * Links counted in one direction across the boundary between a corpus and the artifact `[object] paths` declares.
- *
- * This interface was referenced by `YidamReportEnvelope`'s JSON-Schema
- * via the `definition` "coupling_links".
- */
-export interface CouplingLinks2 {
-  /**
-   * Every relative markdown link read in this direction.
-   */
-  total: number;
-  /**
-   * The ones whose target is not on disk. Each is also a `lint` finding: `broken-object-link` for artifact → corpus, `broken-prose-link` for corpus → artifact. A consumer that wants the locations reads `lint`, not this count.
-   */
-  dead: number;
-}
-/**
- * How far one kind of corpus record reaches across the boundary.
- *
- * This interface was referenced by `YidamReportEnvelope`'s JSON-Schema
- * via the `definition` "coupling_reach".
- */
-export interface CouplingReach3 {
-  /**
-   * Records of this kind the corpus holds.
-   */
-  total: number;
-  /**
-   * Records the artifact links to at least once.
-   */
-  cited: number;
-  /**
-   * Records that link into the artifact at least once.
-   */
-  citing: number;
-  /**
-   * Records nothing in the artifact links to, repository-relative and sorted. Where to look, NOT a list of defects: most records have no reason to be cited by code, and a consumer MUST NOT count these as findings.
-   */
-  uncited: string[];
 }
