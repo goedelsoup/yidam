@@ -64,12 +64,8 @@ class MalformedBlock:
 class RegenSpan:
     """Where a well-formed REGEN block sits in the text.
 
-    So that a writer does not have to look for it a second time. The offsets are **code
-    point** indices, because this is Python. They are not a parity contract and no fixture
-    asserts one: the Rust SDK counts bytes and the TypeScript SDK UTF-16 code units, so a
-    single number here is three different claims about any document holding a character
-    outside ASCII — the trap a default string sort falls into too. What the
-    fixtures grade is what the scan and the writer *do*. See RFC-0043.
+    Python counts Unicode code points, the same unit as the Dafny examples.
+    The public offsets stay in each SDK’s native units (RFC-0043).
 
     Only blocks the scan read to the end get one. A block whose open tag never closed, or
     whose ``<!-- /REGEN -->`` never arrived, has no extent to write into, and

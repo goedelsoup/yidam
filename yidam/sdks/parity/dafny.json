@@ -1,0 +1,369 @@
+{
+  "commits": [
+    {
+      "verb": "FIX",
+      "kind": "Epistemic",
+      "recognized": false
+    },
+    {
+      "verb": "adopt",
+      "kind": "Epistemic",
+      "recognized": true
+    },
+    {
+      "verb": "assess",
+      "kind": "Epistemic",
+      "recognized": true
+    },
+    {
+      "verb": "build",
+      "kind": "Operational",
+      "recognized": true
+    },
+    {
+      "verb": "bundle",
+      "kind": "Operational",
+      "recognized": true
+    },
+    {
+      "verb": "catalog",
+      "kind": "Operational",
+      "recognized": true
+    },
+    {
+      "verb": "close",
+      "kind": "Epistemic",
+      "recognized": true
+    },
+    {
+      "verb": "compute",
+      "kind": "Operational",
+      "recognized": true
+    },
+    {
+      "verb": "consume",
+      "kind": "Operational",
+      "recognized": true
+    },
+    {
+      "verb": "decide",
+      "kind": "Epistemic",
+      "recognized": true
+    },
+    {
+      "verb": "establish",
+      "kind": "Epistemic",
+      "recognized": true
+    },
+    {
+      "verb": "extract",
+      "kind": "Operational",
+      "recognized": true
+    },
+    {
+      "verb": "fix",
+      "kind": "Operational",
+      "recognized": true
+    },
+    {
+      "verb": "fixup",
+      "kind": "Epistemic",
+      "recognized": false
+    },
+    {
+      "verb": "genesis",
+      "kind": "Epistemic",
+      "recognized": true
+    },
+    {
+      "verb": "implement",
+      "kind": "Operational",
+      "recognized": true
+    },
+    {
+      "verb": "index",
+      "kind": "Operational",
+      "recognized": true
+    },
+    {
+      "verb": "migrate",
+      "kind": "Operational",
+      "recognized": true
+    },
+    {
+      "verb": "open",
+      "kind": "Epistemic",
+      "recognized": true
+    },
+    {
+      "verb": "overlay",
+      "kind": "Epistemic",
+      "recognized": true
+    },
+    {
+      "verb": "phase",
+      "kind": "Epistemic",
+      "recognized": true
+    },
+    {
+      "verb": "reconcile",
+      "kind": "Operational",
+      "recognized": true
+    },
+    {
+      "verb": "refresh",
+      "kind": "Operational",
+      "recognized": true
+    },
+    {
+      "verb": "regen",
+      "kind": "Operational",
+      "recognized": true
+    },
+    {
+      "verb": "resolve",
+      "kind": "Epistemic",
+      "recognized": true
+    },
+    {
+      "verb": "revise",
+      "kind": "Epistemic",
+      "recognized": true
+    },
+    {
+      "verb": "scaffold",
+      "kind": "Operational",
+      "recognized": true
+    },
+    {
+      "verb": "scope",
+      "kind": "Epistemic",
+      "recognized": true
+    },
+    {
+      "verb": "synthesize",
+      "kind": "Epistemic",
+      "recognized": true
+    },
+    {
+      "verb": "transport",
+      "kind": "Epistemic",
+      "recognized": true
+    },
+    {
+      "verb": "unknown",
+      "kind": "Epistemic",
+      "recognized": false
+    },
+    {
+      "verb": "vendor",
+      "kind": "Operational",
+      "recognized": true
+    },
+    {
+      "verb": "withdraw",
+      "kind": "Epistemic",
+      "recognized": true
+    }
+  ],
+  "scans": [
+    {
+      "source": "",
+      "markers": [],
+      "malformed": [],
+      "regen": []
+    },
+    {
+      "source": "  <!-- TEMPLATE:  explain this\t -->\n<!-- REGEN:  count\t-->\n  42  \n<!-- /REGEN -->",
+      "markers": [
+        {
+          "kind": "Template",
+          "instruction": "explain this"
+        },
+        {
+          "kind": "Regen",
+          "command": "count",
+          "content": "42"
+        }
+      ],
+      "malformed": [],
+      "regen": [
+        {
+          "command": "count",
+          "open": 36,
+          "body": 58,
+          "close": 66,
+          "inline": false
+        }
+      ]
+    },
+    {
+      "source": "<!-- REGEN: count\nsource: notes\n-->\nold\n<!-- /REGEN -->\n",
+      "markers": [
+        {
+          "kind": "Regen",
+          "command": "count",
+          "content": "old"
+        }
+      ],
+      "malformed": [],
+      "regen": [
+        {
+          "command": "count",
+          "open": 0,
+          "body": 35,
+          "close": 40,
+          "inline": false
+        }
+      ]
+    },
+    {
+      "source": "intro\n<!-- REGEN: count\nno arrow",
+      "markers": [
+        {
+          "kind": "Regen",
+          "command": "count",
+          "content": ""
+        }
+      ],
+      "malformed": [
+        {
+          "command": "count",
+          "line": 2,
+          "fault": "OpenArrowMissing"
+        }
+      ],
+      "regen": []
+    },
+    {
+      "source": "<!-- REGEN: count -->\nmissing close\n<!-- TEMPLATE: swallowed -->",
+      "markers": [
+        {
+          "kind": "Regen",
+          "command": "count",
+          "content": "missing close\n<!-- TEMPLATE: swallowed -->"
+        }
+      ],
+      "malformed": [
+        {
+          "command": "count",
+          "line": 1,
+          "fault": "CloseTagMissing"
+        }
+      ],
+      "regen": []
+    },
+    {
+      "source": "<!-- REGEN: first -->\n<!-- REGEN: second -->\nbody\n<!-- /REGEN -->",
+      "markers": [
+        {
+          "kind": "Regen",
+          "command": "first",
+          "content": "<!-- REGEN: second -->\nbody"
+        }
+      ],
+      "malformed": [
+        {
+          "command": "first",
+          "line": 1,
+          "fault": "ClosedOnAnothersTag"
+        }
+      ],
+      "regen": [
+        {
+          "command": "first",
+          "open": 0,
+          "body": 21,
+          "close": 50,
+          "inline": false
+        }
+      ]
+    },
+    {
+      "source": "<!-- REGEN: count -->1<!-- /REGEN -->",
+      "markers": [
+        {
+          "kind": "Regen",
+          "command": "count",
+          "content": "1"
+        }
+      ],
+      "malformed": [],
+      "regen": [
+        {
+          "command": "count",
+          "open": 0,
+          "body": 21,
+          "close": 22,
+          "inline": true
+        }
+      ]
+    },
+    {
+      "source": "🪷 é <!-- REGEN: count-all --> 旧 <!-- /REGEN --> and <!-- REGEN: count -->2<!-- /REGEN -->.",
+      "markers": [
+        {
+          "kind": "Regen",
+          "command": "count-all",
+          "content": "旧"
+        },
+        {
+          "kind": "Regen",
+          "command": "count",
+          "content": "2"
+        }
+      ],
+      "malformed": [],
+      "regen": [
+        {
+          "command": "count-all",
+          "open": 4,
+          "body": 29,
+          "close": 32,
+          "inline": true
+        },
+        {
+          "command": "count",
+          "open": 52,
+          "body": 73,
+          "close": 74,
+          "inline": true
+        }
+      ]
+    },
+    {
+      "source": "empty <!-- REGEN: count --><!-- /REGEN -->",
+      "markers": [
+        {
+          "kind": "Regen",
+          "command": "count",
+          "content": ""
+        }
+      ],
+      "malformed": [],
+      "regen": [
+        {
+          "command": "count",
+          "open": 6,
+          "body": 27,
+          "close": 27,
+          "inline": true
+        }
+      ]
+    }
+  ],
+  "updates": [
+    {
+      "source": "  <!-- TEMPLATE:  explain this\t -->\n<!-- REGEN:  count\t-->\n  42  \n<!-- /REGEN -->",
+      "command": "count",
+      "replacement": "new",
+      "result": "  <!-- TEMPLATE:  explain this\t -->\n<!-- REGEN:  count\t-->\nnew\n<!-- /REGEN -->"
+    },
+    {
+      "source": "🪷 é <!-- REGEN: count-all --> 旧 <!-- /REGEN --> and <!-- REGEN: count -->2<!-- /REGEN -->.",
+      "command": "count",
+      "replacement": "new",
+      "result": "🪷 é <!-- REGEN: count-all --> 旧 <!-- /REGEN --> and <!-- REGEN: count -->new<!-- /REGEN -->."
+    }
+  ]
+}

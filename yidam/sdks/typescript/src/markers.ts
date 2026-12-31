@@ -39,11 +39,8 @@ export interface MalformedBlock {
  * Where a well-formed REGEN block sits in the text, so that a writer does not have to look
  * for it a second time.
  *
- * The offsets are **UTF-16 code units**, because this is JavaScript. They are not a parity
- * contract and no fixture asserts one: the Rust SDK counts bytes and the Python SDK code
- * points, so a single number here is three different claims about any document holding a
- * character outside ASCII — the trap a default string sort falls into too. What the
- * fixtures grade is what the scan and the writer *do*. See RFC-0043.
+ * TypeScript counts UTF-16 units. The Dafny tests convert each offset to a code point index.
+ * The public offsets stay in each SDK’s native units (RFC-0043).
  *
  * Only blocks the scan read to the end get one. A block whose open tag never closed, or whose
  * `<!-- /REGEN -->` never arrived, has no extent to write into, and `updateRegen` left such a
