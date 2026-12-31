@@ -56,6 +56,7 @@ use std::path::Path;
 use serde_json::Value;
 
 use crate::capabilities::{Manifest, MANIFEST};
+use crate::ignored::Ignored;
 use crate::kuten::glob_covers;
 use crate::paths::yidam_computed_dir;
 
@@ -212,7 +213,13 @@ impl Signals {
     /// answers empty; everything else that can go wrong is a [`Signals::problems`] entry, so a
     /// caller gets both the signals that *did* read and the account of the ones that did not.
     pub fn load(root: &Path) -> Self {
-        Self::read(root, Tree::Corpus)
+        Self::read(root, Tree::Corpus, &Ignored::default())
+    }
+
+    /// The same, less what git ignores, for the blocks that publish a signal (#3232). A file left
+    /// out is a problem here, so that a block it leaves without a value says why.
+    pub(crate) fn for_blocks(root: &Path, left_out: &Ignored) -> Self {
+        Self::read(root, Tree::Corpus, left_out)
     }
 
     /// Refuse a signal name corpus-wide: a problem for `doctor`, and a refusal for
@@ -257,10 +264,10 @@ impl Signals {
     /// the build CI compiles after a merge — the same argument `retrieval`'s freeze constants make.
     #[cfg_attr(not(feature = "calculators-gluon"), allow(dead_code))]
     pub fn in_reads(root: &Path) -> Self {
-        Self::read(root, Tree::Reads)
+        Self::read(root, Tree::Reads, &Ignored::default())
     }
 
-    fn read(root: &Path, tree: Tree) -> Self {
+    fn read(root: &Path, tree: Tree, left_out: &Ignored) -> Self {
         let mut out = Self::default();
         let dir = yidam_computed_dir(root);
         if !dir.is_dir() {
@@ -298,6 +305,10 @@ impl Signals {
 
         for (path, bytes) in read_dir_sorted(&dir) {
             let rel = format!(".yidam/computed/{path}");
+            if left_out.names(&rel) {
+                out.problem(&[&rel], format!("git ignores {rel}, so no block reads it"));
+                continue;
+            }
             let declared_by: Vec<String> = declarations
                 .iter()
                 .filter(|(_, writes)| writes.iter().any(|g| glob_covers(g, &rel)))
@@ -397,6 +408,17 @@ impl Signals {
                     continue;
                 };
                 let node_path = node_file(&reference);
+                if tree == Tree::Corpus && left_out.names(&node_path) {
+                    out.problem(
+                        &[&rel],
+                        format!(
+                            "{rel} row {} keys on `{node}`, and git ignores {node_path}, so no \
+                             block reads it",
+                            i + 1
+                        ),
+                    );
+                    continue;
+                }
                 if tree == Tree::Corpus && !root.join(&node_path).is_file() {
                     out.problem(
                         &[&rel],

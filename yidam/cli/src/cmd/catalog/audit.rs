@@ -32,9 +32,9 @@ use std::path::PathBuf;
 
 use anyhow::Result;
 
+use crate::cmd::regen::say_of;
 use crate::corpus::Corpus;
 use crate::parse::parse_frontmatter;
-use crate::paths::{yidam_catalog_dir, yidam_corpus_dir};
 use crate::regen::update_file_regen;
 
 /// Who draws on one catalog entry, by repo-relative path.
@@ -153,7 +153,7 @@ pub(crate) fn draws_on(read: &Corpus) -> HashMap<PathBuf, Cited> {
     let graph = read.edges();
     // Which properties are quotations, whose `of:` cites an entry (#1174), read from the same
     // declarations lint reads them from.
-    let universal = crate::universal::Universal::load(root);
+    let universal = read.universal();
     let quotations = crate::cmd::lint::quotations::Declared::new(read.classes(), &universal);
 
     let mut out: HashMap<PathBuf, Cited> = HashMap::new();
@@ -164,7 +164,8 @@ pub(crate) fn draws_on(read: &Corpus) -> HashMap<PathBuf, Cited> {
         .filter(|e| e.file_type().is_file())
     {
         let path = entry.path();
-        if !path.extension().is_some_and(|x| x == "md" || x == "yml") {
+        if !path.extension().is_some_and(|x| x == "md" || x == "yml") || read.left_out().holds(path)
+        {
             continue;
         }
         let text = std::fs::read_to_string(path).unwrap_or_default();
@@ -236,13 +237,26 @@ const LEGEND: &str = "\n\n**Nodes** counts corpus instances that cite this entry
      asking, and `yidam vault verify` is where it is answered.";
 
 pub fn catalog_audit(root: Option<&std::path::Path>, format: crate::report::Format) -> Result<()> {
-    let root = crate::paths::resolve_root(root)?;
-    catalog_audit_from(&Corpus::open(&root), format)
+    let read = Corpus::open(&crate::paths::resolve_root(root)?);
+    if format.is_json() {
+        let (sources, _) = audited(&read);
+        return crate::report::emit(read.root(), CatalogReport { sources });
+    }
+    catalog_audit_from(&read, true)
 }
 
-pub(crate) fn catalog_audit_from(read: &Corpus, format: crate::report::Format) -> Result<()> {
-    let root = read.root();
-    let catalog = yidam_catalog_dir(root);
+/// The generator of the block, over the corpus it is given: see [`say_of`].
+pub(crate) fn catalog_audit_from(read: &Corpus, report: bool) -> Result<()> {
+    let content = say_of(read, report, |c| Ok(audited(c).1))?;
+    update_file_regen(
+        &read.catalog_dir().join("README.md"),
+        "yidam catalog-audit",
+        &content,
+    )
+}
+
+/// The report's rows, and the block's text.
+fn audited(read: &Corpus) -> (Vec<SourceRow>, String) {
     let entries = read.catalog_paths();
 
     // Gathered in the same pass as the markdown rows so the two cannot disagree about
@@ -252,8 +266,7 @@ pub(crate) fn catalog_audit_from(read: &Corpus, format: crate::report::Format) -
     let content = if entries.is_empty() {
         "_No catalog entries yet._".to_string()
     } else {
-        let corpus = yidam_corpus_dir(root);
-        let draws = if corpus.exists() {
+        let draws = if read.dir().exists() {
             draws_on(read)
         } else {
             HashMap::new()
@@ -310,17 +323,7 @@ pub(crate) fn catalog_audit_from(read: &Corpus, format: crate::report::Format) -
         format!("{}{LEGEND}", rows.join("\n"))
     };
 
-    if format.is_json() {
-        return crate::report::emit(
-            root,
-            CatalogReport {
-                sources: source_rows,
-            },
-        );
-    }
-
-    crate::regen::emit(&content);
-    update_file_regen(&catalog.join("README.md"), "yidam catalog-audit", &content)
+    (source_rows, content)
 }
 
 /// `yidam catalog audit`'s arguments (#1629).

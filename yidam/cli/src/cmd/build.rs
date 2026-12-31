@@ -22,7 +22,9 @@
 use anyhow::Result;
 use std::path::{Path, PathBuf};
 
+use super::regen::say;
 use crate::capabilities::{Manifest, MANIFEST};
+use crate::ignored::Ignored;
 use crate::parse::{
     parse_cargo_manifest, parse_npm_manifest, parse_pyproject_manifest, parse_workspace_package,
     ManifestEntry, WorkspacePackage,
@@ -33,31 +35,18 @@ use crate::regen::update_file_regen;
 pub(super) const MANIFEST_DEPTH: usize = 1;
 /// The manifests `crates-index` lists.
 pub(super) const CRATE_MANIFESTS: &[&str] = &["Cargo.toml"];
+/// The workspace manifest a package in either may inherit from, at the root.
+pub(super) const ROOT_MANIFEST: &str = "Cargo.toml";
 /// The manifests `packages-index` lists.
 pub(super) const PACKAGE_MANIFESTS: &[&str] = &["Cargo.toml", "package.json", "pyproject.toml"];
 
-pub fn crates_index(root: Option<&std::path::Path>) -> Result<()> {
+/// `yidam crates-index`, or with `left_out` the generator of its block: see [`say`].
+pub(super) fn crates_index(root: Option<&Path>, left_out: Option<&Ignored>) -> Result<()> {
     let root = crate::paths::resolve_root(root)?;
     let crates_dir = root.join("crates");
-    let workspace = workspace_package(&root, &crates_dir);
-    let declared = declared_capabilities(&root)?;
-
-    let entries: Vec<Row> = manifests(&crates_dir, CRATE_MANIFESTS)
-        .into_iter()
-        .filter_map(|path| {
-            let text = std::fs::read_to_string(&path).ok()?;
-            let entry = parse_cargo_manifest(&text, workspace.as_ref())?;
-            let capability = claimed_by(&declared, &root, &path, &entry.name);
-            Some(Row {
-                target: link(&crates_dir, &path),
-                entry,
-                capability,
-            })
-        })
-        .collect();
-
-    let content = render(&entries, "Crate", "_No crates yet._");
-    crate::regen::emit(&content);
+    let content = say(&root, left_out, |out| {
+        render_crates(&root, &crates_dir, out)
+    })?;
     update_file_regen(
         &crates_dir.join("README.md"),
         "yidam crates-index",
@@ -65,13 +54,48 @@ pub fn crates_index(root: Option<&std::path::Path>) -> Result<()> {
     )
 }
 
-pub fn packages_index(root: Option<&std::path::Path>) -> Result<()> {
+fn render_crates(root: &Path, crates_dir: &Path, left_out: &Ignored) -> Result<String> {
+    let workspace = workspace_package(root, crates_dir, left_out);
+    let declared = declared_capabilities(root, left_out)?;
+
+    let entries: Vec<Row> = left_out
+        .keep(manifests(crates_dir, MANIFEST_DEPTH, CRATE_MANIFESTS))
+        .into_iter()
+        .filter_map(|path| {
+            let text = std::fs::read_to_string(&path).ok()?;
+            let entry = parse_cargo_manifest(&text, workspace.as_ref())?;
+            let capability = claimed_by(&declared, root, &path, &entry.name);
+            Some(Row {
+                target: link(crates_dir, &path),
+                entry,
+                capability,
+            })
+        })
+        .collect();
+
+    Ok(render(&entries, "Crate", "_No crates yet._"))
+}
+
+/// `yidam packages-index`, or with `left_out` the generator of its block: see [`say`].
+pub(super) fn packages_index(root: Option<&Path>, left_out: Option<&Ignored>) -> Result<()> {
     let root = crate::paths::resolve_root(root)?;
     let packages_dir = root.join("packages");
-    let workspace = workspace_package(&root, &packages_dir);
-    let declared = declared_capabilities(&root)?;
+    let content = say(&root, left_out, |out| {
+        render_packages(&root, &packages_dir, out)
+    })?;
+    update_file_regen(
+        &packages_dir.join("README.md"),
+        "yidam packages-index",
+        &content,
+    )
+}
 
-    let entries: Vec<Row> = manifests(&packages_dir, PACKAGE_MANIFESTS)
+fn render_packages(root: &Path, packages_dir: &Path, left_out: &Ignored) -> Result<String> {
+    let workspace = workspace_package(root, packages_dir, left_out);
+    let declared = declared_capabilities(root, left_out)?;
+
+    let entries: Vec<Row> = left_out
+        .keep(manifests(packages_dir, MANIFEST_DEPTH, PACKAGE_MANIFESTS))
         .into_iter()
         .filter_map(|path| {
             let text = std::fs::read_to_string(&path).ok()?;
@@ -80,22 +104,16 @@ pub fn packages_index(root: Option<&std::path::Path>) -> Result<()> {
                 "pyproject.toml" => parse_pyproject_manifest(&text)?,
                 _ => parse_cargo_manifest(&text, workspace.as_ref())?,
             };
-            let capability = claimed_by(&declared, &root, &path, &entry.name);
+            let capability = claimed_by(&declared, root, &path, &entry.name);
             Some(Row {
-                target: link(&packages_dir, &path),
+                target: link(packages_dir, &path),
                 entry,
                 capability,
             })
         })
         .collect();
 
-    let content = render(&entries, "Package", "_No packages yet._");
-    crate::regen::emit(&content);
-    update_file_regen(
-        &packages_dir.join("README.md"),
-        "yidam packages-index",
-        &content,
-    )
+    Ok(render(&entries, "Package", "_No packages yet._"))
 }
 
 /// One row: where it links, what its manifest says, and what declares it.
@@ -113,8 +131,8 @@ struct Row {
 /// column's claim is *nothing declares this crate*, and rendering that from a file this
 /// command could not read would be asserting a finding out of an unread file — the flattering
 /// direction to be wrong in, and the one a reader has no way to notice.
-fn declared_capabilities(root: &Path) -> Result<Manifest> {
-    match root.join(MANIFEST).exists() {
+fn declared_capabilities(root: &Path, left_out: &Ignored) -> Result<Manifest> {
+    match root.join(MANIFEST).exists() && !left_out.names(MANIFEST) {
         true => Manifest::load(root),
         false => Ok(Manifest::default()),
     }
@@ -142,14 +160,20 @@ fn claimed_by(m: &Manifest, root: &Path, manifest_path: &Path, name: &str) -> Ve
         .collect()
 }
 
-/// Every manifest the index directory holds, one level down at most.
-fn manifests(dir: &Path, names: &[&str]) -> Vec<PathBuf> {
+/// Every file of one of `names` that the index directory holds, at most `depth` levels down. A
+/// name that starts with a dot is an ending.
+pub(super) fn manifests(dir: &Path, depth: usize, names: &[&str]) -> Vec<PathBuf> {
+    let named = |name: &str| {
+        names
+            .iter()
+            .any(|n| *n == name || (n.starts_with('.') && name.ends_with(n)))
+    };
     let mut found: Vec<PathBuf> = if dir.exists() {
         walkdir::WalkDir::new(dir)
-            .max_depth(MANIFEST_DEPTH + 1)
+            .max_depth(depth.saturating_add(1))
             .into_iter()
             .filter_map(|e| e.ok())
-            .filter(|e| e.depth() > 0 && names.contains(&e.file_name().to_string_lossy().as_ref()))
+            .filter(|e| e.depth() > 0 && named(&e.file_name().to_string_lossy()))
             .map(|e| e.path().to_owned())
             .collect()
     } else {
@@ -164,8 +188,9 @@ fn manifests(dir: &Path, names: &[&str]) -> Vec<PathBuf> {
 /// A workspace root is either the virtual manifest in the index directory itself or the
 /// repository's own root manifest — both are ordinary layouts, and a member that inherits
 /// its description resolves against whichever one declares a workspace.
-fn workspace_package(root: &Path, dir: &Path) -> Option<WorkspacePackage> {
-    [dir.join("Cargo.toml"), root.join("Cargo.toml")]
+fn workspace_package(root: &Path, dir: &Path, left_out: &Ignored) -> Option<WorkspacePackage> {
+    left_out
+        .keep(vec![dir.join("Cargo.toml"), root.join(ROOT_MANIFEST)])
         .iter()
         .filter_map(|path| std::fs::read_to_string(path).ok())
         .find_map(|text| parse_workspace_package(&text))
@@ -229,7 +254,7 @@ pub struct CratesIndexArgs {
 impl CratesIndexArgs {
     /// Run `yidam crates-index` as these arguments ask.
     pub fn run(self) -> Result<()> {
-        crate::regen::reading(|| crates_index(self.root.as_deref()))
+        crate::regen::reading(|| crates_index(self.root.as_deref(), None))
     }
 }
 
@@ -243,7 +268,7 @@ pub struct PackagesIndexArgs {
 impl PackagesIndexArgs {
     /// Run `yidam packages-index` as these arguments ask.
     pub fn run(self) -> Result<()> {
-        crate::regen::reading(|| packages_index(self.root.as_deref()))
+        crate::regen::reading(|| packages_index(self.root.as_deref(), None))
     }
 }
 

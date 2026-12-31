@@ -108,6 +108,7 @@ mod graph_dotted_root;
 mod history_subdirectory;
 mod homebrew_formula;
 // The push decodes the index it sends, and the fixture writes one with arrow.
+mod ignored_files;
 #[cfg(all(feature = "vector-read", feature = "s3-vectors"))]
 mod index_push;
 mod index_verify;

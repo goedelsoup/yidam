@@ -64,7 +64,7 @@ pub use policy::{
     derived_may_push, derived_sources, may_push, named_artifacts, read_private_paths, sent_sources,
     Disposition, Named, Role,
 };
-pub(crate) use policy::{holds_content, is_private};
+pub(crate) use policy::{holds_content, is_private, PRIVATE_PATHS};
 #[cfg(feature = "tonpa")]
 pub(crate) use policy::{is_placeholder, parse_private_paths};
 pub use store::{

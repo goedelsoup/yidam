@@ -1342,8 +1342,7 @@ impl Differs {
             Self::StagedChange => "staged, and not what `yidam regen` writes from the commit",
             Self::StagedBlock => {
                 "staged with a REGEN block that is not what `yidam regen` writes from the commit. \
-                 The block was edited, or it reads a file the commit does not hold, such as an \
-                 ignored one"
+                 The block was edited, or it reads a file the commit does not hold"
             }
             Self::UnstagedChange => "changed here and not staged",
         }
@@ -2076,9 +2075,8 @@ fn settle_blocks(root: &Path) -> Result<Blocks> {
                 staged = staged_against(root, "HEAD")?;
                 // Asked of the commit again rather than assumed: a generator that reads outside
                 // the tree writes a block that is stale the moment it is written, which is
-                // #895's defect. A block stale in this checkout alone is none of that. It reads
-                // what git ignores here, or lacks what a sparse checkout leaves out, and what is
-                // merged is the commit's.
+                // #895's defect. A block stale in this checkout alone is none of that. It lacks
+                // what a sparse checkout leaves out, and what is merged is the commit's.
                 stale = match head.others_stale(&others) {
                     true => stale_here()?,
                     false => Vec::new(),
@@ -2346,20 +2344,6 @@ fn merge_refuses(root: &Path, refreshed: &[String]) -> Result<Vec<MergeRefuses>>
     Ok(out)
 }
 
-/// What is built under `.yidam/`, as patterns below it that the scaffold's `.gitignore` names too.
-///
-/// `.crates*` is cargo's record of the install that wrote `bin` (#2919).
-const BUILT: [&str; 8] = [
-    "*.DS_Store",
-    ".crates*",
-    "bin",
-    "bundle.yiz",
-    "embeddings",
-    "index",
-    "tonpa",
-    "vault",
-];
-
 /// The largest untracked file looked at, in bytes. Each one is copied, and what a block reads is
 /// text a person wrote.
 const READ_WHOLE: u64 = 1024 * 1024;
@@ -2370,19 +2354,9 @@ const READ_WHOLE: u64 = 1024 * 1024;
 /// leaves out costs its name and nothing else (#2919). It leaves out one over [`READ_WHOLE`], one
 /// that cannot be opened, and what an untracked repository holds, which git names by its folder.
 ///
-/// Of those `git` ignores, only what is under `.yidam/` and is not something yidam builds there.
-/// An ignored node is counted like any other, and "commit it" is not what to do about a dependency
-/// `yidam tonpa install` unpacked.
+/// None that git ignores is listed, because no block reads one (#3232).
 fn untracked_candidates(root: &Path) -> Result<Vec<String>> {
-    let args = ["ls-files", "--others", "--exclude-standard"];
-    let mut others = listed(root, &args)?;
-    let ignored = crate::git::Git::new(root)
-        .args(args)
-        .arg("--ignored")
-        .paths([".yidam"])
-        .patterns(BUILT.iter().map(|name| format!(":(exclude).yidam/{name}")))
-        .nul_fields()?;
-    others.extend(ignored);
+    let mut others = listed(root, &["ls-files", "--others", "--exclude-standard"])?;
     others.retain(|p| {
         let at = root.join(p);
         let small = std::fs::metadata(&at).is_ok_and(|m| m.is_file() && m.len() <= READ_WHOLE);

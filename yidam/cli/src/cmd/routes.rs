@@ -24,6 +24,8 @@ use serde::Deserialize;
 use std::fmt::Write as _;
 use std::path::Path;
 
+use super::regen::say;
+use crate::ignored::Ignored;
 use crate::regen::update_file_regen;
 
 /// Where the routes are read from, relative to the repository root.
@@ -65,19 +67,19 @@ struct Entry {
     gloss: Option<String>,
 }
 
-pub fn routes(root: Option<&Path>) -> Result<()> {
+/// `yidam routes`, or with `left_out` the generator of its block: see [`say`].
+pub(super) fn routes(root: Option<&Path>, left_out: Option<&Ignored>) -> Result<()> {
     let root = crate::paths::resolve_root(root)?;
-    let content = block(&root)?;
-    crate::regen::emit(&content);
+    let content = say(&root, left_out, |out| block(&root, out))?;
     // A literal: `every_generator_in_the_crate_is_listed` reads call sites for the name they
     // write, and a constant is invisible to it.
     update_file_regen(&root.join("AGENTS.md"), "yidam routes", &content)
 }
 
 /// The block's content for this repository.
-pub(crate) fn block(root: &Path) -> Result<String> {
+pub(crate) fn block(root: &Path, left_out: &Ignored) -> Result<String> {
     let path = root.join(VENDORED);
-    if !path.exists() {
+    if !path.exists() || left_out.names(VENDORED) {
         return Ok(format!(
             "_No `{VENDORED}` in this repository's vendored prelude. Re-vendor \
              (`mise run yidam-vendor-update`), then run `yidam routes`._"
@@ -147,7 +149,7 @@ pub struct RoutesArgs {
 impl RoutesArgs {
     /// Run `yidam routes` as these arguments ask.
     pub fn run(self) -> Result<()> {
-        crate::regen::reading(|| routes(self.root.as_deref()))
+        crate::regen::reading(|| routes(self.root.as_deref(), None))
     }
 }
 
@@ -265,7 +267,7 @@ mod tests {
     #[test]
     fn an_absent_routes_file_says_what_to_do() {
         let tmp = tempfile::tempdir().unwrap();
-        let text = block(tmp.path()).unwrap();
+        let text = block(tmp.path(), &Ignored::default()).unwrap();
         assert!(text.contains("yidam-vendor-update"), "{text}");
     }
 }

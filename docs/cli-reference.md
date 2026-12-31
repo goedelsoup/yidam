@@ -1415,6 +1415,18 @@ squash merge gives the same tree a new date, and so could change the count. The 
 holds the number of sources only. `yidam status` still prints the count, and `yidam status --format
 json` carries it as `catalog_expired`. `doctor`, `due` and `lint`'s `catalog-expired` report it too.
 
+A file git ignores broke it a fourth way. It is in one checkout and in no commit. A block that counted
+one passed there and failed in every clone. `yidam regen --commit` committed the wrong count.
+A block now leaves out every file git ignores. It does not matter which rule says so: one in a
+`.gitignore`, in `.git/info/exclude` or in your global ignore file. A settings file that git ignores,
+such as `.yidam/config.toml`, is read as if it were absent. A tracked file is never ignored, even
+where a rule matches it. An untracked file that no rule matches still counts.
+
+Only the blocks leave it out. `lint`, `graph-check` and every query read the file. So does a report
+such as `yidam status`, which can then print more nodes than its block says. Two cases leave out
+nothing. One is a folder outside any git repository. The other is a corpus that git ignores
+whole and tracks no file of. No clone has one to compare.
+
 Depth is the other half. `genesis` reads the repository's first commit, which a shallow clone does
 not have. Git names the boundary commit a root instead. `yidam regen` refuses in a shallow clone
 rather than writing that date. Check out with `fetch-depth: 0`, or run `git fetch --unshallow`.

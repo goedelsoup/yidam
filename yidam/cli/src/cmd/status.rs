@@ -124,23 +124,29 @@ struct StatusReport {
 /// why that now reports `unknown` instead of a date it invented, and
 /// [`crate::cmd::regen`] is where the gate refuses rather than gating a value it cannot compute.
 pub fn status(root: Option<&std::path::Path>, format: crate::report::Format) -> Result<()> {
-    let root = crate::paths::resolve_root(root)?;
-    status_from(&Corpus::open(&root), format, false)
-}
-
-pub(crate) fn status_from(
-    read: &Corpus,
-    format: crate::report::Format,
-    retain: bool,
-) -> Result<()> {
-    // Under `--check` nothing is printed, and the block does not hold the count.
-    let today = (format.is_json() || crate::regen::printing()).then(crate::dates::today_days);
-    let said = render(read, format, retain, today)?;
+    let read = Corpus::open(&crate::paths::resolve_root(root)?);
+    let said = render(&read, format, false, Some(crate::dates::today_days()))?;
     if let Some(report) = said.report {
         return crate::report::emit(read.root(), report);
     }
     crate::regen::emit(&said.line);
-    update_file_regen(&read.root().join("README.md"), "yidam status", &said.block)
+    let block = super::regen::beside(&read, said.block, |c| {
+        Ok(render(c, format, false, None)?.block)
+    })?;
+    write_block(&read, &block)
+}
+
+/// The generator of the block, over the corpus `regen` reads the others from.
+pub(crate) fn status_from(read: &Corpus) -> Result<()> {
+    // Under `--check` nothing is printed, and the block does not hold the count.
+    let today = crate::regen::printing().then(crate::dates::today_days);
+    let said = render(read, crate::report::Format::Text, true, today)?;
+    crate::regen::emit(&said.line);
+    write_block(read, &said.block)
+}
+
+fn write_block(read: &Corpus, block: &str) -> Result<()> {
+    update_file_regen(&read.root().join("README.md"), "yidam status", block)
 }
 
 /// What [`status`] says, before any of it is printed or written.
@@ -197,7 +203,10 @@ fn render(
                 None => 0,
             };
 
-            let mode = crate::projection::mode(root)?;
+            let mode = match read.left_out().names(crate::config::FILE) {
+                true => Default::default(),
+                false => crate::projection::mode(root)?,
+            };
             let genesis = match mode.generated_by() {
                 None => Some(genesis_date(root)),
                 Some(_) => None,

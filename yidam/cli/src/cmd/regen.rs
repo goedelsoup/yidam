@@ -4,9 +4,104 @@ use anyhow::{Context, Result};
 use std::fmt::Write as _;
 
 use super::{build, native_skills};
+use crate::corpus::Corpus;
+use crate::ignored::Ignored;
 use crate::walk::OWN_FILES;
 
 mod resolve;
+
+/// The files of the repository at `root` that git ignores, of those a block is generated from
+/// (#3232).
+///
+/// What is asked about is what [`READS`] says a generator reads, and the settings beside it. A
+/// folder outside `.yidam/` and `.agents/` may hold a program and all it was built from, so there
+/// only the files a generator would open are named. Git lists what it is asked about, and would
+/// otherwise walk every `node_modules/` under `packages/` to say that it is ignored.
+pub(super) fn ignored(root: &std::path::Path) -> Result<Ignored> {
+    let mut wanted: Vec<String> = SETTINGS.iter().map(|s| s.to_string()).collect();
+    for dir in READS.iter().flat_map(|r| r.dirs) {
+        if dir.path.starts_with('.') {
+            wanted.push(dir.path.to_string());
+        } else {
+            let found = build::manifests(&root.join(dir.path), dir.depth, dir.names);
+            wanted.extend(found.iter().map(|p| crate::paths::rel_to(root, p)));
+        }
+    }
+    wanted.sort_unstable();
+    wanted.dedup();
+    Ignored::among(root, &wanted)
+}
+
+/// What a generator reads beside what it lists: settings that change what a block says.
+const SETTINGS: &[&str] = &[
+    build::ROOT_MANIFEST,
+    crate::capabilities::MANIFEST,
+    crate::config::FILE,
+    crate::vault::PRIVATE_PATHS,
+    ".yidam/index.lock",
+];
+
+/// [`ignored`], for a report command. It prints its answer without this, so where git cannot say
+/// it goes on, and only its word on a stale block may be wrong.
+pub(super) fn for_report(root: &std::path::Path) -> Ignored {
+    ignored(root).unwrap_or_else(|why| {
+        crate::stderr::log_line!(
+            "warning: git could not be asked which files it ignores, so a block is compared with \
+             all of them: {why:#}"
+        );
+        Ignored::default()
+    })
+}
+
+/// Print what a generator says, and hand back the text of its block (#3232).
+///
+/// `render` answers for the files here less those it is given. With `left_out` this is `yidam
+/// regen`, which prints the block it writes. Without it this is the generator run as a command:
+/// that prints an answer about every file here, ignored or not, and the block it is compared with
+/// is still the one `regen` would write.
+pub(super) fn say(
+    root: &std::path::Path,
+    left_out: Option<&Ignored>,
+    render: impl Fn(&Ignored) -> Result<String>,
+) -> Result<String> {
+    let said = render(left_out.unwrap_or(&Ignored::default()))?;
+    crate::regen::emit(&said);
+    if left_out.is_some() {
+        return Ok(said);
+    }
+    match for_report(root) {
+        out if out.is_empty() => Ok(said),
+        out => render(&out),
+    }
+}
+
+/// [`say`], for a generator that reads a corpus. `read` is the one `regen` opened for its blocks,
+/// or with `report` the whole one.
+pub(super) fn say_of(
+    read: &Corpus,
+    report: bool,
+    render: impl Fn(&Corpus) -> Result<String>,
+) -> Result<String> {
+    let said = render(read)?;
+    crate::regen::emit(&said);
+    match report {
+        true => beside(read, said, render),
+        false => Ok(said),
+    }
+}
+
+/// The block that goes with a report over the whole corpus, where `said` is what `render` makes
+/// of that. A second reading is made only where git ignores a file of the corpus.
+pub(super) fn beside(
+    read: &Corpus,
+    said: String,
+    render: impl FnOnce(&Corpus) -> Result<String>,
+) -> Result<String> {
+    match for_report(read.root()) {
+        out if out.touches_corpus() => render(&Corpus::for_blocks(read.root(), out)),
+        _ => Ok(said),
+    }
+}
 
 /// A named generator: the block's name, and the function behind it.
 ///
@@ -25,36 +120,50 @@ type Generator = (&'static str, fn(&mut Batch) -> Result<()>);
 /// ownership of the loaded vectors for its query graph.
 struct Batch<'a> {
     root: Option<&'a std::path::Path>,
-    corpus: Option<crate::corpus::Corpus>,
+    /// What git ignores, asked once for the pass and by the first generator that needs it.
+    left_out: Option<Ignored>,
+    corpus: Option<Corpus>,
     /// The corpus of a caller that reads it too, in place of one opened here (#2701). Count
     /// builds its graph from a corpus it owns, so beside a lent one it opens its own, and
-    /// only where a `count` block exists.
-    lent: Option<&'a crate::corpus::Corpus>,
+    /// only where a `count` block exists. Where git ignores a file of the corpus the lent one is
+    /// not used, since it holds that file.
+    lent: Option<&'a Corpus>,
 }
 impl<'a> Batch<'a> {
     fn new(root: Option<&'a std::path::Path>) -> Self {
         Self {
             root,
+            left_out: None,
             corpus: None,
             lent: None,
         }
     }
-    fn lent(read: &'a crate::corpus::Corpus) -> Self {
+    fn lent(read: &'a Corpus) -> Self {
         Self {
             root: Some(read.root()),
+            left_out: None,
             corpus: None,
             lent: Some(read),
         }
     }
-    fn read(&mut self) -> Result<&crate::corpus::Corpus> {
-        if let Some(read) = self.lent {
+    fn left_out(&mut self) -> Result<&Ignored> {
+        if self.left_out.is_none() {
+            let root = crate::paths::resolve_root(self.root)?;
+            self.left_out = Some(ignored(&root)?);
+        }
+        Ok(self.left_out.get_or_insert_default())
+    }
+    fn read(&mut self) -> Result<&Corpus> {
+        let left_out = self.left_out()?.clone();
+        // The lender's holds every file, and a block may hold none that git ignores.
+        if let Some(read) = self.lent.filter(|_| !left_out.touches_corpus()) {
             return Ok(read);
         }
-        if let Some(ref read) = self.corpus {
-            return Ok(read);
+        if self.corpus.is_none() {
+            let root = crate::paths::resolve_root(self.root)?;
+            self.corpus = Some(Corpus::for_blocks(&root, left_out));
         }
-        let root = crate::paths::resolve_root(self.root)?;
-        Ok(self.corpus.insert(crate::corpus::Corpus::open(&root)))
+        self.corpus.as_ref().context("a corpus was just opened")
     }
 }
 
@@ -78,46 +187,64 @@ impl<'a> Batch<'a> {
 const GENERATORS: &[Generator] = &[
     // Text, always. These write REGEN blocks into markdown; `--format json` is a
     // reporting mode and has nothing to regenerate.
-    ("status", |batch| {
-        super::status::status_from(batch.read()?, crate::report::Format::Text, true)
-    }),
+    ("status", |batch| super::status::status_from(batch.read()?)),
     ("open-questions", |batch| {
-        super::corpus::open_questions_from(batch.read()?, crate::report::Format::Text)
+        super::corpus::open_questions_from(batch.read()?, false)
     }),
     ("corpus-index", |batch| {
-        super::corpus::corpus_index_from(batch.read()?, crate::report::Format::Text)
+        super::corpus::corpus_index_from(batch.read()?, false)
     }),
     ("index-status", |batch| {
         super::index_status(batch.root, crate::report::Format::Text)
     }),
     ("catalog-audit", |batch| {
-        super::catalog::audit::catalog_audit_from(batch.read()?, crate::report::Format::Text)
+        super::catalog::audit::catalog_audit_from(batch.read()?, false)
     }),
-    ("agents-index", |batch| super::agents_index(batch.root)),
-    ("skills-index", |batch| super::skills_index(batch.root)),
+    ("agents-index", |batch| {
+        super::registry::agents_index(batch.root, Some(batch.left_out()?))
+    }),
+    ("skills-index", |batch| {
+        super::registry::skills_index(batch.root, Some(batch.left_out()?))
+    }),
     // The only one that writes files as well as its block: an entry under `.agents/skills/` for
     // each built skill (#2562). A repository without that block is its own no-op.
-    ("native-skills", |batch| super::native_skills(batch.root)),
-    ("crates-index", |batch| super::crates_index(batch.root)),
-    ("packages-index", |batch| super::packages_index(batch.root)),
+    ("native-skills", |batch| {
+        super::native_skills::native_skills(batch.root, Some(batch.left_out()?))
+    }),
+    ("crates-index", |batch| {
+        super::build::crates_index(batch.root, Some(batch.left_out()?))
+    }),
+    ("packages-index", |batch| {
+        super::build::packages_index(batch.root, Some(batch.left_out()?))
+    }),
     ("bundle-status", |batch| super::bundle_status(batch.root)),
     // The gate table, from `.github/workflows/ci.yml` (#1066). The sentence it replaces was
     // hand-maintained in three files of the reporting corpus and wrong in all three.
-    ("gates", |batch| super::gates(batch.root)),
+    ("gates", |batch| {
+        super::gates::gates(batch.root, Some(batch.left_out()?))
+    }),
     // The reading routes, into `AGENTS.md` (RFC-0039, #972). That file is installed once at
     // genesis, and of sixteen route lines the template added later, two reached a derivation.
-    ("routes", |batch| super::routes(batch.root)),
+    ("routes", |batch| {
+        super::routes::routes(batch.root, Some(batch.left_out()?))
+    }),
     // `vault-status` and `decisions-log` were generators that this list did not name (#831),
     // so `yidam regen` did not populate their blocks and `--check` did not report them stale.
     // In the corpus that reported it, the vault block held its "run this to populate"
     // placeholder from genesis through sixty-two phases — it went from empty to *wrong* the
     // day a vault was declared, and no gate had an opinion either way.
-    ("vault-status", |batch| super::vault_status(batch.root)),
-    ("decisions-log", |batch| super::decisions_log(batch.root)),
+    ("vault-status", |batch| {
+        super::vault::vault_status(batch.root, Some(batch.left_out()?))
+    }),
+    ("decisions-log", |batch| {
+        super::decisions::decisions_log(batch.root, Some(batch.left_out()?))
+    }),
     // The declaration a corpus makes about its own practice, into the file an agent reads
     // at session start. Regenerated rather than hand-copied: a hand-copied declaration is
     // one re-vendor away from being silently wrong.
-    ("kuten", |batch| super::kuten::block(batch.root)),
+    ("kuten", |batch| {
+        super::kuten::block(batch.root, Some(batch.left_out()?))
+    }),
     // What this corpus has practiced, into `PRACTICE.md` — a document, regenerated rather
     // than authored (#287). A repository keeping no `PRACTICE.md` has opted out, and the
     // generator is its own no-op there, before `update_file_regen`'s.
@@ -127,12 +254,15 @@ const GENERATORS: &[Generator] = &[
     // command is `yidam count <query>` and answers each with a number (RFC-0043). A repository
     // with no such block is its own no-op, which is every repository the day this lands.
     (super::count::NAME, |batch| {
-        super::count::block_from(batch.root, batch.corpus.take())
+        let root = crate::paths::resolve_root(batch.root)?;
+        let read = batch.corpus.take();
+        super::count::block_from(&root, read, batch.left_out()?)
     }),
     // The other: blocks whose command is `yidam signal …`, in markdown and in node files,
     // answered from the signal tables in `.yidam/computed/` (RFC-0058).
     (super::signal::NAME, |batch| {
-        super::signal::block(batch.root)
+        let root = crate::paths::resolve_root(batch.root)?;
+        super::signal::block(&root, batch.left_out()?)
     }),
 ];
 
@@ -294,7 +424,7 @@ pub(crate) fn stale_blocks(
 /// take this one, so one run reads it once (#2701). Nothing is written in check mode, which
 /// is what lets a corpus the caller goes on reading be lent here.
 pub(crate) fn stale_blocks_from(
-    read: &crate::corpus::Corpus,
+    read: &Corpus,
     carrier: crate::regen::Carrier,
 ) -> Result<Vec<crate::regen::Stale>> {
     stale_over(GENERATORS.iter().collect(), Batch::lent(read), carrier)
@@ -1048,6 +1178,21 @@ fn generate_fold(tree: &std::path::Path, landing: &[(String, Vec<u8>)]) -> Resul
     for (rel, bytes) in landing {
         let path = crate::staged::make_way(tree, rel)?;
         std::fs::write(&path, bytes).with_context(|| format!("writing {}", path.display()))?;
+    }
+    // The commit will hold what lands even where a rule matches it, and is what the blocks are
+    // generated for. Git keeps a file it was told of, so it is told of those.
+    let ignored = ignored(tree)?;
+    let landed: Vec<&str> = landing
+        .iter()
+        .map(|(rel, _)| rel.as_str())
+        .filter(|rel| ignored.names(rel))
+        .collect();
+    if !landed.is_empty() {
+        crate::git::Git::new(tree)
+            .args(["add", "--force", "--intent-to-add"])
+            .paths(landed)
+            .run()
+            .context("staging what lands in the scratch checkout")?;
     }
     let stale = stale_blocks(Some(tree), crate::regen::Carrier::Next)?;
     if stale.is_empty() {

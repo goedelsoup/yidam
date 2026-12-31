@@ -134,7 +134,7 @@ pub use bench::questions::{
 };
 pub use bench::scaling::{config as scaling_config, SynthCorpus, SynthNode};
 pub use bench::{parse_goals as parse_bench_goals, Goal as BenchGoal, GoalSet as BenchGoalSet};
-pub use build::{crates_index, packages_index, CratesIndexArgs, PackagesIndexArgs};
+pub use build::{CratesIndexArgs, PackagesIndexArgs};
 pub use bundle::BundleArgs;
 pub use catalog::args::CatalogFetchArgs;
 pub use catalog::{CatalogArgs, CatalogAuditArgs, CatalogExtractArgs, CatalogProfileArgs};
@@ -146,7 +146,7 @@ pub use corpus::{CorpusIndexArgs, OpenQuestionsArgs};
 pub use count::CountArgs;
 pub use covers::CoversArgs;
 pub use cycle::{CycleArgs, CYCLE_SOURCES};
-pub use decisions::{decisions_log, DecisionsLogArgs};
+pub use decisions::DecisionsLogArgs;
 pub use derive::DeriveArgs;
 pub use diff::DiffArgs;
 pub use doctor::DoctorArgs;
@@ -155,7 +155,7 @@ pub use embed::EmbedArgs;
 pub use estimate::EstimateArgs;
 pub use export::{ExportArgs, ExportOptions};
 pub use fit::FitArgs;
-pub use gates::{gates, GatesArgs};
+pub use gates::GatesArgs;
 pub use graph::{GraphArgs, NeighborsArgs};
 pub use hook::{HookArgs, HookEvent};
 pub use index::IndexArgs;
@@ -169,7 +169,7 @@ pub use lint::args::LintArgs;
 pub use lint::questions::at_root as question_set_checks;
 pub use lint::{Check as LintCheck, Violation as LintViolation, LINT_SEVERITIES};
 pub use lsp::serve_lsp;
-pub use routes::{routes, RoutesArgs};
+pub use routes::RoutesArgs;
 
 pub use cluster::builtin::BUILTINS as CLUSTER_BUILTINS;
 pub use cluster::ClusterArgs;
@@ -192,14 +192,14 @@ pub use regen::generator_names as regen_generator_names;
 pub use import::ImportArgs;
 pub use migrate::MigrateArgs;
 pub use model::ModelArgs;
-pub use native_skills::{native_skills, NativeSkillsArgs};
+pub use native_skills::NativeSkillsArgs;
 pub use policy::PolicyArgs;
 pub use record::RecordArgs;
 pub(crate) use regen::{
     carries_a_block, fold_for, stale_blocks, stale_blocks_from, unclaimed_blocks,
     unclaimed_blocks_at, Refreshed, RegenFailed,
 };
-pub use registry::{agents_index, skills_index, AgentsIndexArgs, SkillsIndexArgs};
+pub use registry::{AgentsIndexArgs, SkillsIndexArgs};
 pub use rename::RenameArgs;
 pub use replay::ReplayArgs;
 pub use retrieve::RetrieveArgs;
@@ -216,7 +216,7 @@ pub use status::{index_status, IndexStatusArgs, StatusArgs};
 pub(crate) use status::{index_status_data, index_status_from};
 #[cfg(feature = "tonpa")]
 pub use tonpa::TonpaArgs;
-pub use vault::{vault_status, VaultArgs, VaultStatusArgs};
+pub use vault::{VaultArgs, VaultStatusArgs};
 pub use vendor::VendorArgs;
 pub use vocabulary::{VocabularyArgs, COMMIT_KINDS};
 pub use web::{bundle_status, BundleStatusArgs};

@@ -7,6 +7,7 @@
 use std::path::Path;
 
 use super::{load_decisions, Corpus};
+use crate::ignored::Ignored;
 use crate::parse::parse_frontmatter;
 use crate::walk::walk_md_files;
 
@@ -115,8 +116,9 @@ pub(crate) fn records(decisions_dir: &Path) -> Vec<crate::corpus::DecisionRecord
     load_decisions(root, decisions_dir)
 }
 
-pub(crate) fn render_decisions_log(decisions_dir: &Path) -> String {
-    let decisions = records(decisions_dir);
+pub(crate) fn render_decisions_log(decisions_dir: &Path, left_out: &Ignored) -> String {
+    let mut decisions = records(decisions_dir);
+    decisions.retain(|d| !left_out.holds(&decisions_dir.join(d.filename())));
     if decisions.is_empty() {
         return "_No decisions recorded yet._".to_string();
     }
@@ -180,8 +182,8 @@ impl SkillStatus {
     }
 }
 
-pub(crate) fn render_skills_index(skills_dir: &Path) -> String {
-    let skills = walk_md_files(skills_dir);
+pub(crate) fn render_skills_index(skills_dir: &Path, left_out: &Ignored) -> String {
+    let skills = left_out.keep(walk_md_files(skills_dir));
     if skills.is_empty() {
         return "_No domain-specific skills yet._".to_string();
     }
@@ -383,7 +385,7 @@ pub(crate) mod tests {
         for (file, text) in skills {
             std::fs::write(dir.path().join(file), text).unwrap();
         }
-        render_skills_index(dir.path())
+        render_skills_index(dir.path(), &Ignored::default())
     }
 
     /// The four answers, each in its own row, and the count above them adding up to the rows.
@@ -471,7 +473,10 @@ pub(crate) mod tests {
     fn the_decisions_log_lists_each_record_by_its_name_in_filename_order() {
         let tmp = tempfile::tempdir().unwrap();
         let dir = tmp.path().join(".yidam/decisions");
-        assert_eq!(render_decisions_log(&dir), "_No decisions recorded yet._");
+        assert_eq!(
+            render_decisions_log(&dir, &Ignored::default()),
+            "_No decisions recorded yet._"
+        );
 
         std::fs::create_dir_all(&dir).unwrap();
         for (file, text) in [
@@ -482,7 +487,7 @@ pub(crate) mod tests {
             std::fs::write(dir.join(file), text).unwrap();
         }
         assert_eq!(
-            render_decisions_log(&dir),
+            render_decisions_log(&dir, &Ignored::default()),
             "| Decision | Summary |\n|---|---|\n\
              | [0001-alpha](0001-alpha.yml) | Alpha first |\n\
              | [adopt-beta](0002-beta.yml) | Beta wins |\n\

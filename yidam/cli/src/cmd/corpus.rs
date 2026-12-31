@@ -1,5 +1,6 @@
 use anyhow::Result;
 
+use super::regen::say_of;
 use crate::corpus::graph_check::{graph_check_data, render_graph_check_text, GraphCheckReport};
 use crate::corpus::views::{render_corpus_index, slash_path};
 use crate::corpus::Corpus;
@@ -15,7 +16,7 @@ pub(crate) mod args;
 /// lands, and neither may assume the other's depth.
 pub(crate) fn render_open_questions(corpus: &Corpus) -> String {
     let root = corpus.root();
-    let fields = crate::claims::ClaimFields::load(corpus.dir());
+    let fields = crate::claims::ClaimFields::from_classes(corpus.classes());
     // Owed entries first, then the unanswerable ones under their own heading (RFC-0061 §2.5).
     // The grouping is presentation only: `--format json` keeps one list in today's order.
     let (mut items, mut terminal) = (Vec::new(), Vec::new());
@@ -75,7 +76,8 @@ pub(crate) fn render_open_questions(corpus: &Corpus) -> String {
     // own questions rather than mixed into them. An ask is open on the far side, and an
     // undecided claim here is not the same thing. A repository with no open asks renders
     // exactly what it rendered before, so no README churns on the upgrade.
-    let asks = open_asks(root);
+    let mut asks = open_asks(root);
+    asks.retain(|a| !corpus.left_out().names(&a.ask));
     if !asks.is_empty() {
         out.push_str("\n\nAsked of the corpora this one depends on:\n\n");
         let lines: Vec<String> = asks
@@ -322,19 +324,18 @@ pub(crate) fn open_questions_data(corpus: &Corpus) -> OpenQuestionsReport {
 }
 
 pub fn corpus_index(root: Option<&std::path::Path>, format: crate::report::Format) -> Result<()> {
-    let root = crate::paths::resolve_root(root)?;
-    corpus_index_from(&Corpus::open(&root), format)
+    let read = Corpus::open(&crate::paths::resolve_root(root)?);
+    if format.is_json() {
+        return crate::report::emit(read.root(), corpus_index_data(&read));
+    }
+    corpus_index_from(&read, true)
 }
 
-pub(crate) fn corpus_index_from(read: &Corpus, format: crate::report::Format) -> Result<()> {
-    let root = read.root();
-    if format.is_json() {
-        return crate::report::emit(root, corpus_index_data(read));
-    }
+/// The generator of the block, over the corpus it is given: see [`say_of`].
+pub(crate) fn corpus_index_from(read: &Corpus, report: bool) -> Result<()> {
     // Prefix "": the README this writes to sits in `corpus/`, so a row's path relative
     // to `corpus/` is already the link a reader's client resolves.
-    let content = render_corpus_index("", read);
-    crate::regen::emit(&content);
+    let content = say_of(read, report, |c| Ok(render_corpus_index("", c)))?;
     update_file_regen(
         &read.dir().join("README.md"),
         "yidam corpus-index",
@@ -343,18 +344,21 @@ pub(crate) fn corpus_index_from(read: &Corpus, format: crate::report::Format) ->
 }
 
 pub fn open_questions(root: Option<&std::path::Path>, format: crate::report::Format) -> Result<()> {
-    let root = crate::paths::resolve_root(root)?;
-    open_questions_from(&Corpus::open(&root), format)
+    let read = Corpus::open(&crate::paths::resolve_root(root)?);
+    if format.is_json() {
+        return crate::report::emit(read.root(), open_questions_data(&read));
+    }
+    open_questions_from(&read, true)
 }
 
-pub(crate) fn open_questions_from(read: &Corpus, format: crate::report::Format) -> Result<()> {
-    let root = read.root();
-    if format.is_json() {
-        return crate::report::emit(root, open_questions_data(read));
-    }
-    let content = render_open_questions(read);
-    crate::regen::emit(&content);
-    update_file_regen(&root.join("README.md"), "yidam open-questions", &content)
+/// The generator of the block, over the corpus it is given: see [`say_of`].
+pub(crate) fn open_questions_from(read: &Corpus, report: bool) -> Result<()> {
+    let content = say_of(read, report, |c| Ok(render_open_questions(c)))?;
+    update_file_regen(
+        &read.root().join("README.md"),
+        "yidam open-questions",
+        &content,
+    )
 }
 
 pub fn graph_check(
