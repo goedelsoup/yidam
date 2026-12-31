@@ -52,7 +52,8 @@ repositories. Each one says what to do where it does.
   (#3193).
 - **You publish claim counts, or write tags in comments, links or citations.** Those tags no longer
   count. A qualified `[open — …]` is now an open question (#3340).
-- **You installed yidam with Homebrew.** The tap is now `rigpai/tap` (#3278).
+- **You installed yidam with Homebrew.** `brew upgrade yidam` stops until you run two commands once.
+  The tap is now `rigpai/tap` (#3278).
 - **A script of yours calls `gh attestation verify --repo`.** The repository is now `rigpai/yidam`, and
   an older release needs `--owner goedelsoup` (#3276).
 - **People on your repository use different yidam releases.** From this release on, an
@@ -224,18 +225,19 @@ You have nothing to change. All three files keep the format they had.
 
 ### The Homebrew tap is `rigpai/tap`
 
-**This affects anyone who installed yidam with Homebrew (#3278).** The install line is now
-`brew install rigpai/tap/yidam`. The tap moved with the repository, from `goedelsoup/tap`.
+**This affects anyone who installed yidam with Homebrew before the move (#3278).** The tap moved with
+the repository, from `goedelsoup/tap`. Homebrew renames it on your next `brew update`, but does not
+trust the new name. Until you do the step below, `brew upgrade yidam` stops with
+`Refusing to load formula`.
 
-An install from the old tap keeps updating while GitHub redirects the old address.
-
-**What to do.** Move to the new tap when it suits you:
+**What to do.** Run this once, in this order:
 
 ```sh
-brew uninstall yidam
-brew untap goedelsoup/tap
+brew update
 brew install rigpai/tap/yidam
 ```
+
+It trusts that one formula and upgrades yidam. After that, `brew upgrade yidam` works again.
 
 ### The repository is `rigpai/yidam`
 

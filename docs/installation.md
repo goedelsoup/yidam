@@ -49,6 +49,7 @@ brew install rigpai/tap/yidam
 ```
 
 Use `brew upgrade yidam` to update the CLI on macOS or Linux.
+If it stops with `Refusing to load formula`, [name the new tap once](upgrading.md#cliv0390).
 
 **On Linux, the formula needs glibc 2.39.** It installs the default build, whatever your glibc.
 On glibc 2.35 to 2.38, use [the install script](#the-install-script) instead.
