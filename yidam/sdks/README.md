@@ -41,12 +41,14 @@ Rust and Python, camelCase in TypeScript, and `cls` for `class` in Python.
 yidam/sdks/
   README.md               ← this document
   spec/                   ← formal specifications (Dafny, LEAN 4)
+    fixtures.py           ← generate executable Dafny examples
     graph.dfy             ← marker and commit models, update_regen correctness
     sangha.dfy            ← resolution soundness (Articles III and V)
     Core.lean             ← type-theoretic corpus + resolution model
     lakefile.lean         ← the Lake package `lake build Yidam` compiles
     lean-toolchain        ← elan's pin, and the only one
   parity/                 ← cross-language fixtures
+    dafny.json            ← outputs of spec/fixtures.py for all three SDKs
     fixtures/             ← one directory per function, one TOML file per case
     mcp/                  ← the MCP tool contract (see parity/mcp/README.md)
     README.md             ← the parity contract and how to add cases
@@ -244,9 +246,9 @@ CommitEvent
 `classify_commit` is total. A verb in the operational set is `Operational`. Every other verb,
 and a message with no `: `, is `Epistemic`. The operational verbs are the
 `OPERATIONAL_VERBS` constant in each SDK, and the recognised epistemic verbs are
-`EPISTEMIC_VERBS`. Both match the two verb sets in `graph.dfy` today, and nothing checks
-that. `is_recognized_verb` says whether a verb is
-in either set, which is the question `classify_commit` does not ask.
+`EPISTEMIC_VERBS`. The Dafny examples check classification and recognition for every
+verb in the model and selected unknowns. They cannot exclude additional SDK-only
+verbs. `is_recognized_verb` checks membership in either set.
 
 ### Marker types
 
@@ -263,7 +265,8 @@ Fault = OpenArrowMissing | CloseTagMissing | ClosedOnAnothersTag
 ```
 
 `RegenSpan` carries offsets into the text: bytes in Rust, UTF-16 code units in TypeScript,
-code points in Python. No fixture asserts an offset. See RFC-0043.
+code points in Python. The Dafny examples compare positions after converting them to
+code points in the original text. See RFC-0043.
 
 ### Reference types
 
@@ -319,7 +322,7 @@ parity functions, and `compose_embed_text` is what the fixtures grade.
 ## Formal specification
 
 Some invariants are worth proving rather than testing. `mise run verify` checks them. It
-needs Dafny and `lake` (through elan) on the path.
+uses Python 3 and `lake` (through elan). Mise provisions Dafny for this task.
 
 **The specs' `CorpusNode` is historical.** `graph.dfy` and `Core.lean` define it as a path, a title,
 a list of claims and a list of links. That is the Markdown node model, which the SDKs no longer have
@@ -330,9 +333,11 @@ not use it.
 ### Dafny (`spec/graph.dfy`, `spec/sangha.dfy`)
 
 `graph.dfy` models `scan_markers`, `parse_markers`, `update_regen` and the commit
-classifier, and proves properties of the models. Dafny cannot see the Rust, so what is proved
-is the model. The parity fixtures check the three runtimes against each other, and the model
-is short and transcribed so a reader can compare it to `markers.rs`.
+classifier, and proves properties of the models. The proofs cover the models.
+[Executable examples](parity/README.md#executable-dafny-examples) check the three
+SDKs against those models on specific inputs. `mise run verify` checks that
+`parity/dafny.json` still matches the output of `spec/fixtures.py`. The SDK suites
+read that file during `mise run parity` without invoking a prover.
 
 - **`UpdateRegenSpec`.** Everything outside the bodies of the blocks named `command` is
   unchanged. Every such block holds exactly `new_content`. The scan of the result reads the
@@ -737,7 +742,7 @@ tools that depend on another.
 
 ### Fixture format
 
-Each fixture is a TOML file under `parity/fixtures/<function>/`, with the function name, a
+Each hand-written fixture is a TOML file under `parity/fixtures/<function>/`, with the function name, a
 description, an input and the expected canonical output:
 
 ```toml

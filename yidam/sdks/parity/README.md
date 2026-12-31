@@ -4,6 +4,50 @@ Cross-language fixture suite for the parity functions all three SDKs must implem
 identically. Adding a new function to the parity surface without a fixture in this directory
 is a build error — `mise run parity` enforces it before running any SDK tests.
 
+## Executable Dafny examples
+
+The template's `mise run verify` verifies `graph.dfy` and `sangha.dfy`, then
+[fixtures.py](../spec/fixtures.py) translates `graph.dfy` to Python in a temporary
+directory with the same Dafny installation. Translation skips a second proof run.
+The generator imports only the generated model and its runtime alongside the
+Python standard library. A missing or stale [dafny.json](dafny.json) fails the
+task with a diff. The template's `mise run parity` runs the Rust, Python and
+TypeScript tests against this one file. SDK tests and derived repositories
+need no proof tools.
+
+| Cases | Executable functions and comparison |
+|---|---|
+| Commit verbs | `ClassifyVerb` and `Recognized` for both sorted vocabularies and unknown verbs. Each SDK receives `<verb>: example` and must recover the verb. Dafny does not parse subjects or hashes. |
+| Line markers | `ParseMarkers` and `ScanFrom` supply ordered markers and faults. Compare command, one-based line and fault. The SDKs' swallowed line and marker counts have no model fields and remain covered by TOML cases. |
+| Extents and inline markers | `RegenScan` supplies command, form and offsets for complete blocks. For inline-only inputs, slice each model body and apply Dafny `Trim`. These valid examples expect no faults. The line parser misses inline blocks ([#3366](https://github.com/rigpai/yidam/issues/3366)). |
+| Rewrites | `UpdateRegen` supplies the entire expected document. Updating `count` must leave `count-all` alone. |
+
+The SDK adapters compare zero-based Unicode code point positions. Rust counts
+the characters before each UTF-8 byte boundary, TypeScript counts code points
+in the prefix ending at each UTF-16 offset, and Python uses its native indices.
+The lotus and accented letter before the first inline block exercise all three
+units. Inputs use LF and the common whitespace subset. Dafny trims space, tab,
+CR and LF. The SDKs also trim other Unicode whitespace. The adapters preserve
+the original text and compare returned strings exactly.
+
+After editing the model or the inputs, run `mise run verify` to provision the
+pinned tools and inspect any diff. To refresh from the repository root, run
+
+```sh
+PATH="$(mise where github:dafny-lang/dafny@4.11.0)/dafny:$PATH" python3 yidam/sdks/spec/fixtures.py --write
+mise run verify
+mise run parity
+```
+
+To reproduce an SDK mismatch after parity setup, add `unknown` to Python's
+operational verbs for one process. The test should report `Operational` for
+`unknown: example` where the model expects `Epistemic`.
+
+```sh
+cd yidam/sdks/python
+.venv/bin/python -c 'import pytest; from yidam_core import git; git._OPERATIONAL_VERBS |= {"unknown"}; raise SystemExit(pytest.main(["-q", "tests/parity/test_dafny.py", "-k", "unknown"]))'
+```
+
 ## Parity surface
 
 | Function | Contract |
