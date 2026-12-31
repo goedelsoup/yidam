@@ -60,9 +60,12 @@
 //! And one that must *not* fire: the literal written in a comment and nowhere else, which
 //! this file's own prose does a dozen times.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
-use crate::common;
+use crate::common::{
+    self,
+    git::{git, init, succeeded},
+};
 
 /// The files that may name the git program, and why each one is not the others.
 const MAY_SPAWN_GIT: &[(&str, &str)] = &[
@@ -251,4 +254,50 @@ fn every_exemption_is_still_describing_its_file() {
              Delete the entry."
         );
     }
+}
+
+/// Whether a fetch in `repo` removes a worktree record that holds no file yet, which is what
+/// `git worktree add` leaves for a moment after it makes one.
+fn a_fetch_prunes(repo: &Path) -> bool {
+    let begun = repo.join(".git/worktrees/begun");
+    std::fs::create_dir_all(&begun).unwrap();
+    git(repo, &["fetch", "-q", "."]);
+    !begun.exists()
+}
+
+/// A fixture runs no background maintenance, whether it was made or cloned (#2955, #3245).
+///
+/// Asked of what a fetch does and not of the config, so a git that reads another setting is
+/// noticed. A new clone cannot miss them: `common::git` gives them to each, and by the tests
+/// above no other file under `tests/` may spawn git.
+#[test]
+fn a_fixture_runs_no_maintenance_made_or_cloned() {
+    let tmp = tempfile::tempdir().unwrap();
+    let made = tmp.path().join("made");
+    std::fs::create_dir(&made).unwrap();
+    init(&made, "t@example.invalid", "T");
+    git(&made, &["commit", "-q", "--allow-empty", "-m", "genesis"]);
+    git(tmp.path(), &["clone", "-q", "made", "cloned"]);
+
+    for name in ["made", "cloned"] {
+        let repo = tmp.path().join(name);
+        // The fetch waits for what it starts, and that includes the task git has by default only
+        // since 2.54.
+        git(&repo, &["config", "maintenance.autoDetach", "false"]);
+        git(
+            &repo,
+            &["config", "maintenance.worktree-prune.enabled", "true"],
+        );
+        assert!(!a_fetch_prunes(&repo), "{name}: a fetch ran maintenance");
+
+        // With maintenance on, the same fetch does prune, so the line above saw something. A git
+        // from before the task prunes in neither case.
+        git(&repo, &["config", "maintenance.auto", "true"]);
+        assert_eq!(a_fetch_prunes(&repo), has_the_prune_task(&repo), "{name}");
+    }
+}
+
+/// Whether this git has the maintenance task that prunes worktrees, which came with 2.50.
+fn has_the_prune_task(repo: &Path) -> bool {
+    succeeded(repo, &["maintenance", "run", "--task=worktree-prune"])
 }
