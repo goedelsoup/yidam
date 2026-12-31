@@ -10,7 +10,7 @@ import React from 'react';
 const VARIANTS = {
   info:    { bg: 'var(--surface-inverse)',     fg: 'var(--text-inverse)' },
   success: { bg: 'var(--notice-success-bg)',  fg: 'var(--text-inverse)' },
-  error:   { bg: 'var(--danger-bg)',           fg: 'var(--danger-fg)'    },
+  error:   { bg: 'var(--notice-error-bg)',    fg: 'var(--notice-error-fg)' },
   warning: { bg: 'var(--notice-warning-bg)', fg: 'var(--text-inverse)' },
 };
 

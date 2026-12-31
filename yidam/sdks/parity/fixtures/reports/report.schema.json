@@ -2902,35 +2902,6 @@
         }
       }
     },
-    "migrate_finding": {
-      "type": "object",
-      "description": "`migrate findings` only. One `propose` paragraph lifted into a record.",
-      "required": [
-        "node",
-        "line",
-        "check",
-        "id"
-      ],
-      "properties": {
-        "node": {
-          "type": "string",
-          "description": "Repository-relative path of the node or catalog entry."
-        },
-        "line": {
-          "type": "integer",
-          "minimum": 1,
-          "description": "The line the paragraph started on."
-        },
-        "check": {
-          "type": "string",
-          "description": "The check it carried."
-        },
-        "id": {
-          "type": "string",
-          "description": "The id of the record written."
-        }
-      }
-    },
     "cluster_pin": {
       "type": "object",
       "description": "`cluster pin`, and `next` in `cluster land`. The corpus a step reads: a branch, its tip, and where the bytes are.",
@@ -4756,7 +4727,7 @@
             "items": {
               "type": "string"
             },
-            "description": "Retained for compatibility (RFC-0053 \u00a72.6). The entry's declared `used-by` list, verbatim and unresolved \u2014 which an entry no longer stores, so it is empty on every row once `yidam migrate used-by` has run. `cited_by` is the field to read. The next report contract bump removes it."
+            "description": "Retained for compatibility (RFC-0053 \u00a72.6). The entry's declared `used-by` list, verbatim and unresolved \u2014 which an entry no longer stores, so it is empty on every row whose entry does not still declare the list. `cited_by` is the field to read. The next report contract bump removes it."
           },
           "artifacts": {
             "type": "array",
@@ -5015,85 +4986,75 @@
     },
     "findings": {
       "x-commands": [
-        "check-diff",
-        "migrate"
+        "check-diff"
       ],
       "type": "array",
       "items": {
-        "oneOf": [
-          {
-            "x-commands": ["check-diff"],
+        "type": "object",
+        "required": [
+          "check",
+          "severity",
+          "concept",
+          "name",
+          "file",
+          "span",
+          "question"
+        ],
+        "properties": {
+          "check": {
+            "type": "string",
+            "description": "Stable id. One check in Phase A, named anyway so a consumer branches on a token rather than on prose."
+          },
+          "severity": {
+            "enum": [
+              "warn",
+              "info"
+            ],
+            "description": "`info` where the file sits in a declared `generated` or `imported` region, `warn` otherwise. Never `error`: this report does not gate."
+          },
+          "concept": {
+            "type": "string",
+            "description": "As written in the code: `AgendaItem`."
+          },
+          "name": {
+            "type": "string",
+            "description": "What the ontology would have to name for this to match: `agenda-item`."
+          },
+          "nearest": {
             "type": "object",
+            "description": "A declared name this one shares a root with, when the vocabulary holds one. A LEAD AND NEVER A VERDICT: two names sharing a five-character prefix is a fact about two strings, arrived at without a model. A word that ends three or more of this report's names and appears nowhere else in them is not compared, so nine error types are not each offered `margin-of-error`. The finding exists whether or not a candidate was found \u2014 so a consumer must not render this as a confidence, a score, or a proposed fix. Absent when nothing shares a root.",
             "required": [
-              "check",
-              "severity",
-              "concept",
               "name",
-              "file",
-              "span",
-              "question"
+              "shared"
             ],
             "properties": {
-              "check": {
-                "type": "string",
-                "description": "Stable id. One check in Phase A, named anyway so a consumer branches on a token rather than on prose."
-              },
-              "severity": {
-                "enum": [
-                  "warn",
-                  "info"
-                ],
-                "description": "`info` where the file sits in a declared `generated` or `imported` region, `warn` otherwise. Never `error`: this report does not gate."
-              },
-              "concept": {
-                "type": "string",
-                "description": "As written in the code: `AgendaItem`."
-              },
               "name": {
                 "type": "string",
-                "description": "What the ontology would have to name for this to match: `agenda-item`."
+                "description": "The declared name, kebab-cased as the vocabulary holds it: `sponsored-by`."
               },
-              "nearest": {
-                "type": "object",
-                "description": "A declared name this one shares a root with, when the vocabulary holds one. A LEAD AND NEVER A VERDICT: two names sharing a five-character prefix is a fact about two strings, arrived at without a model. A word that ends three or more of this report's names and appears nowhere else in them is not compared, so nine error types are not each offered `margin-of-error`. The finding exists whether or not a candidate was found \u2014 so a consumer must not render this as a confidence, a score, or a proposed fix. Absent when nothing shares a root.",
-                "required": [
-                  "name",
-                  "shared"
-                ],
-                "properties": {
-                  "name": {
-                    "type": "string",
-                    "description": "The declared name, kebab-cased as the vocabulary holds it: `sponsored-by`."
-                  },
-                  "shared": {
-                    "type": "string",
-                    "description": "The root the two names have in common: `sponsor`. Evidence, not a score."
-                  }
-                }
-              },
-              "file": {
-                "type": "string"
-              },
-              "span": {
-                "$ref": "#/$defs/span"
-              },
-              "question": {
+              "shared": {
                 "type": "string",
-                "description": "Phrased as a question, deliberately \u2014 the answer is a person's. Matching is by name, so a type that matches nothing may be a genuine gap in the ontology or a helper the ontology has no reason to know about. The check cannot tell, and must not phrase itself as though it could."
-              },
-              "region": {
-                "type": "string",
-                "description": "Why a finding here is not this repository's to fix, and whose it is. Present only inside a `generated` or `imported` region."
+                "description": "The root the two names have in common: `sponsor`. Evidence, not a score."
               }
             }
           },
-          {
-            "x-commands": ["migrate"],
-            "$ref": "#/$defs/migrate_finding"
+          "file": {
+            "type": "string"
+          },
+          "span": {
+            "$ref": "#/$defs/span"
+          },
+          "question": {
+            "type": "string",
+            "description": "Phrased as a question, deliberately \u2014 the answer is a person's. Matching is by name, so a type that matches nothing may be a genuine gap in the ontology or a helper the ontology has no reason to know about. The check cannot tell, and must not phrase itself as though it could."
+          },
+          "region": {
+            "type": "string",
+            "description": "Why a finding here is not this repository's to fix, and whose it is. Present only inside a `generated` or `imported` region."
           }
-        ]
+        }
       },
-      "description": "Two commands, two shapes, told apart by their required fields. `check-diff`: types the diff introduces that the ontology does not name. This report never gates: a consumer must not read a non-empty array as a failure. The item shape below was prose here until #650 \u2014 a description of a shape is not a declaration of it, and nothing could check the difference. `migrate findings`: the paragraphs lifted into records, and absent when there are none."
+      "description": "`check-diff` only. Types the diff introduces that the ontology does not name. This report never gates: a consumer must not read a non-empty array as a failure. The item shape below was prose here until #650 \u2014 a description of a shape is not a declaration of it, and nothing could check the difference."
     },
     "blessed": {
       "x-commands": ["lint"],
@@ -12120,13 +12081,7 @@
         "split",
         "merge",
         "retire",
-        "references",
-        "findings",
-        "routes",
-        "scaffold",
-        "locations",
-        "pins",
-        "used-by"
+        "scaffold"
       ],
       "description": "`migrate` only. The operation, named as its subcommand is and as its migration record names it."
     },
@@ -12163,103 +12118,6 @@
       },
       "description": "`migrate move-property --keep` only. Instances that kept their value, and why each had nowhere to send it. Absent when none did."
     },
-    "lifted": {
-      "x-commands": [
-        "migrate"
-      ],
-      "type": "array",
-      "items": {
-        "type": "object",
-        "required": [
-          "node",
-          "line",
-          "reference",
-          "detail_cleared"
-        ],
-        "properties": {
-          "node": {
-            "type": "string",
-            "description": "Repository-relative."
-          },
-          "line": {
-            "type": "integer",
-            "minimum": 1,
-            "description": "The line of the tag it came out of."
-          },
-          "reference": {
-            "type": "string",
-            "description": "As written into `references:`."
-          },
-          "detail_cleared": {
-            "type": "boolean",
-            "description": "Whether the reference was the tag's whole detail, so the tag was cut to its bare standing."
-          }
-        }
-      },
-      "description": "`migrate references` only. References lifted out of evidence tags. Absent when there are none."
-    },
-    "prose_details": {
-      "x-commands": [
-        "migrate"
-      ],
-      "type": "integer",
-      "minimum": 0,
-      "description": "`migrate references` only. How many evidence-tag details name nothing addressable. A count and not a list, because most are correct as they are. Absent when it is 0."
-    },
-    "prose_findings": {
-      "x-commands": [
-        "migrate"
-      ],
-      "type": "integer",
-      "minimum": 0,
-      "description": "`migrate findings` only. How many paragraphs an author has reworded past recognition. Absent when it is 0."
-    },
-    "routes": {
-      "x-commands": [
-        "migrate"
-      ],
-      "type": "object",
-      "required": [
-        "file",
-        "line",
-        "lines",
-        "replaced",
-        "block",
-        "already"
-      ],
-      "properties": {
-        "file": {
-          "type": "string",
-          "description": "Always `AGENTS.md`."
-        },
-        "line": {
-          "type": "integer",
-          "minimum": 0,
-          "description": "The first line of the list it replaces, 1-based. 0 when it replaces none."
-        },
-        "lines": {
-          "type": "integer",
-          "minimum": 0,
-          "description": "How many lines that list spans."
-        },
-        "replaced": {
-          "type": "array",
-          "items": {
-            "type": "string"
-          },
-          "description": "Each bullet replaced, its continuation lines joined to it."
-        },
-        "block": {
-          "type": "string",
-          "description": "The block, markers included: what is written, or what to paste where it was refused."
-        },
-        "already": {
-          "type": "boolean",
-          "description": "The file already carries the block, so there is nothing to do."
-        }
-      },
-      "description": "`migrate routes` only. The reading list it replaces and the block it writes."
-    },
     "scaffold": {
       "x-commands": [
         "migrate"
@@ -12276,8 +12134,6 @@
             "required": [
               "file",
               "already",
-              "absent",
-              "owned",
               "wrapped"
             ],
             "properties": {
@@ -12287,55 +12143,20 @@
               },
               "already": {
                 "type": "boolean",
-                "description": "It already carries its region."
-              },
-              "absent": {
-                "type": "boolean",
-                "description": "It does not exist."
-              },
-              "owned": {
-                "type": "boolean",
-                "description": "It holds none of the template's content, so none of it is the re-vendor's."
+                "description": "It already holds what the entry adds."
               },
               "wrapped": {
                 "type": "array",
                 "items": {
                   "type": "string"
                 },
-                "description": "What goes inside the new region: job names, or headings."
+                "description": "What this adds: a server, a hook event, or the check a hook runs."
               }
             }
           }
         }
       },
-      "description": "`migrate scaffold` only. The files it marks, and what goes inside each region."
-    },
-    "claimed": {
-      "x-commands": [
-        "migrate"
-      ],
-      "type": "array",
-      "items": {
-        "type": "object",
-        "required": [
-          "entry",
-          "names"
-        ],
-        "properties": {
-          "entry": {
-            "type": "string",
-            "description": "Repository-relative path of the catalog entry."
-          },
-          "names": {
-            "type": "array",
-            "items": {
-              "type": "string"
-            },
-            "description": "What its deleted list named that does not cite it."
-          }
-        }
-      },
-      "description": "`migrate used-by` only. Names a deleted `used-by` list claimed and nothing cites. Absent when there are none."
+      "description": "`migrate scaffold` only. The file each entry asked for writes, and what goes into it."
     },
     "phase": {
       "x-commands": [

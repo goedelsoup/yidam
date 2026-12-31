@@ -20,7 +20,7 @@ template. Any code asking "which tag?" must name the layer it means.
 
 **There is a second versioning document, and the split is deliberate.** This page is what a
 reader consults: what the four layers are, how a derived repository pins and adopts one, and
-how a release is cut. [`VERSIONING.md`](https://github.com/goedelsoup/yidam/blob/main/VERSIONING.md)
+how a release is cut. [`VERSIONING.md`](https://github.com/rigpai/yidam/blob/main/VERSIONING.md)
 at the repository root is the maintainer's reference — the semver table for every layer, the
 release history behind each protocol bump, and the decision records for what is *not* a layer.
 It stays at the root rather than moving here for two reasons that are not style: it is part of
@@ -46,7 +46,7 @@ Every derived repository carries a `.yidam.toml` at its root, written by `clone`
 
 ```toml
 [yidam]
-origin    = "git@github.com:goedelsoup/yidam.git"
+origin    = "git@github.com:rigpai/yidam.git"
 commit    = "88edd17f4c2a1b09e3d5f7a8c6b4e2d1a9f0c3b5"
 committed = "2026-08-27"
 release   = "cli/v0.16.0"
@@ -113,6 +113,9 @@ there.
 This re-vendors `.yidam/.vendor/prelude/` and moves the pin in `.yidam.toml`. Domain content is
 untouched.
 
+An `origin` at the template's former address moves too, once the new address has a release. A fork's
+stays as it is.
+
 **The upgrade floor for 1.x is `cli/v0.15.0`.** Any 1.x binary upgrades a repository that release
 bootstrapped, or a later one did. The floor may rise at a major release, and not in between.
 
@@ -155,7 +158,7 @@ Error: the installed copy of `<name>` does not record the yidam release it was w
 ```
 
 **Workflows are the repository's, and a re-vendor reaches only one region of one of them.**
-Genesis installs them from [`sadhana/github/workflows/`](https://github.com/goedelsoup/yidam/tree/main/sadhana/github/workflows):
+Genesis installs them from [`sadhana/github/workflows/`](https://github.com/rigpai/yidam/tree/main/sadhana/github/workflows):
 
 | Workflow | On re-vendor |
 |---|---|
@@ -166,7 +169,7 @@ Genesis installs them from [`sadhana/github/workflows/`](https://github.com/goed
 `watch.yml` is not touched either. So a fix to any workflow outside the `ci.yml` region reaches
 you only by hand. When the release notes name
 one, copy the template's new file over yours and review the diff. A repository whose `ci.yml`
-has no markers yet gets them from `yidam migrate scaffold`. `yidam doctor` reports a command
+has no markers yet gets none from a re-vendor, and `yidam doctor` says how to add them. It also reports a command
 in `.github/workflows/` that the running binary does not have, with its file and line.
 
 **Prelude errata propagate by re-vendor, not by freezing.** A derived repository is never frozen
@@ -211,7 +214,7 @@ The three things a *person* runs rather than a derived repo inherits.
 
 | Artifact | Manifest | Tag | Delivered to |
 |---|---|---|---|
-| `yidam` CLI | `yidam/cli/Cargo.toml` | `cli/v{x.y.z}` | crates.io, GitHub releases, `goedelsoup/homebrew-tap` |
+| `yidam` CLI | `yidam/cli/Cargo.toml` | `cli/v{x.y.z}` | crates.io, GitHub releases, `rigpai/homebrew-tap` |
 | `goedelsoup.yidam-vscode` | `yidam/editors/vscode/package.json` | `editor/v{x.y.z}` | Open VSX, GitHub releases |
 | `@goedelsoup/yidam-edit` | `yidam/editors/web/package.json` | `edit/v{x.y.z}` | npm |
 
@@ -281,6 +284,9 @@ may not name an earlier one. A new notice may not name a release earlier than an
 that name did, withdrawn ones included. The same holds for the notice that a name becomes
 experimental.
 
+A name also may not leave before a release that any earlier notice gave. Withdrawing the notice does
+not change that. A name said to be stable until `cli/v3.0.0` does not leave in `cli/v2.0.0`.
+
 A stable name becomes experimental only at a major. A release before that ships it with a notice of
 its own, which names the major. The upgrade note of that major lists it.
 
@@ -295,7 +301,7 @@ is experimental as a whole. A stable command that prints the same path still pro
 These rules bind the releases after `cli/v1.0.0`. That release may itself drop a stable name that was
 never deprecated, and so may each minor before it. Every removal, before that release or after it, is
 named in an [upgrade note](upgrading.md) and recorded in
-[the removals ledger](https://github.com/goedelsoup/yidam/blob/main/yidam/cli/surface/removals.toml).
+[the removals ledger](https://github.com/rigpai/yidam/blob/main/yidam/cli/surface/removals.toml).
 
 ### The MCP contract has a version of its own
 
@@ -312,6 +318,65 @@ tag: a CLI release is what delivers it.
 Below 1.0.0 a breaking change takes a minor. So a 0.x client should read the contract again when
 the minor moves. The contract becomes 1.0.0 in the release that makes the CLI 1.0.0. After that, a
 contract major needs a CLI major. A CLI major needs no contract major.
+
+### Every file yidam writes has a rule for a later one
+
+A repository can meet two releases of the CLI: one person upgrades, and another has not yet. So
+yidam states what each file it writes does under an older CLI. The rule for a committed file is that
+an older yidam never drops what a later one wrote. It stops, and names the release to install.
+
+A version moves when an older reader would misread the file. A new field alone does not move it. A
+file whose version is "none" is known by its keys instead. A row that says "Open" does not follow the
+rule yet, and links its issue.
+
+<!-- GENERATED: file formats -->
+
+**Committed**
+
+| File | Version | Read by | One that a later yidam wrote |
+|---|---|---|---|
+| `.yidam/runs/**/*.yml` | 3 | `run`, `gather`, `dispatch`, `phase`, `cluster` and `lint` | A command that would write over the receipt stops. `lint` says it was not compared. |
+| `.yidam/phases/*.yml` | 1 | `phase` | `phase` stops, and leaves the record as it is. |
+| `.yidam/runs/intersect/**/*.json` | 1 | `derive check` | `derive check` does not read the version. `intersect --land` stops, and leaves the record as it is. |
+| `.yidam/index.lock` | 1 | `vault` | It is refused. A key this yidam does not know stops a push that would change the file. |
+| `.yidam/tonpa/tonpa.lock` | none | `tonpa`, and each command that reads a dependency | It is read. A key this yidam does not know stops a command that would change the file. |
+| `.yidam/lint-baseline.yml` | none | `lint` | It is read. A key this yidam does not know stops a command that would change the file. |
+| `.yidam/consumption.json` | none | `record` | It is read. A key this yidam does not know stops a `record --fold` that would change the file. |
+| `.yidam/migrations/*.yml` | none | `migrate` | Only `unfinished:` is read, and a finished record is never rewritten. |
+| `.yidam.toml` | none | each command that reads the pin | It is read. A table this yidam does not know is kept when the pin moves. |
+| `.yidam/computed/*.yml` | 1 | `embed`, `signal` and `status`. A calculator writes it | The table is reported, and its signals are not read. |
+| `.yidam/bench/goals.yml` | 1 | `bench` and `lint`. A person writes it; `rename` and `migrate` edit it | `bench` refuses it, `lint` reports it, and nothing rewrites it. |
+| `.yidam/bench/questions.yml` | 1 | `bench`. A person writes it; `rename` and `migrate` edit it | `bench` refuses it, and nothing rewrites it. |
+| `acts/` on the branch `yidam/acts` | 1 | `cycle` | The entry is counted as one that could not be read. No entry is ever rewritten. |
+| notes on `refs/notes/yidam-runs` | 1 | `run` | The note is read as no note, so the step runs again. Nothing is added to it. |
+
+**Kept in one checkout, or on one machine**
+
+| File | Version | Read by | One that a later yidam wrote |
+|---|---|---|---|
+| `.yidam/index/` | 3 | `retrieve`, `query`, `serve`, `bundle`, `index push` and `doctor` | The index is not loaded, and `doctor` says so. The version is in `embed.config.json`. |
+| `.yidam/embeddings/**/*.json` | none | `index build` | It is read, without a key this yidam does not know. `embed` writes all of them again. |
+| `.yidam/loop/session.ledger` | 1 | `cycle` and `hook` | It is reported and left. A fresh session sets it aside. |
+| `.yidam/loop/<branch>.json` | 1 | `cycle` and `hook` | It is reported and not read. The next `cycle --record` replaces it. |
+| `.yidam/loop/template.releases` | none | `hook` | One that does not parse is read as none, so the origin is asked again. |
+| `.yidam/record/calls.jsonl` | none | `record` | A line is read without a key this yidam does not know. No line is ever rewritten. |
+| one file for each running `serve`, in the user's state directory | 1 | `serve --list` | The server is listed as unread, and its file is left. |
+| `contract.json` of `export --format warehouse` | 1 | the next export to that folder | The export stops, and leaves the folder as it is. |
+| `.yidam-export.json` of `export --format warehouse` | 1 | the next export to that folder | The export stops, and leaves the folder as it is. |
+
+**Passed from one process to another**
+
+| File | Version | Read by | One that a later yidam wrote |
+|---|---|---|---|
+| the report of `--format json` | 1 | both editor clients, and scripts | An editor says it does not know the version, and turns its verdicts off. |
+| `manifest.yml` of a bundle | 1 | `tonpa`, `serve --bundle` and `lint` | The bundle is refused. A copy that is already unpacked is read as stating nothing. |
+| what one `cluster` pod tells the next | 1 | the next pod, and `cluster status` | The pod stops. `cluster status` does not compare the version. |
+| a peer's answer to a `gather` on a cluster | 1 | the pod that gathers | That peer is reported as refused, and the others are read. |
+| a draft that `serve --drafts` leaves in the vault | 1 | the lander, and the server that asks what became of it | The draft is refused with its reason. A later outcome is said to be one. |
+| the resolved graph at `$YIDAM_GRAPH` | 1 | a capability's own program | The program decides. A new kind of line does not move the version. |
+| `web.config.json` of `export --format web` | 1 | the page exported beside it | The two are always written together. |
+
+<!-- /GENERATED -->
 
 ### Text output is not a contract
 
@@ -367,7 +432,7 @@ not part of it. `yidam/sdks/conformance/README.md` says how to run one.
 A pin that names its release fetches:
 
 ```text
-https://github.com/goedelsoup/yidam/releases/download/cli/v<release>/yidam-spec-<release>.tar.gz
+https://github.com/rigpai/yidam/releases/download/cli/v<release>/yidam-spec-<release>.tar.gz
 ```
 
 It checks the `.sha256`, and can check the attestation with `gh attestation verify`. A pin with
@@ -390,7 +455,7 @@ landed.
    fails on a missing `yidam-core`. `release.sh` enforces that ordering, which is the reason it
    exists: the ordering was documented in a workflow comment and then not followed by the person
    who had written it hours earlier.
-7. **Watch the [Release](https://github.com/goedelsoup/yidam/actions/workflows/release.yml) run**
+7. **Watch the [Release](https://github.com/rigpai/yidam/actions/workflows/release.yml) run**
    on a `cli/v*` tag. It builds every target and publishes the GitHub release. The tap, the
    cluster image, the crate and the Claude Code plugin's branch follow, and then the install channels are checked. A target that
    does not build blocks the crate, because `cargo publish` cannot be undone. *Re-run failed jobs*
@@ -399,7 +464,7 @@ landed.
 ### Credentials
 
 `CARGO_REGISTRY_TOKEN` publishes both crates. `HOMEBREW_TAP_TOKEN` is a fine-grained PAT with
-*Contents: read and write* on `goedelsoup/homebrew-tap` — a second repository, which this one's
+*Contents: read and write* on `rigpai/homebrew-tap` — a second repository, which this one's
 `GITHUB_TOKEN` cannot reach.
 
 Missing either, the release publishes everything else and goes red at the one job. That is on
@@ -412,5 +477,5 @@ change anything.
 
 The semver table for each layer, the release history behind every protocol bump, and the
 arguments for what is deliberately *not* a layer are in
-[VERSIONING.md](https://github.com/goedelsoup/yidam/blob/main/VERSIONING.md) at the repository
+[VERSIONING.md](https://github.com/rigpai/yidam/blob/main/VERSIONING.md) at the repository
 root — see the note under the layer table above for why it lives there rather than here.

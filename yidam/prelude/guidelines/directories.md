@@ -255,8 +255,7 @@ artifacts:                     # optional; what was actually obtained
   document, such as a manual or a filing. `catalog-type-unknown` reports any other word,
   `primary` included.
 - **`kind: identifier`** takes `scheme:local-id`, such as `pmc:PMC6753881`, and the source pack
-  declaring that scheme fetches it. `yidam migrate locations` rewrites an older `kind: doi` or
-  `kind: pmc`.
+  declaring that scheme fetches it. An older `kind: doi` or `kind: pmc` is written this way now.
 - **A `file` location with `commit:` is a pinned read of code**: `value` at that commit, a path
   from the repository's top level, and a directory pins a tree. Write all 40 digits. `repo:`
   names a `.yidam/tonpa.toml` dependency and is absent for this repository. `symbol:`, such as
@@ -1056,7 +1055,7 @@ The provenance pin: which yidam this repository was derived from. Written by `yi
 
 ```toml
 [yidam]
-origin    = "git@github.com:goedelsoup/yidam.git"
+origin    = "git@github.com:rigpai/yidam.git"
 commit    = "4f2a…"      # the resolvable pin — what re-vendor and CI check out
 committed = "2026-08-08" # that commit's date — how old this prelude is
 release   = "cli/v0.16.0" # nearest release at or behind that commit, or "unreleased"
@@ -1066,7 +1065,7 @@ cli       = "0.16.0 (ce5e738)" # the yidam binary in use when this was written
 `commit` is the field that does the work: a pin that records a version but no commit points at
 nothing. `committed` is the *upstream* commit's date, not the date this repo last ran the vendor
 step — it answers how old the prelude is, which is what staleness turns on. See
-[VERSIONING.md](https://github.com/goedelsoup/yidam/blob/main/VERSIONING.md) for the release
+[VERSIONING.md](https://github.com/rigpai/yidam/blob/main/VERSIONING.md) for the release
 layers.
 
 **Re-vendoring.** The prelude is not frozen at the repository's birth. Corrections made upstream
@@ -1093,7 +1092,7 @@ re-running the update is how a domain is vendored later.
 as `<pack>@<range>` or `<pack>@<range> from <repo>@<commit>`. No pins vendors none, and a pin
 the update cannot satisfy changes nothing. A pack this repository writes lives in
 `.yidam/sources/<pack>/` and is read first. `yidam source check` holds packs and pins to the
-format; see [Source packs](https://github.com/goedelsoup/yidam/blob/main/docs/source-packs.md).
+format; see [Source packs](https://github.com/rigpai/yidam/blob/main/docs/source-packs.md).
 
 `mise.yidam.toml` is on that list because it is inherited, not domain-owned: it is the task
 layer, as much yidam's to correct as the prelude is, and it sits at the repo root only because
@@ -1131,7 +1130,7 @@ workaround is invisible to every other derived repository and is discarded at th
 re-vendor. [why](directories.evidence.md#sending-a-finding-back)
 
 ```
-gh issue create --repo goedelsoup/yidam --label "from:derived-repo"
+gh issue create --repo rigpai/yidam --label "from:derived-repo"
 ```
 
 What makes such a report actionable, in rough order of value:
@@ -1144,7 +1143,7 @@ What makes such a report actionable, in rough order of value:
 - **Whether you worked around it**, and where, so the workaround can be removed when the fix
   lands.
 
-**Cite the issue as `goedelsoup/yidam#<n>` in the commit that carries the workaround.**
+**Cite the issue as `rigpai/yidam#<n>` in the commit that carries the workaround.**
 `phase settle` drafts a report when a phase adds files outside the directories above and cites
 none. `yidam cohort` counts citations.
 
@@ -1161,7 +1160,7 @@ it collides with a fact about this domain, is a different report asking for a di
 ## `samudaya/` (transient — present only before and during bootstrap)
 
 A transient bootstrap influence layer, consumed and committed away as part of the genesis event.
-See [samudaya/README.md](https://github.com/goedelsoup/yidam/blob/main/samudaya/README.md) for
+See [samudaya/README.md](https://github.com/rigpai/yidam/blob/main/samudaya/README.md) for
 the full protocol — the directory itself is deleted at genesis, so a relative link to it is
 broken in every derived repository.
 

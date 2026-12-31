@@ -2203,7 +2203,7 @@ dependencies = [
 
 [[package]]
 name = "yidam"
-version = "0.38.0"
+version = "0.39.0"
 dependencies = [
  "anyhow",
  "base64 0.23.1",
@@ -2236,7 +2236,7 @@ dependencies = [
 
 [[package]]
 name = "yidam-core"
-version = "0.27.0"
+version = "0.27.1"
 dependencies = [
  "indexmap",
  "itoa",

@@ -8,7 +8,7 @@ import { llmsTxt } from './src/llms-txt.mjs';
 // every URL Starlight generates and part of every link the loader rewrites. `site`
 // is what makes the sitemap and the canonical URLs absolute; without it Astro
 // skips the sitemap entirely, which it did for as long as this site had no host.
-const SITE = 'https://yidam.goedelsoup.io';
+const SITE = 'https://yidam.rigp.ai';
 const BASE = '/docs';
 const TITLE = 'yidam';
 const DESCRIPTION = 'Knowledge graphs in git that people and agents write together, with a CLI that checks every change';
@@ -44,6 +44,7 @@ const sidebar = [
           { slug: 'agent-walkthrough', label: 'From question to answer' },
           { slug: 'two-agents', label: 'Two agents, one graph' },
           { slug: 'when-agents-disagree', label: 'When agents disagree' },
+          { slug: 'anatomy-of-a-tag', label: 'Anatomy of a tag' },
           { slug: 'new-evidence', label: 'When evidence changes' },
           { slug: 'across-repositories', label: 'Across repositories' },
           { slug: 'trace-a-claim', label: 'Trace a claim' },
@@ -391,7 +392,7 @@ export default defineConfig({
         {
           icon: 'github',
           label: 'GitHub',
-          href: 'https://github.com/goedelsoup/yidam',
+          href: 'https://github.com/rigpai/yidam',
         },
       ],
       // The Markdown H1 supplies the page title. The title slot links related pages.

@@ -72,6 +72,7 @@ fn versioning_documents() -> Vec<(&'static str, String)> {
 /// Path-shaped means: contains a `/`, and ends in an extension this repository actually
 /// uses for a manifest or a source file. That excludes `ma/<elector>`-style namespaces and
 /// `sdk/rust/v0.1.0`-style tags, which are backticked, contain slashes, and are not files.
+/// A path under `.yidam/` is one in a corpus, and this repository is not one.
 fn referenced_paths(text: &str) -> Vec<String> {
     let extensions = [".toml", ".json", ".rs", ".md", ".yml"];
     let mut out: Vec<String> = text
@@ -79,6 +80,7 @@ fn referenced_paths(text: &str) -> Vec<String> {
         .skip(1)
         .step_by(2)
         .map(str::trim)
+        .filter(|t| !t.starts_with(".yidam/"))
         .filter(|t| t.contains('/') && extensions.iter().any(|e| t.ends_with(e)))
         .map(str::to_string)
         .collect();
@@ -815,11 +817,7 @@ fn the_registries_layer_4_names_are_delivered_and_checked() {
     const CHANNELS: &[(&str, &str, &str)] = &[
         ("crates.io", "cargo publish", "cargo install --locked yidam"),
         ("GitHub releases", "gh release create", "install.sh"),
-        (
-            "`goedelsoup/homebrew-tap`",
-            "Formula/yidam.rb",
-            "brew install",
-        ),
+        ("`rigpai/homebrew-tap`", "Formula/yidam.rb", "brew install"),
         ("Open VSX", "ovsx publish", "open-vsx.org"),
         (
             "VS Code Marketplace",

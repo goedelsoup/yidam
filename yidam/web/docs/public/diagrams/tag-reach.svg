@@ -1,0 +1,49 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 600 302" role="img" aria-labelledby="title" aria-describedby="desc">
+  <title id="title">One more span changes the audience</title>
+  <desc id="desc">In the lab the request alone can go public. Adding advice requires attribution. Including the unresolved station identity limits the memo to internal use.</desc>
+  <style>
+    .fill-status-inference-bg{fill:#fdf4e3}
+    .fill-status-inference-fg{fill:#764800}
+    .fill-status-open-bg{fill:#e6eef9}
+    .fill-status-open-fg{fill:#173670}
+    .fill-status-verified-bg{fill:#eaf5ec}
+    .fill-status-verified-fg{fill:#1a5230}
+    .fill-surface-base{fill:#faf8f4}
+    .fill-surface-raised{fill:#ffffff}
+    .fill-text-primary{fill:#181614}
+    .fill-text-secondary{fill:#5a5449}
+    .font-mono{font-family:'IBM Plex Mono', 'Courier New', monospace}
+    .font-ui{font-family:'DM Sans', system-ui, -apple-system, sans-serif}
+    .stroke-border-ui{stroke:#d5cfc4}
+    .stroke-status-inference-border{stroke:#f0d090}
+    .stroke-status-open-border{stroke:#9dbde8}
+    .stroke-status-verified-border{stroke:#a8d8b2}
+    .stroke-text-secondary{stroke:#5a5449}
+  </style>
+  <defs>
+    <marker id="tip" markerWidth="7" markerHeight="7" refX="6" refY="3" orient="auto"><path d="M0 0L6 3L0 6Z" class="fill-text-secondary"/></marker>
+  </defs>
+  <rect width="600" height="302" class="fill-surface-base"/>
+  <text x="22" y="34" class="font-ui fill-text-primary" font-size="21" font-weight="700">One more span changes the audience</text>
+  <text x="24" y="70" class="font-ui fill-text-primary" font-size="15" font-weight="600">Local spans in the memo</text>
+  <text x="296" y="70" class="font-ui fill-text-primary" font-size="15" font-weight="600">Weakest</text>
+  <text x="463" y="70" class="font-ui fill-text-primary" font-size="15" font-weight="600">Widest reach</text>
+  <rect x="18" y="84" width="564" height="56" rx="6" class="fill-surface-raised stroke-border-ui"/>
+  <text x="30" y="117" class="font-ui fill-text-primary" font-size="15" font-weight="400">Request</text>
+  <path d="M252 112h25" fill="none" stroke-width="1.5" class="stroke-text-secondary" marker-end="url(#tip)"/>
+  <rect x="286" y="96" width="120" height="32" rx="6" class="fill-status-verified-bg stroke-status-verified-border"/><text x="296" y="117" class="font-mono fill-status-verified-fg" font-size="15" font-weight="600">[verified]</text>
+  <path d="M416 112h30" fill="none" stroke-width="1.5" class="stroke-text-secondary" marker-end="url(#tip)"/>
+  <text x="462" y="117" class="font-ui fill-text-primary" font-size="16" font-weight="600">Public</text>
+  <rect x="18" y="152" width="564" height="56" rx="6" class="fill-surface-raised stroke-border-ui"/>
+  <text x="30" y="185" class="font-ui fill-text-primary" font-size="15" font-weight="400">Request + advice</text>
+  <path d="M252 180h25" fill="none" stroke-width="1.5" class="stroke-text-secondary" marker-end="url(#tip)"/>
+  <rect x="286" y="164" width="120" height="32" rx="6" class="fill-status-inference-bg stroke-status-inference-border"/><text x="296" y="185" class="font-mono fill-status-inference-fg" font-size="15" font-weight="600">[inference]</text>
+  <path d="M416 180h30" fill="none" stroke-width="1.5" class="stroke-text-secondary" marker-end="url(#tip)"/>
+  <text x="462" y="185" class="font-ui fill-text-primary" font-size="16" font-weight="600">Attributed</text>
+  <rect x="18" y="220" width="564" height="56" rx="6" class="fill-surface-raised stroke-border-ui"/>
+  <text x="30" y="253" class="font-ui fill-text-primary" font-size="15" font-weight="400">Request + advice + question</text>
+  <path d="M252 248h25" fill="none" stroke-width="1.5" class="stroke-text-secondary" marker-end="url(#tip)"/>
+  <rect x="286" y="232" width="120" height="32" rx="6" class="fill-status-open-bg stroke-status-open-border"/><text x="296" y="253" class="font-mono fill-status-open-fg" font-size="15" font-weight="600">[open]</text>
+  <path d="M416 248h30" fill="none" stroke-width="1.5" class="stroke-text-secondary" marker-end="url(#tip)"/>
+  <text x="462" y="253" class="font-ui fill-text-primary" font-size="16" font-weight="600">Internal</text>
+</svg>

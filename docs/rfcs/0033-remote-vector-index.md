@@ -616,7 +616,7 @@ consumer does not look. `response::decode_query` builds a `Hit` from `class`, `l
 and the distance, and drops every other key. So the one row that is cut comes back from
 `retrieve` rendered as if whole, with nothing in the result saying half of it is missing. That
 is a read-path gap rather than a push-path one, it is not fixed here, and it is
-[#853](https://github.com/goedelsoup/yidam/issues/853): the fix is a field on `retrieval::Hit`
+[#853](https://github.com/rigpai/yidam/issues/853): the fix is a field on `retrieval::Hit`
 that both backends answer for and that the surfaces render, which is a change to the retrieval
 layer rather than to this one.
 

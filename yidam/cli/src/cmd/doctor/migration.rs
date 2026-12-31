@@ -27,6 +27,9 @@ pub(super) fn check_migration(root: &Path) -> Answer {
     Answer::fail(what.join("; "), Some(&undo.join(". ")))
 }
 
+/// The first release whose re-vendor records `release` in the pin (#1511).
+const FIRST_WITH_RELEASE: &str = "cli/v0.27.0";
+
 /// Does this repository's pin predate a one-time migration this binary no longer carries
 /// (#2702)?
 ///
@@ -34,6 +37,8 @@ pub(super) fn check_migration(root: &Path) -> Answer {
 /// pinned before the removal may never have run it. The binary that could is gone from this
 /// install, so the answer names the last release that carries each: that is the release to
 /// upgrade through. Read from `.yidam.toml`'s `release`, offline, like every other answer here.
+/// A pin with a `commit` and no `release` was written before [`FIRST_WITH_RELEASE`], so it is
+/// older than any that says.
 ///
 /// A **Warn**, since this cannot tell a corpus that ran the lift from one that did not: the
 /// shape it lifted from is what the removed code knew how to read.
@@ -45,17 +50,28 @@ fn retired_at(root: &Path, retired: &[crate::cmd::migrate_lifts::Retired]) -> An
     if retired.is_empty() {
         return Answer::ok("this binary carries every one-time migration a release has had");
     }
-    let pin = crate::provenance::Pin::at(root).and_then(|pin| pin.release);
-    let Some(pin) = pin else {
+    let Some(pin) = crate::provenance::Pin::at(root).filter(|p| p.commit.is_some()) else {
         return Answer::ok(format!(
-            "{MANIFEST} records no `release` to hold to the migrations this binary has dropped"
+            "no pin in {MANIFEST} to hold to the migrations this binary has dropped"
         ));
     };
-    let pin = crate::provenance::base_release(&pin);
-    let left = crate::cmd::migrate_lifts::passed_over(pin, retired);
+    let (at, pin) = match pin.release.as_deref().map(crate::provenance::base_release) {
+        Some(r) if crate::cmd::migrate_lifts::release(r).is_none() => {
+            return Answer::ok(format!(
+                "the pin's `release` is `{r}`, which cannot be placed among the releases that \
+                 dropped a migration"
+            ));
+        }
+        Some(r) => (r.to_string(), format!("pinned to {r}")),
+        None => (
+            "cli/v0.0.0".to_string(),
+            format!("pinned before {FIRST_WITH_RELEASE}, the first to record a `release`"),
+        ),
+    };
+    let left = crate::cmd::migrate_lifts::passed_over(&at, retired);
     if left.is_empty() {
         return Answer::ok(format!(
-            "pinned to {pin}, past the last release of every migration this binary has dropped"
+            "{pin}, past the last release of every migration this binary has dropped"
         ));
     }
     let named: Vec<String> = left
@@ -67,23 +83,30 @@ fn retired_at(root: &Path, retired: &[crate::cmd::migrate_lifts::Retired]) -> An
             )
         })
         .collect();
-    let steps: Vec<String> = left
+    // Lifts that left together are one release to install, and two of them can be one command.
+    let mut by_release: Vec<(&str, Vec<String>)> = vec![];
+    for r in &left {
+        let command = format!("`yidam migrate {}`", r.command);
+        match by_release
+            .iter_mut()
+            .find(|(tag, _)| *tag == r.last_carried_in)
+        {
+            Some((_, commands)) if commands.contains(&command) => {}
+            Some((_, commands)) => commands.push(command),
+            None => by_release.push((r.last_carried_in, vec![command])),
+        }
+    }
+    let steps: Vec<String> = by_release
         .iter()
-        .map(|r| {
-            format!(
-                "install {} and run its `{}` migration",
-                r.last_carried_in, r.name
-            )
-        })
+        .map(|(tag, commands)| format!("install {tag} and run {}", commands.join(", ")))
         .collect();
     Answer::warn(
         format!(
-            "pinned to {pin}, and this binary no longer carries {}",
+            "{pin}, and this binary no longer carries {}",
             named.join("; ")
         ),
         Some(&format!(
-            "if this corpus has not run {}: {}, committing each, before it is upgraded further. \
-             `yidam migrate --help` in that release names the command",
+            "if this corpus has not run {}: {}, committing each, before it is upgraded further",
             if left.len() == 1 { "it" } else { "them" },
             steps.join(", then ")
         )),
@@ -111,11 +134,13 @@ mod tests {
     const GONE: &[Retired] = &[
         Retired {
             name: "references",
+            command: "references",
             introduced: "cli/v0.12.0",
             last_carried_in: "cli/v0.38.0",
         },
         Retired {
             name: "pins",
+            command: "pins",
             introduced: "cli/v0.27.0",
             last_carried_in: "cli/v0.40.1",
         },
@@ -153,8 +178,8 @@ mod tests {
         let remedy = a.remedy.unwrap();
         assert!(
             remedy.contains(
-                "install cli/v0.38.0 and run its `references` migration, then install \
-                 cli/v0.40.1 and run its `pins` migration"
+                "install cli/v0.38.0 and run `yidam migrate references`, then install \
+                 cli/v0.40.1 and run `yidam migrate pins`"
             ),
             "{remedy}"
         );
@@ -181,7 +206,33 @@ mod tests {
         assert_eq!(retired_at(bare.path(), GONE).verdict, Verdict::Ok);
     }
 
-    /// Nothing has been retired yet, so the shipped check has nothing to say of any pin.
+    /// A pin that records no `release` is older than every one that does, so every retired lift
+    /// is named. One whose `release` is no release cannot be placed, and is not guessed at.
+    #[test]
+    fn a_pin_from_before_the_release_field_is_older_than_every_removal() {
+        let tmp = tempfile::tempdir().unwrap();
+        let commit = "a".repeat(40);
+        let pin = |rest: &str| {
+            let text = format!("[yidam]\norigin = \"x\"\ncommit = \"{commit}\"\n{rest}\n");
+            std::fs::write(tmp.path().join(MANIFEST), text).unwrap();
+            check_retired(tmp.path())
+        };
+        let a = pin("template = \"v0.8.0\"");
+        assert_eq!(a.verdict, Verdict::Warn);
+        assert!(a.detail.starts_with("pinned before"), "{}", a.detail);
+        let remedy = a.remedy.unwrap();
+        for r in crate::cmd::migrate_lifts::RETIRED {
+            assert!(a.detail.contains(&format!("`{}`", r.name)), "{}", a.detail);
+            let command = format!("`yidam migrate {}`", r.command);
+            assert_eq!(remedy.matches(&command).count(), 1, "{remedy}");
+        }
+        assert_eq!(remedy.matches("install ").count(), 1, "{remedy}");
+        let a = pin("release = \"unreleased\"");
+        assert_eq!(a.verdict, Verdict::Ok, "{}", a.detail);
+        assert!(a.detail.contains("cannot be placed"), "{}", a.detail);
+    }
+
+    /// A binary that has retired nothing has nothing to say of any pin.
     #[test]
     fn a_binary_that_has_dropped_nothing_is_ok() {
         let tmp = pinned_to("cli/v0.2.0");

@@ -152,7 +152,7 @@ fn install_version(os: &str, arch: &str, libc: Libc, version: &str) -> Run {
     }
 }
 
-const RELEASE: &str = "https://github.com/goedelsoup/yidam/releases/download/cli/v9.9.9";
+const RELEASE: &str = "https://github.com/rigpai/yidam/releases/download/cli/v9.9.9";
 const KEYWORD_SENTENCE: &str = "Retrieval is then keyword-only.";
 
 fn asset(name: &str) -> String {
@@ -360,7 +360,7 @@ fn install_sh_and_both_build_tasks_hold_the_same_glibc_band() {
     }
 }
 
-const ORIGIN: &str = "https://github.com/goedelsoup/yidam";
+const ORIGIN: &str = "https://github.com/rigpai/yidam";
 
 struct Build {
     ok: bool,
@@ -511,7 +511,7 @@ fn yidam_build_asks_for_the_keyword_build_on_glibc_2_35_to_2_38() {
 /// pin compiled.
 #[test]
 fn yidam_build_downloads_a_release_when_the_origin_is_a_local_checkout() {
-    for url in [ORIGIN, "git@github.com:goedelsoup/yidam.git"] {
+    for url in [ORIGIN, "git@github.com:rigpai/yidam.git"] {
         let run = yidam_build_from("Darwin", "arm64", Libc::Getconf("2.17"), Some(url));
         assert_eq!(
             run.fetched,

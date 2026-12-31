@@ -104,8 +104,8 @@ fn key_name(line: &str) -> Option<&str> {
 /// The half-open line range a top-level key occupies, including its block.
 ///
 /// Matched on the key *name* rather than on the line text, because a key and its block can
-/// share a line: `used-by: []` is a declared list, and a scan looking for a bare `used-by:`
-/// would miss it and leave it behind when `yidam migrate used-by` deletes the others.
+/// share a line: `artifacts: []` is a declared list, and a scan looking for a bare `artifacts:`
+/// would miss it.
 fn block_of(lines: &[&str], key: &str) -> Option<std::ops::Range<usize>> {
     let start = lines.iter().position(|l| key_name(l) == Some(key))?;
     let mut end = start + 1;
@@ -469,26 +469,6 @@ pub fn add_reading(text: &str, of: &str, reading: &ArtifactReading) -> Result<Op
     Ok(Some(rebuilt))
 }
 
-/// The 1-based file lines an entry's `used-by` block occupies, or `None` when it declares none.
-///
-/// For `yidam migrate used-by`, which deletes exactly these lines (RFC-0053 §2.2). Found by
-/// [`block_of`], so `used-by: []` is found as well as a list, and narrowed past trailing blank
-/// lines: they separate keys, and deleting them would put a whitespace change nobody asked for
-/// into the migration's diff.
-pub fn used_by_lines(text: &str) -> Result<Option<std::ops::Range<usize>>> {
-    let split = split(text)?;
-    let lines: Vec<&str> = split.front.split('\n').collect();
-    let Some(range) = block_of(&lines, "used-by") else {
-        return Ok(None);
-    };
-    let mut end = range.end;
-    while end > range.start + 1 && lines[end - 1].trim().is_empty() {
-        end -= 1;
-    }
-    // Frontmatter line `i` is file line `i + 2`: line 1 is the opening `---`.
-    Ok(Some(range.start + 2..end + 2))
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -805,30 +785,6 @@ The system of record. **Parameter 00060** is discharge.
         let s = split(entry).unwrap();
         assert_eq!(s.front, "name: x\n----: y\nobtained: true");
         assert_eq!(rejoin(&s, s.front), entry);
-    }
-
-    #[test]
-    fn the_used_by_block_is_found_by_its_file_lines() {
-        // `ENTRY`'s list is lines 10 and 11: the opening `---` is line 1.
-        assert_eq!(used_by_lines(ENTRY).unwrap(), Some(10..12));
-        let no_list = ENTRY.replace("used-by:\n  - ../corpus/gage/canyon-outlet.yml\n", "");
-        assert_eq!(used_by_lines(&no_list).unwrap(), None);
-    }
-
-    /// `used-by: []` puts the key and its value on one line, which a scan for a bare
-    /// `used-by:` would miss — and the migration has to delete that form too.
-    #[test]
-    fn an_empty_list_is_still_found() {
-        let entry = "---\nname: s\nused-by: []\ntype: paper\n---\n";
-        assert_eq!(used_by_lines(entry).unwrap(), Some(3..4));
-    }
-
-    /// The blank lines that separate keys are not part of the block, so deleting it leaves
-    /// them where they were.
-    #[test]
-    fn a_blank_line_after_the_list_is_not_part_of_it() {
-        let spaced = "---\nname: s\nused-by:\n  - ../corpus/a.yml\n\ntype: paper\n---\n\n# S\n";
-        assert_eq!(used_by_lines(spaced).unwrap(), Some(3..5));
     }
 
     fn reading() -> ArtifactReading {

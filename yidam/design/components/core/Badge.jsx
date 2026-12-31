@@ -8,6 +8,8 @@ const VARIANTS = {
   verified:  { background: 'var(--status-verified-bg)',  color: 'var(--status-verified-fg)',  border: '1px solid var(--status-verified-border)' },
   inference: { background: 'var(--status-inference-bg)', color: 'var(--status-inference-fg)', border: '1px solid var(--status-inference-border)' },
   open:      { background: 'var(--status-open-bg)',      color: 'var(--status-open-fg)',      border: '1px solid var(--status-open-border)' },
+  'tone-1':  { background: 'var(--tone-1-bg)', color: 'var(--tone-1-fg)', border: '1px solid var(--tone-1-border)' },
+  'tone-2':  { background: 'var(--tone-2-bg)', color: 'var(--tone-2-fg)', border: '1px solid var(--tone-2-border)' },
   inverse:   { background: 'var(--surface-inverse)', color: 'var(--text-inverse)', border: '1px solid transparent'           },
 };
 

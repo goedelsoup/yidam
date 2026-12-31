@@ -900,3 +900,19 @@ mod decided {
         assert_eq!(ours(&to_string(&value).unwrap()), value);
     }
 }
+
+#[test]
+fn syntax_mask_preserves_scalar_offsets_and_only_excludes_root_keys() {
+    let text = "items: [{cites: 'café # [keep]'}] # [comment]\r\n'cites': [{span: '[hide]'}]\r\nbody: |\r\n  # [keep too]\r\n";
+    let masked = mask_syntax(text, &["cites"]).unwrap();
+    assert_eq!(text.len(), masked.len());
+    assert_eq!(masked.matches("\r\n").count(), 4);
+    for scalar in ["café # [keep]", "# [keep too]"] {
+        assert_eq!(masked.find(scalar), text.find(scalar));
+    }
+    assert_eq!(masked.matches('[').count(), 2);
+    assert!(!masked.contains("comment"));
+    assert!(!masked.contains("hide"));
+    assert!(mask_syntax("plain prose", &[]).is_none());
+    assert!(mask_syntax("broken: [", &[]).is_none());
+}

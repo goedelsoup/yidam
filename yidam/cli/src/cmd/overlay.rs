@@ -34,7 +34,7 @@ const TASK_LAYER_FILE: &str = "mise.yidam.toml";
 /// the shell that reached *this* message is standing in the project being overlaid, and a
 /// checkout cloned into it would become part of it.
 const OVERLAY_REMEDY: &str = concat!(
-    "      git clone https://github.com/goedelsoup/yidam /tmp/yidam\n",
+    "      git clone https://github.com/rigpai/yidam /tmp/yidam\n",
     "      cd /tmp/yidam && yidam overlay <path-to-your-project>",
 );
 
@@ -483,7 +483,7 @@ mod tests {
             "the refusal must name what the source is not: {err}"
         );
         assert!(
-            err.contains("git clone https://github.com/goedelsoup/yidam"),
+            err.contains("git clone https://github.com/rigpai/yidam"),
             "a refusal with no remedy leaves the reader where the success banner did: {err}"
         );
         assert!(

@@ -264,7 +264,9 @@ mod tests {
             "{}",
             a.detail
         );
-        assert_eq!(a.remedy.as_deref(), Some("yidam migrate scaffold"));
+        let remedy = a.remedy.as_deref().unwrap_or_default();
+        assert!(remedy.contains("claude-settings.json"), "{remedy}");
+        assert!(!remedy.contains("yidam-vendor-update"), "{remedy}");
         let states: Vec<_> = a.offers.iter().map(|o| (o.id, o.state)).collect();
         assert_eq!(
             states,

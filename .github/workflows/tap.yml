@@ -1,6 +1,6 @@
 # The Homebrew tap — render `Formula/yidam.rb` for a published release and push it.
 #
-# `brew install goedelsoup/tap/yidam` is the channel a collaborator on macOS
+# `brew install rigpai/tap/yidam` is the channel a collaborator on macOS
 # reaches for first, and it can only stay true if the formula is rewritten by
 # machine. A hand-maintained formula is a second place the version lives, and the
 # two go out of step on the first release nobody remembers to follow up.
@@ -59,7 +59,7 @@ jobs:
   # Each job carries a `timeout-minutes` (#1740): about twice its slowest successful run up to
   # November 2026, never under 10, and more where a cold cache or a release is at stake.
   tap:
-    name: tap (goedelsoup/homebrew-tap)
+    name: tap (rigpai/homebrew-tap)
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -142,7 +142,7 @@ jobs:
       - name: Push it to the tap
         env:
           HOMEBREW_TAP_TOKEN: ${{ secrets.HOMEBREW_TAP_TOKEN }}
-          TAP_REPO: ${{ vars.HOMEBREW_TAP_REPO || 'goedelsoup/homebrew-tap' }}
+          TAP_REPO: ${{ vars.HOMEBREW_TAP_REPO || 'rigpai/homebrew-tap' }}
           TAG: ${{ inputs.tag }}
         run: |
           set -eu
@@ -152,7 +152,7 @@ jobs:
             echo "::error::and add it to this repository as HOMEBREW_TAP_TOKEN. Then dispatch"
             echo "::error::the Tap workflow with $TAG — no re-tag is needed, since it renders"
             echo "::error::from the release's own SHA256SUMS. Until then 'brew install"
-            echo "::error::goedelsoup/tap/yidam' installs whatever the last successful run"
+            echo "::error::rigpai/tap/yidam' installs whatever the last successful run"
             echo "::error::left behind."
             exit 1
           fi

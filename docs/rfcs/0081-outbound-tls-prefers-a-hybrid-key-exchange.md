@@ -240,7 +240,7 @@ first commit and the elector have the number in front of them.
   `aws-lc-rs` and `prefer-post-quantum` in place of `ring`, `reqwest` takes
   `rustls-tls-native-roots-no-provider`, and `outbound.rs::provider()` names
   `rustls::crypto::aws_lc_rs::default_provider()`. `release.yml` was dispatched once on it, run
-  [50859427336](https://github.com/goedelsoup/yidam/actions/runs/50859427336). A branch
+  [50859427336](https://github.com/rigpai/yidam/actions/runs/50859427336). A branch
   dispatch builds the six matrix rows and packs the spec asset; `publish`, `tap` and `image`
   are gated on a `cli/v*` tag and were skipped.
 - **The `ring` + `ml-kem` route.** A local scratch commit on top of `main` adds `ml-kem` with its

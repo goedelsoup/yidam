@@ -1212,7 +1212,7 @@ pin_edit='
   }
 '
 origin=$(pin_value origin)
-[ -n "$origin" ] || origin="git@github.com:goedelsoup/yidam.git"
+[ -n "$origin" ] || origin="git@github.com:rigpai/yidam.git"
 # NEWEST-RELEASE BEGIN
 # The newest `cli/vX.Y.Z` tag at an origin, as `<tag> <commit>`; nothing if it has none.
 # By version, not by date: `releases/latest` and tag dates span four layers. The peeled
@@ -1229,6 +1229,33 @@ newest_release() {
   ' | sort -t. -k1,1n -k2,2n -k3,3n | tail -n1 | cut -d' ' -f2,3
 }
 # NEWEST-RELEASE END
+# MOVED-ORIGIN BEGIN
+# The template moved from `goedelsoup/yidam` to `rigpai/yidam` (#3248), and GitHub redirects the old
+# address. A redirect ends for good if anything is ever created at the old name, so an `origin`
+# there is moved (#3274).
+#
+# Only where the new address answers with a release. An address that cannot be reached is no reason
+# to stop using one that can. The path is all that changes, so an ssh `origin` stays ssh. A fork,
+# or a mirror on another host, is left alone.
+#
+# `src/upstream.rs` holds the same two names, and a test holds them equal.
+former="goedelsoup/yidam"
+current="rigpai/yidam"
+# moved_origin <url>: the same url under the new name, or nothing if it is not the old one.
+moved_origin() {
+  printf '%s\\n' "$1" | awk -v was="$former" -v now="$current" '
+    { low = tolower($0)
+      if (!match(low, "(^|[@/])github[.]com[:/]" was "([.]git)?/?$")) exit
+      at = RSTART + index(substr(low, RSTART), was) - 1
+      print substr($0, 1, at - 1) now substr($0, at + length(was)) }'
+}
+moved=$(moved_origin "$origin")
+# With no prompt: https asks for a password when a repository does not exist.
+if [ -n "$moved" ] && [ -n "$(export GIT_TERMINAL_PROMPT=0 GIT_ASKPASS=; newest_release "$moved")" ]; then
+  echo "yidam has moved: origin is now $moved (it was $origin)"
+  origin=$moved
+fi
+# MOVED-ORIGIN END
 # The ref to adopt: the newest `cli/v*` release, unless YIDAM_REF names one (#1308).
 #
 # A release, because a release is the pin `yidam-build` can DOWNLOAD. A pin on an
@@ -1752,7 +1779,7 @@ tools_block='
 '
 if [ -f mise.toml ]; then
   if [ -n "$cli_version" ]; then
-    body=$(printf '"github:goedelsoup/yidam" = { version = "%s", version_prefix = "cli/v" }' "$cli_version")
+    body=$(printf '"github:rigpai/yidam" = { version = "%s", version_prefix = "cli/v" }' "$cli_version")
   else
     # The block is kept, empty, rather than removed. It is the anchor the next
     # re-vendor edits, and its absence would be indistinguishable from a repo
@@ -1781,10 +1808,9 @@ fi
 # that region is rewritten, the way the `[tools]` block above is. Everything outside the
 # markers is never read here.
 #
-# A file with no markers is reported and left alone: `yidam migrate scaffold` installs them,
-# once, around the part it can show is the template's. A CLAUDE.md with none of the
-# template's headings is the owner's whole, which the migration leaves unmarked, so it is not
-# reported either: the fourth argument is what "the template's" means, and the migration's
+# A file with no markers is reported and left alone, and `yidam doctor` says how to add them. A
+# CLAUDE.md with none of the template's headings is the owner's whole, so it is not reported
+# either: the fourth argument is what "the template's" means, and `doctor`'s
 # `claude_is_template` reads the same three headings. Exit codes, from the program: 3 the
 # scaffold at this pin has no region (an older pin), 4 the file has no markers, 5 an opening
 # marker with no close.
@@ -1838,7 +1864,7 @@ splice_region() {
     4)
       if [ -z "$template" ] || grep -q -E "$template" "$target"; then
         echo "$target: no YIDAM:$name markers, so no re-vendor reaches the part of it that is yidam's"
-        echo "  run 'yidam migrate scaffold', then re-vendor"
+        echo "  'yidam doctor' says how to add them; then re-vendor"
       fi ;;
     *) echo "$target: the YIDAM:$name region has no closing marker; left as it was" ;;
   esac

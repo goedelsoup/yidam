@@ -1,4 +1,4 @@
-import { CSSProperties, ChangeEventHandler } from 'react';
+import { CSSProperties, ChangeEventHandler, FocusEventHandler, AriaAttributes } from 'react';
 
 /**
  * Multi-line text input for long-form writing. Uses --font-serif, because the field expects
@@ -8,6 +8,10 @@ export interface TextareaProps {
   label?: string;
   value?: string;
   onChange?: ChangeEventHandler<HTMLTextAreaElement>;
+  onFocus?: FocusEventHandler<HTMLTextAreaElement>;
+  onBlur?: FocusEventHandler<HTMLTextAreaElement>;
+  'aria-describedby'?: AriaAttributes['aria-describedby'];
+  'aria-invalid'?: AriaAttributes['aria-invalid'];
   placeholder?: string;
   error?: string;
   helper?: string;

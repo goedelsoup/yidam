@@ -11,7 +11,7 @@ Steps 1–3 work without an agent. Step 4 covers starting your own project.
 On macOS or Linux, run the install script.
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/goedelsoup/yidam/main/install.sh | sh
+curl -fsSL https://raw.githubusercontent.com/rigpai/yidam/main/install.sh | sh
 ```
 
 On Windows, [install the CLI from the ZIP](installation.md#windows). Use Git Bash for the remaining commands.
@@ -70,17 +70,17 @@ Find `.yidam/corpus/concept/low-flow.yml` in your copy.
 <details>
 <summary>Browse the examples online without installing yidam</summary>
 
-- [cloud-inventory](https://yidam.goedelsoup.io/docs/main/corpora/cloud-inventory/)
-- [fleet-controls](https://yidam.goedelsoup.io/docs/main/corpora/fleet-controls/)
-- [genealogy](https://yidam.goedelsoup.io/docs/main/corpora/genealogy/)
-- [incidents](https://yidam.goedelsoup.io/docs/main/corpora/incidents/)
-- [journalism](https://yidam.goedelsoup.io/docs/main/corpora/journalism/)
-- [language-documentation](https://yidam.goedelsoup.io/docs/main/corpora/language-documentation/)
-- [obligations](https://yidam.goedelsoup.io/docs/main/corpora/obligations/)
-- [property](https://yidam.goedelsoup.io/docs/main/corpora/property/)
-- [rulebook](https://yidam.goedelsoup.io/docs/main/corpora/rulebook/)
-- [site-controls](https://yidam.goedelsoup.io/docs/main/corpora/site-controls/)
-- [streamflow](https://yidam.goedelsoup.io/docs/main/corpora/streamflow/)
+- [cloud-inventory](https://yidam.rigp.ai/docs/main/corpora/cloud-inventory/)
+- [fleet-controls](https://yidam.rigp.ai/docs/main/corpora/fleet-controls/)
+- [genealogy](https://yidam.rigp.ai/docs/main/corpora/genealogy/)
+- [incidents](https://yidam.rigp.ai/docs/main/corpora/incidents/)
+- [journalism](https://yidam.rigp.ai/docs/main/corpora/journalism/)
+- [language-documentation](https://yidam.rigp.ai/docs/main/corpora/language-documentation/)
+- [obligations](https://yidam.rigp.ai/docs/main/corpora/obligations/)
+- [property](https://yidam.rigp.ai/docs/main/corpora/property/)
+- [rulebook](https://yidam.rigp.ai/docs/main/corpora/rulebook/)
+- [site-controls](https://yidam.rigp.ai/docs/main/corpora/site-controls/)
+- [streamflow](https://yidam.rigp.ai/docs/main/corpora/streamflow/)
 
 </details>
 
@@ -185,7 +185,7 @@ Use this route to choose classes and relationships together. The template also s
 Start outside any Git repository. Use a fresh template checkout and an unused destination.
 
 ```sh
-git clone https://github.com/goedelsoup/yidam && cd yidam
+git clone https://github.com/rigpai/yidam && cd yidam
 yidam clone ~/my-corpus
 cd ~/my-corpus
 ```

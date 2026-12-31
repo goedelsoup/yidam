@@ -313,7 +313,7 @@ The script and gate never call the network.
 A pin that names its release (RFC-0065's `release` key) fetches:
 
 ```text
-https://github.com/goedelsoup/yidam/releases/download/cli/v<release>/yidam-spec-<release>.tar.gz
+https://github.com/rigpai/yidam/releases/download/cli/v<release>/yidam-spec-<release>.tar.gz
 ```
 
 It verifies the `.sha256`, and optionally the attestation with `gh attestation verify`. Then

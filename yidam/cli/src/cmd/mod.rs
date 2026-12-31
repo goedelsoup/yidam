@@ -65,21 +65,15 @@ mod log;
 mod lsp;
 mod migrate;
 mod migrate_blocks;
-pub(crate) mod migrate_findings;
 pub(crate) mod migrate_lifts;
-pub(crate) mod migrate_locations;
 pub(crate) mod migrate_move;
 mod migrate_op;
-pub(crate) mod migrate_pins;
 pub(crate) mod migrate_promote;
 pub(crate) mod migrate_reclass;
-pub(crate) mod migrate_references;
 pub(crate) mod migrate_remove;
 pub(crate) mod migrate_restructure;
-pub(crate) mod migrate_routes;
 pub(crate) mod migrate_scaffold;
 mod migrate_tool_hooks;
-pub(crate) mod migrate_used_by;
 pub(crate) mod migrate_write;
 pub(crate) mod model;
 pub(crate) mod native_skills;
@@ -173,12 +167,7 @@ pub use intersect::IntersectArgs;
 pub use kuten::KutenArgs;
 pub use lint::args::LintArgs;
 pub use lint::questions::at_root as question_set_checks;
-pub use lint::{
-    citation_label_not_cited, citation_range_stated_twice, collect_line_citations,
-    dead_line_citation, label_range, label_symbols, relocate, slid_line_citation,
-    unverified_line_citation, Check as LintCheck, LineCitation, LineFragment, Relocation,
-    Violation as LintViolation, LINT_SEVERITIES,
-};
+pub use lint::{Check as LintCheck, Violation as LintViolation, LINT_SEVERITIES};
 pub use lsp::serve_lsp;
 pub use routes::{routes, RoutesArgs};
 

@@ -11,7 +11,7 @@ Introduce the graph in plain English before the naming table. Link to a guide fo
 | Tier | Pages | Sentence ceiling |
 |---|---|---|
 | **1 — strict** | Task pages: `index`, `guides`, `reference`, `quickstart`, `first-corpus-by-hand`, `connect-an-agent`, `installation`, `configuration`, `troubleshooting`, `editor-setup`, `upgrading` and its older pages, `mcp-server`, `artifact-vaults`, `sharing-derivations`, `cli-reference`, `cluster-runs`, `source-packs` | 20 words |
-| **2 — moderate** | Chapters in **How yidam works** and reference pages: `visual-guide`, `inside-a-query`, `inside-retrieval`, `inside-a-proposal`, `agent-walkthrough`, `two-agents`, `when-agents-disagree`, `new-evidence`, `across-repositories`, `trace-a-claim`, `vocabulary`, `information-architecture`, `git-branch-model`, `bootstrap-flow`, `domain-computer`, `web-interface`, the Ontology group, the Governance group, the Quality group, `threat-model`, this page | 25 words |
+| **2 — moderate** | Chapters in **How yidam works** and reference pages: `visual-guide`, `inside-a-query`, `inside-retrieval`, `inside-a-proposal`, `agent-walkthrough`, `two-agents`, `when-agents-disagree`, `new-evidence`, `anatomy-of-a-tag`, `across-repositories`, `trace-a-claim`, `vocabulary`, `information-architecture`, `git-branch-model`, `bootstrap-flow`, `domain-computer`, `web-interface`, the Ontology group, the Governance group, the Quality group, `threat-model`, this page | 25 words |
 | **3 — voice preserved** | Argument and narrative: `what-yidam-is`, `aesthetic-direction`, `contributing`, `versioning`, `walkthroughs/`, `research/`, `rfcs/` | none |
 
 ### Tier 1 — strict
@@ -156,7 +156,7 @@ No other file has a symbol to name. Link such a file without a fragment.
 permalink, with the full commit id:
 
 ```markdown
-([`regen.rs:152-164`](https://github.com/goedelsoup/yidam/blob/<commit>/yidam/cli/src/cmd/regen.rs#L152-L164))
+([`regen.rs:152-164`](https://github.com/rigpai/yidam/blob/<commit>/yidam/cli/src/cmd/regen.rs#L152-L164))
 ```
 
 It shows the code as it was, and it stays true. Pin the commit at which the cited lines say

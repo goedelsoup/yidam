@@ -80,14 +80,14 @@ test('the span covers the bracketed token exactly', () => {
  * Exact tokens, and the same trade the CLI makes.
  *
  * Corpus prose is dense with markdown links, so a looser bracket match would read
- * `[open questions](…)` as an open claim. Exact matching has no false positives to trade
- * against *except* a link whose text is exactly `[open]` — which `count_in_source` also
- * counts. Agreeing with the CLI matters more than being right in isolation: an editor that
+ * `[open questions](…)` as an open claim. A link whose text is exactly `open` is a link too,
+ * and the CLI stopped counting it in 0.39.0. Agreeing with the CLI matters here: an editor that
  * tinted a different set than `yidam status` counts would be a disagreement nobody sees.
  */
 test('the match is exact, and matches what the CLI counts', () => {
   assert.deepEqual(findClaims('see [open questions](../README.md) and [verifiedish]'), [])
-  assert.equal(findClaims('see [open](x) really').length, 1, 'as the CLI counts it too')
+  assert.deepEqual(findClaims('see [open](x) or [verified][log]'), [], 'the CLI counts neither')
+  assert.equal(findClaims('It moved. [open] ([log](x))').length, 1)
 })
 
 test('several tags on one line are all found', () => {

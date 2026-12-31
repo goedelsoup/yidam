@@ -577,10 +577,13 @@ fn each_member_carries_its_upstream_citations_as_a_count() {
         "-m",
         "fix: carry the mirror until goedelsoup/yidam#1466 lands\n\nAlso goedelsoup/yidam#1466.",
     ]);
+    // The template's other name, which this corpus's `origin` does not record (#3274).
+    let renamed = "fix: carry the pack until rigpai/yidam#1467 lands";
+    run(&["commit", "-q", "--allow-empty", "-m", renamed]);
     let after = json();
     assert_eq!(
         after["citing_commits"].as_u64().unwrap(),
-        base + 1,
+        base + 2,
         "{after}"
     );
     assert!(after["issues"].as_u64().unwrap() >= 1, "{after}");

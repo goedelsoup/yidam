@@ -1,0 +1,375 @@
+# Every file yidam writes and a later yidam, or another program, reads back (#3283).
+#
+# `tests/gates/file_formats.rs` holds this to the code and writes the table in `docs/versioning.md`
+# from it. The version of a format is not written here: the gate reads it from the constant.
+#
+#   path      what the file is called where it is kept
+#   version   the constant that holds its version, as `src/<file>.rs#NAME`. Left out where the
+#             file states none
+#   kept      `committed`, `local` (one checkout or one machine), or `passed` (handed from one
+#             process to another)
+#   read_by   who reads it
+#   newer     what a reader does with one that a later yidam wrote, in a sentence or two
+#   sources   the files under `src/` that write it or hold its types. The one `version` names is
+#             counted without being listed
+#
+# and one of these three:
+#
+#   shown_by  the tests that show what `newer` says, as `<path from yidam/>::<test>`
+#   gap       the issue for a reader that does not do what it should yet
+#   foreign   true where no yidam reads the file, so there is no reader to test
+#
+# A file under `src/` that writes something else goes under `elsewhere`, with the reason.
+
+# ── committed ─────────────────────────────────────────────────────────────────
+
+[[format]]
+path = ".yidam/runs/**/*.yml"
+version = "src/cmd/run/receipt.rs#FORMAT_VERSION"
+kept = "committed"
+read_by = "`run`, `gather`, `dispatch`, `phase`, `cluster` and `lint`"
+newer = "A command that would write over the receipt stops. `lint` says it was not compared."
+shown_by = [
+    "cli/tests/suite/capability_run.rs::a_receipt_in_a_later_format_stops_the_run_and_is_left_as_it_is",
+    "cli/tests/suite/gather.rs::a_later_receipt_stops_the_gather_and_is_left_as_it_is",
+    "cli/tests/suite/dispatch.rs::a_later_receipt_refuses_the_seat_and_not_the_dispatch",
+    "cli/tests/suite/cluster_run.rs::a_later_receipt_stops_the_lander_on_either_route",
+    "cli/src/cmd/lint/elector_receipt.rs::a_later_receipt_is_said_to_be_uncompared",
+]
+
+[[format]]
+path = ".yidam/phases/*.yml"
+version = "src/cmd/phase/record.rs#FORMAT_VERSION"
+kept = "committed"
+read_by = "`phase`"
+newer = "`phase` stops, and leaves the record as it is."
+shown_by = ["cli/tests/suite/phase_record.rs::a_record_in_a_later_format_stops_the_run_and_is_left_as_it_is"]
+
+[[format]]
+path = ".yidam/runs/intersect/**/*.json"
+version = "src/cmd/intersect/land.rs#FORMAT_VERSION"
+kept = "committed"
+read_by = "`derive check`"
+newer = "`derive check` does not read the version. `intersect --land` stops, and leaves the record as it is."
+shown_by = [
+    "cli/tests/suite/intersect.rs::a_record_in_a_later_format_stops_the_landing_and_is_left_as_it_is",
+    "cli/tests/suite/intersect_collate.rs::a_table_in_a_later_format_stops_the_landing_and_is_left_as_it_is",
+    "cli/tests/suite/cluster_run.rs::a_later_record_stops_the_pod_and_the_lander",
+]
+sources = ["src/derive/records.rs", "src/cmd/intersect/report.rs"]
+
+[[format]]
+path = ".yidam/index.lock"
+version = "src/vault/derived.rs#LOCK_FORMAT_VERSION"
+kept = "committed"
+read_by = "`vault`"
+newer = "It is refused. A key this yidam does not know stops a push that would change the file."
+shown_by = [
+    "cli/src/vault/derived.rs::a_lock_round_trips_and_a_newer_one_is_refused",
+    "cli/tests/suite/vault.rs::a_push_keeps_an_index_lock_key_it_does_not_know",
+]
+
+[[format]]
+path = ".yidam/tonpa/tonpa.lock"
+kept = "committed"
+read_by = "`tonpa`, and each command that reads a dependency"
+newer = "It is read. A key this yidam does not know stops a command that would change the file."
+shown_by = ["cli/tests/suite/dependency_corpora.rs::a_lock_with_an_unknown_key_is_read_and_not_rewritten"]
+sources = ["src/deps.rs", "src/cmd/tonpa/config.rs"]
+
+[[format]]
+path = ".yidam/lint-baseline.yml"
+kept = "committed"
+read_by = "`lint`"
+newer = "It is read. A key this yidam does not know stops a command that would change the file."
+shown_by = ["cli/tests/suite/lint_resolve.rs::a_key_this_yidam_does_not_know_stops_each_rewrite"]
+sources = ["src/cmd/lint/baseline.rs", "src/cmd/lint/resolve.rs"]
+
+[[format]]
+path = ".yidam/consumption.json"
+kept = "committed"
+read_by = "`record`"
+newer = "It is read. A key this yidam does not know stops a `record --fold` that would change the file."
+shown_by = ["cli/tests/suite/fit.rs::a_fold_keeps_a_key_it_does_not_know"]
+sources = ["src/cmd/record/fold.rs", "src/cmd/record/tally.rs"]
+
+[[format]]
+path = ".yidam/migrations/*.yml"
+kept = "committed"
+read_by = "`migrate`"
+newer = "Only `unfinished:` is read, and a finished record is never rewritten."
+shown_by = ["cli/tests/suite/migrate_reclass.rs::a_record_that_does_not_read_blocks_the_next_migration"]
+sources = ["src/cmd/migrate_write.rs"]
+
+[[format]]
+path = ".yidam.toml"
+kept = "committed"
+read_by = "each command that reads the pin"
+newer = "It is read. A table this yidam does not know is kept when the pin moves."
+shown_by = ["cli/tests/suite/re_vendor_pin.rs::a_re_vendor_keeps_a_table_it_does_not_know"]
+sources = ["src/provenance.rs"]
+
+[[format]]
+path = ".yidam/computed/*.yml"
+version = "src/computed.rs#FORMAT_VERSION"
+kept = "committed"
+read_by = "`embed`, `signal` and `status`. A calculator writes it"
+newer = "The table is reported, and its signals are not read."
+shown_by = ["cli/src/computed.rs::a_future_format_version_is_reported_rather_than_read_as_this_one"]
+
+[[format]]
+path = ".yidam/bench/goals.yml"
+version = "src/cmd/bench/mod.rs#GOALS_VERSION"
+kept = "committed"
+read_by = "`bench` and `lint`. A person writes it; `rename` and `migrate` edit it"
+newer = "`bench` refuses it, `lint` reports it, and nothing rewrites it."
+shown_by = [
+    "cli/src/cmd/lint/goals.rs::a_goal_set_that_cannot_be_read_is_one_finding",
+    "cli/tests/suite/migrate.rs::a_split_names_a_set_that_does_not_read_apart_from_the_goals",
+]
+
+[[format]]
+path = ".yidam/bench/questions.yml"
+version = "src/cmd/bench/questions.rs#QUESTIONS_VERSION"
+kept = "committed"
+read_by = "`bench`. A person writes it; `rename` and `migrate` edit it"
+newer = "`bench` refuses it, and nothing rewrites it."
+shown_by = [
+    "cli/src/cmd/bench/questions.rs::another_version_is_refused",
+    "cli/tests/suite/migrate.rs::a_question_set_that_does_not_read_is_left_alone_and_named",
+]
+
+[[format]]
+path = "`acts/` on the branch `yidam/acts`"
+version = "src/cmd/cycle/acts.rs#FORMAT"
+kept = "committed"
+read_by = "`cycle`"
+newer = "The entry is counted as one that could not be read. No entry is ever rewritten."
+shown_by = ["cli/src/cmd/cycle/acts/tests.rs::a_fetched_entry_is_counted_or_shown_plain"]
+
+[[format]]
+path = "notes on `refs/notes/yidam-runs`"
+version = "src/cmd/run/notes.rs#HEADER"
+kept = "committed"
+read_by = "`run`"
+newer = "The note is read as no note, so the step runs again. Nothing is added to it."
+shown_by = ["cli/src/cmd/run/notes.rs::a_later_note_is_read_as_none_and_left_as_it_is"]
+
+# ── local ─────────────────────────────────────────────────────────────────────
+
+[[format]]
+path = ".yidam/index/"
+version = "src/embed_config.rs#FORMAT_VERSION"
+kept = "local"
+read_by = "`retrieve`, `query`, `serve`, `bundle`, `index push` and `doctor`"
+newer = "The index is not loaded, and `doctor` says so. The version is in `embed.config.json`."
+shown_by = [
+    "cli/src/embed_config.rs::a_format_version_from_a_later_yidam_is_refused_by_name",
+    "cli/src/cmd/doctor/index.rs::an_index_from_a_later_yidam_is_not_reported_ok",
+]
+sources = ["src/cmd/index_build.rs", "src/cmd/status.rs"]
+
+[[format]]
+path = ".yidam/embeddings/**/*.json"
+kept = "local"
+read_by = "`index build`"
+newer = "It is read, without a key this yidam does not know. `embed` writes all of them again."
+shown_by = ["cli/src/cmd/index_build.rs::a_key_a_later_yidam_added_to_a_record_is_read_past"]
+sources = ["src/cmd/embed.rs"]
+
+[[format]]
+path = ".yidam/loop/session.ledger"
+version = "src/cmd/cycle/session.rs#FORMAT"
+kept = "local"
+read_by = "`cycle` and `hook`"
+newer = "It is reported and left. A fresh session sets it aside."
+shown_by = [
+    "cli/src/cmd/cycle/session/tests.rs::a_later_ledger_is_told_and_left_as_it_is",
+    "cli/src/cmd/cycle/session/tests.rs::a_fresh_session_sets_a_later_ledger_aside",
+]
+
+[[format]]
+path = ".yidam/loop/<branch>.json"
+version = "src/cmd/cycle/round.rs#FORMAT"
+kept = "local"
+read_by = "`cycle` and `hook`"
+newer = "It is reported and not read. The next `cycle --record` replaces it."
+shown_by = ["cli/src/cmd/cycle/round/tests.rs::a_record_in_another_format_is_unread_and_says_why"]
+
+[[format]]
+path = ".yidam/loop/template.releases"
+kept = "local"
+read_by = "`hook`"
+newer = "One that does not parse is read as none, so the origin is asked again."
+shown_by = ["cli/src/cmd/due/tests.rs::a_kept_listing_that_does_not_parse_is_asked_for_again"]
+sources = ["src/cmd/due/template.rs"]
+
+[[format]]
+path = ".yidam/record/calls.jsonl"
+kept = "local"
+read_by = "`record`"
+newer = "A line is read without a key this yidam does not know. No line is ever rewritten."
+shown_by = ["cli/src/cmd/record/tally.rs::a_key_a_later_yidam_added_to_a_line_is_read_past"]
+sources = ["src/cmd/serve/record.rs"]
+
+[[format]]
+path = "one file for each running `serve`, in the user's state directory"
+version = "src/cmd/serve/announce.rs#FORMAT"
+kept = "local"
+read_by = "`serve --list`"
+newer = "The server is listed as unread, and its file is left."
+shown_by = ["cli/src/cmd/serve/announce.rs::a_file_from_a_newer_writer_is_listed_as_unread_and_left"]
+
+[[format]]
+path = "`contract.json` of `export --format warehouse`"
+version = "src/warehouse/mod.rs#CONTRACT_FORMAT_VERSION"
+kept = "local"
+read_by = "the next export to that folder"
+newer = "The export stops, and leaves the folder as it is."
+shown_by = ["cli/src/warehouse/mod.rs::a_contract_of_another_format_version_is_refused"]
+sources = ["src/warehouse/contract.rs"]
+
+[[format]]
+path = "`.yidam-export.json` of `export --format warehouse`"
+version = "src/warehouse/ownership.rs#FORMAT_VERSION"
+kept = "local"
+read_by = "the next export to that folder"
+newer = "The export stops, and leaves the folder as it is."
+shown_by = [
+    "cli/src/warehouse/ownership.rs::a_manifest_in_a_later_format_is_refused_and_nothing_changes",
+    "cli/tests/suite/warehouse_export.rs::an_export_a_later_yidam_wrote_is_left_as_it_is",
+]
+
+# ── passed between processes ──────────────────────────────────────────────────
+
+[[format]]
+path = "the report of `--format json`"
+version = "src/report.rs#FORMAT_VERSION"
+kept = "passed"
+read_by = "both editor clients, and scripts"
+newer = "An editor says it does not know the version, and turns its verdicts off."
+shown_by = ["editors/vscode/test/handshake.test.ts::an unknown major disables verdicts rather than guessing"]
+
+[[format]]
+path = "`manifest.yml` of a bundle"
+version = "src/deps.rs#BUNDLE_VERSION"
+kept = "passed"
+read_by = "`tonpa`, `serve --bundle` and `lint`"
+newer = "The bundle is refused. A copy that is already unpacked is read as stating nothing."
+shown_by = ["cli/src/deps.rs::a_bundle_of_another_version_is_refused_by_the_value_it_states"]
+sources = ["src/cmd/tonpa/pinned.rs", "src/cmd/bundle.rs"]
+
+[[format]]
+path = "what one `cluster` pod tells the next"
+version = "src/cmd/cluster/mod.rs#CONTRACT_VERSION"
+kept = "passed"
+read_by = "the next pod, and `cluster status`"
+newer = "The pod stops. `cluster status` does not compare the version."
+shown_by = ["cli/src/cmd/cluster/mod.rs::a_step_record_round_trips_and_refuses_a_future_version"]
+sources = [
+    "src/cmd/cluster/gather.rs",
+    "src/cmd/cluster/intersect.rs",
+    "src/cmd/cluster/land.rs",
+    "src/cmd/intersect/collate.rs",
+]
+
+[[format]]
+path = "a peer's answer to a `gather` on a cluster"
+version = "src/cmd/gather/mod.rs#ASKED_VERSION"
+kept = "passed"
+read_by = "the pod that gathers"
+newer = "That peer is reported as refused, and the others are read."
+shown_by = ["cli/src/cmd/gather/tests.rs::a_later_askers_record_refuses_that_peer_alone"]
+
+[[format]]
+path = "a draft that `serve --drafts` leaves in the vault"
+version = "src/cmd/cluster/draft.rs#DRAFT_FORMAT"
+kept = "passed"
+read_by = "the lander, and the server that asks what became of it"
+newer = "The draft is refused with its reason. A later outcome is said to be one."
+shown_by = [
+    "cli/tests/suite/cluster_run/drafts.rs::a_hostile_draft_is_refused_for_its_own_reason_and_stops_no_other",
+    "cli/tests/suite/cluster_run/served.rs::an_outcome_this_release_cannot_read_is_said_to_be_one",
+]
+sources = ["src/cmd/cluster/drafts.rs"]
+
+[[format]]
+path = "the resolved graph at `$YIDAM_GRAPH`"
+version = "src/cmd/run/resolved.rs#FORMAT_VERSION"
+kept = "passed"
+read_by = "a capability's own program"
+newer = "The program decides. A new kind of line does not move the version."
+foreign = true
+sources = ["src/cmd/run/exec.rs"]
+
+[[format]]
+path = "`web.config.json` of `export --format web`"
+version = "src/cmd/export_web.rs#WEB_CONFIG_VERSION"
+kept = "passed"
+read_by = "the page exported beside it"
+newer = "The two are always written together."
+foreign = true
+
+# ── not a format ──────────────────────────────────────────────────────────────
+
+[[elsewhere]]
+why = "It writes a file that a person also writes, whose keys the public-name roster covers."
+sources = [
+    "src/cmd/backfill.rs",
+    "src/cmd/init.rs",
+    "src/cmd/init_example.rs",
+    "src/cmd/kuten.rs",
+    "src/cmd/lint/fix.rs",
+    "src/cmd/migrate.rs",
+    "src/cmd/migrate_scaffold.rs",
+    "src/cmd/regen.rs",
+    "src/cmd/regen/resolve.rs",
+    "src/cmd/rename.rs",
+    "src/regen.rs",
+]
+
+[[elsewhere]]
+why = "Its types are parts of a file a person writes, or of a report, and it writes neither."
+sources = [
+    "src/capabilities.rs",
+    "src/cmd/graph.rs",
+    "src/cmd/review.rs",
+    "src/corpus/class.rs",
+    "src/findings.rs",
+    "src/kuten.rs",
+    "src/parse.rs",
+    "src/sources/manifest.rs",
+]
+
+[[elsewhere]]
+why = "It writes for another program, and yidam does not read it back."
+sources = ["src/cmd/export.rs", "src/cmd/model.rs", "src/cmd/schema.rs"]
+
+[[elsewhere]]
+why = "It writes bytes it was given, and does not know what they are."
+sources = [
+    "src/cmd/catalog/extract.rs",
+    "src/cmd/catalog/fetch.rs",
+    "src/cmd/catalog/member.rs",
+    "src/cmd/catalog/transport.rs",
+    "src/cmd/operational.rs",
+    "src/cmd/run/outputs.rs",
+    "src/cmd/serve/bundle.rs",
+    "src/cmd/vault/materialize.rs",
+    "src/vault/drafts.rs",
+    "src/vault/s3.rs",
+    "src/whole_file.rs",
+]
+
+[[elsewhere]]
+why = "The file is gone before the command ends."
+sources = ["src/cmd/lint/attest.rs", "src/worktree.rs"]
+
+[[elsewhere]]
+why = "The file is one secret, with no fields."
+sources = ["src/cmd/record/key.rs"]
+
+[[elsewhere]]
+why = "The parameters are compiled into the binary, and the corpus it generates is a new one."
+sources = ["src/cmd/bench/on_disk.rs", "src/cmd/bench/scaling.rs"]
+constants = ["src/cmd/bench/scaling.rs#CONFIG_VERSION"]

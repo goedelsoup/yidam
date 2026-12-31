@@ -63,6 +63,79 @@ pub(super) fn check_regen(read: &crate::corpus::Corpus) -> Answer {
     }
 }
 
+/// The workflow genesis installs, relative to the repository root.
+const CI: &str = ".github/workflows/ci.yml";
+
+/// The working summary genesis installs, relative to the repository root.
+const CLAUDE: &str = ".claude/CLAUDE.md";
+
+/// Where Claude Code's files are.
+const HARNESS_DIR: &str = ".claude";
+
+/// The settings a new repository gets, which hold the loop's two hooks and nothing else.
+const HOOKS_URL: &str =
+    "https://github.com/rigpai/yidam/blob/main/sadhana/root/claude-settings.json";
+
+/// The region tokens, as the scaffold and `yidam-vendor-update` spell them.
+const CI_OPEN: &str = "<!-- YIDAM:CI -->";
+const CI_CLOSE: &str = "<!-- /YIDAM:CI -->";
+const CLAUDE_OPEN: &str = "<!-- YIDAM:CLAUDE -->";
+const CLAUDE_CLOSE: &str = "<!-- /YIDAM:CLAUDE -->";
+
+/// The template's `CLAUDE.md` headings, as every derivation made before the region existed
+/// carries them.
+///
+/// The scaffold no longer writes them: its region is now one import of `AGENTS.md`. They stay
+/// because they are what tells a template `CLAUDE.md` from an owner's in a repository that was
+/// never marked, and those files do not change because the scaffold did.
+const TEMPLATE_HEADINGS: &[&str] = &[
+    "## The short version",
+    "## Before writing",
+    "## Before committing",
+];
+
+/// How to run a one-time migration this binary no longer carries (#3229).
+fn last_carried(command: &str) -> String {
+    let release = crate::cmd::migrate_lifts::LAST_WITH_THE_FIRST_EIGHT;
+    format!("install {release} and run its `yidam migrate {command}`")
+}
+
+/// Whether a line is the marker `token`: after indentation and a YAML comment's `#`, it opens
+/// with the token. The same rule `yidam-vendor-update`'s splice applies, so the two agree on
+/// what a marker is.
+fn marks(line: &str, token: &str) -> bool {
+    line.trim_start_matches(|c: char| c.is_whitespace() || c == '#')
+        .starts_with(token)
+}
+
+/// Whether `text` carries an opening and, after it, a closing marker.
+fn has_region(text: &str, open: &str, close: &str) -> bool {
+    let lines: Vec<&str> = text.lines().collect();
+    lines
+        .iter()
+        .position(|l| marks(l, open))
+        .is_some_and(|i| lines[i + 1..].iter().any(|l| marks(l, close)))
+}
+
+/// Whether a `CLAUDE.md` carries any of the template's sections. One that does not is the
+/// owner's, and is not asked for a region.
+fn claude_is_template(text: &str) -> bool {
+    text.lines()
+        .any(|l| TEMPLATE_HEADINGS.contains(&l.trim_end()))
+}
+
+/// Whether `text` carries a `yidam routes` block the generator will find.
+///
+/// Read by the marker parser `regen` itself uses, and masked first for the reason
+/// [`crate::regen::unclaimed_in`] gives: a document that *shows* the marker in a code fence
+/// does not carry one.
+fn has_routes_block(text: &str) -> bool {
+    use yidam_core::markers::{parse_markers, Marker};
+    parse_markers(&crate::markdown::mask_code(text))
+        .into_iter()
+        .any(|m| matches!(m, Marker::Regen { command, .. } if command == "yidam routes"))
+}
+
 /// Does `AGENTS.md` carry the reading routes a re-vendor updates? — #1135.
 ///
 /// A separate question from [`check_regen`], which judges the blocks a file carries and so
@@ -80,13 +153,14 @@ pub(super) fn check_routes(root: &Path) -> Answer {
         return Answer::skipped("no `AGENTS.md`, so there is no reading list to route");
     };
     const HELD: &str = "`AGENTS.md` reads by occasion, from the vendored routes";
-    if super::super::migrate_routes::has_block(&text) {
+    if has_routes_block(&text) {
         return Answer::offers(HELD, vec![Offered::adopted("routes")]);
     }
+    let run = last_carried("routes");
     let remedy = if root.join(super::super::routes::VENDORED).exists() {
-        "yidam migrate routes, committed as a `migrate:` commit"
+        format!("{run}, committed as a `migrate:` commit")
     } else if root.join(TASK_LAYER).exists() {
-        "mise run yidam-vendor-update, then yidam migrate routes"
+        format!("mise run yidam-vendor-update, then {run}")
     } else {
         // Nothing vendored and no task to vendor with: a repository `yidam init` wrote, whose
         // `AGENTS.md` names the published prelude instead. A remedy naming a task it does not
@@ -115,31 +189,33 @@ pub(super) fn check_routes(root: &Path) -> Answer {
 /// a `settings.json` and no `CLAUDE.md` gets the question too (#2232).
 ///
 /// A `warn`, for the reason `routes` gives. A `CLAUDE.md` with none of the template's sections
-/// is the owner's whole, and asks for no region: `migrate scaffold` leaves it unmarked, and a
-/// finding it cannot resolve would be one to live with forever.
+/// is the owner's whole, and asks for no region: there is no part of it to mark, and a finding
+/// nothing can resolve would be one to live with forever.
 pub(super) fn check_scaffold(root: &Path) -> Answer {
     use super::super::migrate_scaffold as m;
-    let ci = std::fs::read_to_string(root.join(m::CI)).ok();
-    let claude = std::fs::read_to_string(root.join(m::CLAUDE)).ok();
+    let ci = std::fs::read_to_string(root.join(CI)).ok();
+    let claude = std::fs::read_to_string(root.join(CLAUDE)).ok();
     // The harness is present when its directory is: an agent that works here reads `.claude/`,
     // whether or not anyone wrote a `CLAUDE.md` into it (#2232).
-    let harness = root.join(m::HARNESS_DIR).is_dir();
+    let harness = root.join(HARNESS_DIR).is_dir();
     if ci.is_none() && claude.is_none() && !harness {
         return Answer::skipped(format!(
             "no `{}` and no `{}`, so there is nothing a re-vendor could update",
-            m::CI,
-            m::CLAUDE
+            CI, CLAUDE
         ));
     }
     let mut unmarked = vec![];
-    if ci.as_deref().is_some_and(|t| !m::ci_has_region(t)) {
-        unmarked.push(m::CI);
+    if ci
+        .as_deref()
+        .is_some_and(|t| !has_region(t, CI_OPEN, CI_CLOSE))
+    {
+        unmarked.push(CI);
     }
     if claude
         .as_deref()
-        .is_some_and(|t| m::claude_is_template(t) && !m::claude_has_region(t))
+        .is_some_and(|t| claude_is_template(t) && !has_region(t, CLAUDE_OPEN, CLAUDE_CLOSE))
     {
-        unmarked.push(m::CLAUDE);
+        unmarked.push(CLAUDE);
     }
     // Both offers are collected before either is judged, so a decline of the regions
     // cannot hide missing hooks (RFC-0066 §1).
@@ -156,7 +232,10 @@ pub(super) fn check_scaffold(root: &Path) -> Answer {
                     .collect::<Vec<_>>()
                     .join(" or ")
             ),
-            "yidam migrate scaffold, then mise run yidam-vendor-update",
+            format!(
+                "{}, then mise run yidam-vendor-update",
+                last_carried("scaffold")
+            ),
         )
     };
     let mut offers = vec![regions];
@@ -175,7 +254,7 @@ pub(super) fn check_scaffold(root: &Path) -> Answer {
                     "`{}` does not run `yidam hook`, so no session is handed `cycle --brief`",
                     m::SETTINGS
                 ),
-                "yidam migrate scaffold",
+                format!("add the two hooks of {HOOKS_URL} to `{}`", m::SETTINGS),
             )
         });
     }
@@ -402,7 +481,10 @@ pub(super) fn check_ci(root: &Path) -> Answer {
                     files.len(),
                     hooks.note()
                 ),
-                "yidam migrate scaffold, then mise run yidam-vendor-update",
+                format!(
+                    "add the lines `# {CI_OPEN}` and `# {CI_CLOSE}` at the end of `jobs:` in \
+                     `{CI}`, then mise run yidam-vendor-update, which writes the gates between them"
+                ),
             )],
         );
     }
@@ -867,5 +949,111 @@ jobs:
             "{}",
             a.detail
         );
+    }
+}
+
+#[cfg(test)]
+mod region_tests {
+    use super::*;
+
+    fn scaffold(rel: &str) -> String {
+        std::fs::read_to_string(
+            Path::new(env!("CARGO_MANIFEST_DIR"))
+                .join("../..")
+                .join(rel),
+        )
+        .unwrap_or_else(|e| panic!("{rel}: {e}"))
+    }
+
+    #[test]
+    fn the_scaffold_carries_both_regions_in_the_spelling_this_reads() {
+        assert!(has_region(
+            &scaffold("sadhana/github/workflows/ci.yml"),
+            CI_OPEN,
+            CI_CLOSE
+        ));
+        assert!(has_region(
+            &scaffold("sadhana/root/CLAUDE.md"),
+            CLAUDE_OPEN,
+            CLAUDE_CLOSE
+        ));
+    }
+
+    /// The region a re-vendor writes is the import of `AGENTS.md`, so a derivation keeps one
+    /// working contract and `CLAUDE.md` cannot drift from it.
+    #[test]
+    fn the_scaffold_claude_region_imports_agents_md() {
+        let text = scaffold("sadhana/root/CLAUDE.md");
+        let open = text.find(CLAUDE_OPEN).unwrap();
+        let close = text.find(CLAUDE_CLOSE).unwrap();
+        let region = &text[open..close];
+        assert!(
+            region.lines().any(|l| l.trim() == "@../AGENTS.md"),
+            "the scaffold's CLAUDE.md region does not import AGENTS.md:\n{region}"
+        );
+        assert!(
+            !TEMPLATE_HEADINGS.iter().any(|h| region.contains(h)),
+            "the scaffold's CLAUDE.md region carries a section of its own again:\n{region}"
+        );
+    }
+
+    /// The headings name something real: the template `CLAUDE.md` an unmigrated derivation
+    /// still has, kept as a fixture because the scaffold stopped writing it.
+    #[test]
+    fn the_template_headings_are_the_pre_region_template_s() {
+        let text = scaffold("yidam/cli/tests/fixtures/scaffold/claude-before-regions.md");
+        let at: Vec<usize> = TEMPLATE_HEADINGS
+            .iter()
+            .map(|h| {
+                text.find(h)
+                    .unwrap_or_else(|| panic!("the pre-region template has no `{h}`"))
+            })
+            .collect();
+        assert!(at.windows(2).all(|w| w[0] < w[1]), "{at:?}");
+        assert!(claude_is_template(&text));
+        assert!(!has_region(&text, CLAUDE_OPEN, CLAUDE_CLOSE));
+    }
+
+    /// `yidam-vendor-update` stays quiet about a `CLAUDE.md` with none of these headings, by a
+    /// regex of its own. A heading here and not there asks an owner for a region that
+    /// the task does not miss, or the other way round.
+    #[test]
+    fn the_re_vendor_reads_the_same_template_headings() {
+        let task = scaffold("mise.yidam.toml");
+        let line = task
+            .lines()
+            .find(|l| l.starts_with("splice_region .claude/CLAUDE.md"))
+            .expect("the task splices CLAUDE.md");
+        let alternation = line
+            .split_once("'^## (")
+            .and_then(|(_, r)| r.split_once(')'))
+            .map(|(a, _)| a)
+            .unwrap_or_else(|| panic!("no heading alternation in: {line}"));
+        let theirs: Vec<String> = alternation.split('|').map(|h| format!("## {h}")).collect();
+        assert_eq!(theirs, TEMPLATE_HEADINGS);
+    }
+
+    #[test]
+    fn a_marker_in_a_yaml_comment_or_on_its_own_line_is_the_same_marker() {
+        assert!(marks("  # <!-- YIDAM:CI --> trailing words", CI_OPEN));
+        assert!(marks("<!-- /YIDAM:CLAUDE -->", CLAUDE_CLOSE));
+        assert!(!marks("  # see <!-- YIDAM:CI --> above", CI_OPEN));
+        assert!(!has_region(
+            "<!-- /YIDAM:CI -->\n<!-- YIDAM:CI -->\n",
+            CI_OPEN,
+            CI_CLOSE
+        ));
+    }
+
+    /// A block shown in a code fence is not one the file carries.
+    #[test]
+    fn a_routes_block_is_one_the_generator_would_write_into() {
+        let block = "<!-- REGEN: yidam routes\n-->\nx\n<!-- /REGEN -->\n";
+        assert!(has_routes_block(block));
+        assert!(!has_routes_block(&format!("```\n{block}```\n")));
+        assert!(!has_routes_block(
+            &block.replace("yidam routes", "yidam status")
+        ));
+        assert!(has_routes_block(&scaffold("sadhana/root/AGENTS.md")));
     }
 }

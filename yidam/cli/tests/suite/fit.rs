@@ -631,6 +631,40 @@ fn a_fold_keys_what_an_older_one_committed_plain() {
     assert_eq!(asked_of(&after)[id], 4, "{after:#}");
 }
 
+/// A fold writes the file whole, so a key a later yidam added stops it (#3300). A fold with
+/// nothing to write goes on, and so does a read.
+#[test]
+fn a_fold_keeps_a_key_it_does_not_know() {
+    use crate::intersect::{pin_release, LATER};
+    let repo = asked_corpus("[serve]\nrecord = true\n");
+    let root = repo.path();
+    let (mut later, _) = fold(root);
+    later["ledger"] = 9.into();
+    later["tally"]["mirror"] = "m".into();
+    let later = format!("{later:#}\n");
+    std::fs::write(root.join(COMMITTED), &later).unwrap();
+    git::git(root, &["add", COMMITTED]);
+    git::git(root, &["commit", "-qm", "refresh: a later yidam folded"]);
+    pin_release(root, LATER);
+    let head = git::out(root, &["rev-parse", "HEAD"]);
+    common::run(root, &["record", "--fold"]).ok();
+
+    ask(root);
+    let r = common::run(root, &["record", "--fold"]);
+    assert_eq!(r.code, 2, "{}", r.said());
+    let install = format!("install {LATER}");
+    for wanted in ["`ledger`, `tally.mirror`", COMMITTED, &install] {
+        assert!(r.stderr.contains(wanted), "no {wanted}: {}", r.stderr);
+    }
+    assert_eq!(read(root, COMMITTED), later);
+    assert_eq!(git::out(root, &["rev-parse", "HEAD"]), head);
+
+    let doc = common::run(root, &["record", "--format", "json"])
+        .ok()
+        .json();
+    assert_eq!(doc["consumption"]["calls"], 28, "{doc:#}");
+}
+
 /// A secret that cannot be read stops the command. Replacing it would rename every question.
 #[test]
 fn a_damaged_secret_stops_a_fold_and_a_read() {

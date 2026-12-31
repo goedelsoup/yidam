@@ -17,7 +17,7 @@ through which an oracle speaks. Read it as **"the form a practice takes"**, neve
 
 This is the rule itself, and every profile document under this directory opens with it
 verbatim. The argument for it is upstream, in
-[RFC-0028](https://github.com/goedelsoup/yidam/blob/main/docs/rfcs/0028-kuten-layer.md),
+[RFC-0028](https://github.com/rigpai/yidam/blob/main/docs/rfcs/0028-kuten-layer.md),
 "Article V and the kuten"; the rule lands here because it binds a repository that will never
 read an RFC.
 
@@ -88,7 +88,7 @@ about 95% of phases were Investigation in every corpus, so no band separated a s
 The divergence that prompted it came from the reading: `yidam kuten check` counted commits that
 touch only `[object] paths`. It now reads the corpus register, as `lint --commits` does, and
 prints the unscoped shares beside the verdict
-([RFC-0062](https://github.com/goedelsoup/yidam/blob/main/docs/rfcs/0062-kuten-reads-the-corpus-register.md)).
+([RFC-0062](https://github.com/rigpai/yidam/blob/main/docs/rfcs/0062-kuten-reads-the-corpus-register.md)).
 
 ## The kinds of question pressure
 

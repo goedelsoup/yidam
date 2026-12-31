@@ -155,6 +155,7 @@ The `withdraw:` commit replaces the station-specific instruction in Low flow.
 The new conclusion follows from the coverage information. The source supplies
 no discharge observations and establishes no numeric value. The question of
 which other record could support a comparison remains open.
+[Follow one attribution through four revisions](anatomy-of-a-tag.md#the-life-of-a-tag) to see when its standing changes.
 
 The same commit adds a `sourced-from` link from Low flow to the register.
 Check the new graph.

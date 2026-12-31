@@ -1,6 +1,6 @@
 [package]
 name = "yidam"
-version = "0.38.0"
+version = "0.39.0"
 edition = "2021"
 # The toolchain the root rust-toolchain.toml names, and it must stay that.
 # The resolver (with incompatible-rust-versions = "fallback") uses it to avoid dependencies
@@ -15,7 +15,7 @@ edition = "2021"
 rust-version = "1.89.0"
 description = "Knowledge graphs in git that people and agents write together, with a CLI that checks every change"
 license = "MIT"
-repository = "https://github.com/goedelsoup/yidam"
+repository = "https://github.com/rigpai/yidam"
 readme = "../../README.md"
 # Keywords and categories are how this is found by someone who does not already know the
 # name — which is the entire audience a registry serves.
@@ -196,7 +196,7 @@ toml = "1.1"
 regorus = { version = "0.15", default-features = false, features = ["arc", "ast", "regex"] }
 # Parity SDK — reference implementations of classify_commit etc.; the CLI
 # must not re-implement the parity surface (see yidam/sdks/parity/README.md).
-yidam-core = { path = "../sdks/rust", version = "0.27.0" }
+yidam-core = { path = "../sdks/rust", version = "0.27.1" }
 
 # ── `vector-read` (default) — semantic index build, and the vector arm of the
 #    MCP server's `retrieve`. Not `serve` itself: that answers every tool

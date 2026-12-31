@@ -1,6 +1,6 @@
 # Quality rubric
 
-The bootstrap harness scores each run against the [evaluation rubric](https://github.com/goedelsoup/yidam/blob/main/yidam/tests/rubric.md).
+The bootstrap harness scores each run against the [evaluation rubric](https://github.com/rigpai/yidam/blob/main/yidam/tests/rubric.md).
 That rubric defines the criteria reproduced below.
 The test `the_docs_copy_of_the_rubric_states_the_same_criteria` fails the build if these tables differ from the source.
 

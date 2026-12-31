@@ -465,6 +465,16 @@ mod tests {
         }
     }
 
+    /// A record states no version, so what a later `embed` adds to one shows only as a key (#3283).
+    #[test]
+    fn a_key_a_later_yidam_added_to_a_record_is_read_past() {
+        let tmp = tempfile::tempdir().unwrap();
+        let text = r#"{"path":"p","class":"gauge","label":"A","text":"a","later":{"by":"x"}}"#;
+        std::fs::write(tmp.path().join("a.json"), text).unwrap();
+        let read = read_records(tmp.path()).unwrap();
+        assert_eq!((read.len(), read[0].label.as_str()), (1, "A"));
+    }
+
     /// A branch named `fix/a.json` is a file of that name in a git directory.
     #[test]
     fn a_nested_git_directory_holds_no_record() {

@@ -1,6 +1,7 @@
 import { existsSync, readFileSync, statSync } from 'node:fs';
 import { dirname, relative, resolve, sep } from 'node:path';
 
+import { artifactKind, previewId } from './previews.ts';
 import { lineAnchor, resolveSymbol } from './symbol-citations.ts';
 
 /**
@@ -40,7 +41,7 @@ export const SOURCE_ID = '__yidamDocId';
  * page doing the linking is deployed; here it is pointed at this build's own copy, so a
  * reader stays in the version they are reading.
  */
-export const CORPORA_URL = 'https://yidam.goedelsoup.io/docs/main/corpora/';
+export const CORPORA_URL = 'https://yidam.rigp.ai/docs/main/corpora/';
 
 /**
  * GitHub's line anchors (`#L27`, `#L107-L120`) address lines of a source file.
@@ -69,10 +70,11 @@ export interface RewriteOptions {
   published: Set<string>;
   /** Astro's `base`, e.g. `/docs`. */
   base: string;
-  /** e.g. `https://github.com/goedelsoup/yidam` */
+  /** e.g. `https://github.com/rigpai/yidam` */
   repoUrl: string;
   /** Branch the site is built from. */
   branch: string;
+  previews?: Map<string, Set<string>>;
 }
 
 function walk(node: HastNode, visit: (n: HastNode) => void) {
@@ -144,6 +146,18 @@ export function rewriteRepoLinks(opts: RewriteOptions) {
       const lost: string[] = [];
       const details = new Map<HastNode, HastNode>();
 
+      const github = `${opts.repoUrl}/blob/${opts.branch}/`;
+      const paths = new Set<string>();
+      opts.previews?.set(sourceId, paths);
+      function annotate(node: HastNode, path: string) {
+        const kind = artifactKind(path);
+        if (!kind || !opts.previews) return;
+        paths.add(path);
+        Object.assign(node.properties!, {
+          'data-yidam-kind': kind, 'data-yidam-preview': previewId(path), 'aria-haspopup': 'dialog',
+        });
+      }
+
       walk(tree, (node) => {
         if (node.type !== 'element' || (node.tagName !== 'a' && node.tagName !== 'img')) return;
         const attr = node.tagName === 'img' ? 'src' : 'href';
@@ -160,7 +174,16 @@ export function rewriteRepoLinks(opts: RewriteOptions) {
           node.properties!.href = `${prefix}/corpora/${rest}`;
           return;
         }
-        if (EXTERNAL.test(href)) return;
+        if (EXTERNAL.test(href)) {
+          if (attr === 'href' && href.startsWith(github)) {
+            const path = decodePath(href.slice(github.length).split(/[?#]/)[0]);
+            const target = resolve(opts.repoRoot, path);
+            if (isInside(opts.repoRoot, target) && existsSync(target) && statSync(target).isFile()) {
+              annotate(node, relative(opts.repoRoot, target).split(sep).join('/'));
+            }
+          }
+          return;
+        }
 
         const hash = href.indexOf('#');
         const path = hash === -1 ? href : href.slice(0, hash);
@@ -197,6 +220,7 @@ export function rewriteRepoLinks(opts: RewriteOptions) {
 
         const kind = statSync(target).isDirectory() ? 'tree' : 'blob';
         const repoPath = relative(opts.repoRoot, target).split(sep).join('/');
+        if (kind === 'blob') annotate(node, repoPath);
         let anchor = fragment;
         // A heading of a Markdown file is an anchor GitHub already resolves.
         if (kind === 'blob' && fragment.length > 1 && !LINE_ANCHOR.test(fragment) && !target.endsWith('.md')) {

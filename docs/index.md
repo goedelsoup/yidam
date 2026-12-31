@@ -4,7 +4,7 @@ People and agents record claims, sources and relationships in files. Git keeps t
 Run `yidam graph-check` before committing to find broken links.
 
 - [**Try the quickstart** Repair three broken links in a sample graph with Git and the CLI.](quickstart.md)
-- [**Explore in your browser** Follow the links in a river flow study without installing anything.](https://yidam.goedelsoup.io/docs/main/corpora/streamflow/)
+- [**Explore in your browser** Follow the links in a river flow study without installing anything.](https://yidam.rigp.ai/docs/main/corpora/streamflow/)
 - [**Guides** Build a graph by hand or follow an agent’s work.](guides.md)
 - [**Reference** Find a command, setting or error message.](reference.md)
 

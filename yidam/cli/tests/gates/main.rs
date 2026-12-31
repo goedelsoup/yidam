@@ -52,6 +52,7 @@ mod env_reads;
 mod env_reference;
 mod feature_split;
 mod feature_tests;
+mod file_formats;
 mod formal_specs;
 mod gluon_arm;
 mod golden_helper;

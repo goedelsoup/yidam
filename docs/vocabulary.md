@@ -32,6 +32,7 @@ findings with the lint baseline. A phase starts from a baseline branch.
 | **clock** | A rule `yidam due` uses to decide when work needs attention. For example, the catalog clock checks whether sources need review. See [the practice commands](cli-reference.md#the-practice) |
 | **template pin** | The exact template commit recorded in `.yidam.toml`. It identifies the version of the prelude the repository inherits |
 | **dependency pin** | The revision a repository has selected for an external corpus. [Updating a dependency](sharing-derivations.md) can move this pin without changing the template pin |
+| **reference** | A name for a resource, such as `issue/362` or `catalog/log`. See [References and evidence](anatomy-of-a-tag.md#references-and-evidence) |
 | **evidence standing** | The confidence a claim carries. A report’s `standing` field can describe a claim as `verified`, `inference` or `open`. See [claim confidence markers](#claim-confidence-markers) |
 
 ## The ontology
@@ -113,6 +114,10 @@ findings with the lint baseline. A phase starts from a baseline branch.
 | **reading** | What an `extract` transform, or a PDF's text, takes from an artifact. `catalog extract` caches it and records it under the artifact's `readings:` |
 
 ## Claim confidence markers
+
+An **evidence tag** records the evidence standing of a statement, a node or a relationship.
+A **qualifier** limits what the author asserts at that standing.
+See [Anatomy of a tag](anatomy-of-a-tag.md) for syntax, scope and worked examples.
 
 Inline tags that annotate epistemic status within a corpus node:
 
