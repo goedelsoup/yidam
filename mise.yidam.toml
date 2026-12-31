@@ -1343,6 +1343,191 @@ if [ ! -d "$tmp/yidam/yidam/prelude" ]; then
   echo "ERROR: $origin@$commit has no yidam/prelude/ — wrong origin?" >&2
   exit 1
 fi
+# ── the two lists in the decision record ──────────────────────────────
+#
+# `prelude_domains` and `prelude_sources`, read here, before anything below replaces what they
+# name. A reader that knew two spellings took every other one for an empty list, deleted what was
+# vendored and exited 0 (#3317).
+#
+# This one reads the top-level keys, and each of the two as a flow or a block list of plain or
+# quoted names, over any number of lines, with comments, LF or CRLF. Anything else stops the task:
+# an alias, a tag, a name over two lines. `suite/vendor_lists.rs` holds what it reads to what
+# yidam's own YAML parser reads. It is awk because the binary is what is being moved. No
+# backslashes, for the reason the tools block gives.
+# VENDOR-LISTS BEGIN
+proposals=.yidam/decisions/proposals.yml
+list_program='
+  BEGIN {
+    dq = sprintf("%c", 34); sq = sprintf("%c", 39); esc = sprintf("%c", 92); cr = sprintf("%c", 13)
+    white = " " sprintf("%c", 9); blank = "[" white "]"
+    ours["prelude_domains"] = ours["prelude_sources"] = 1
+  }
+  function refuse(line, why) { print "line " line " " ((key in ours) ? "(" key ") " : "") why; exit 1 }
+  function unread(line) { refuse(line, "is not a list of names this task can read") }
+  function at(i) { return substr(L[r], i, 1) }
+  function gap(i) { return i > length(L[r]) || index(white, at(i)) }
+  # To the next character that is no blank, line end or comment. False past the last line.
+  function seek() {
+    for (; r <= NR; r++) {
+      while (c <= length(L[r]) && index(white, at(c))) c++
+      if (c <= length(L[r]) && !(at(c) == "#" && (c == 1 || index(white, at(c - 1))))) return 1
+      c = 1
+    }
+    return 0
+  }
+  # Past the string that opens here, and its text if it is all on one line.
+  function quoted(   q, line, from) {
+    q = at(c); line = r; from = ++c
+    for (; r <= NR; r++) {
+      while (c <= length(L[r])) {
+        if (q == dq && at(c) == esc) c++
+        else if (at(c) == q && q == sq && at(c + 1) == sq) c++
+        else if (at(c) == q) { c++; return (r == line) ? substr(L[r], from, c - 1 - from) : "" }
+        c++
+      }
+      c = 1
+    }
+    refuse(line, "opens a string that nothing closes")
+  }
+  # One name of a list. An unquoted one ends at a comment, and in a flow list at `stop`.
+  function name(stop,   line, s, i) {
+    line = r
+    if (at(c) == dq || at(c) == sq) s = quoted()
+    else {
+      s = substr(L[r], c)
+      if (index("[]{}&*!|>%@`,#", at(c)) || (index("-?:", at(c)) && gap(c + 1))) unread(line)
+      if (match(s, blank "+#")) s = substr(s, 1, RSTART - 1)
+      for (i = 1; i <= length(s) && !index(stop, substr(s, i, 1)); i++) ;
+      s = substr(s, 1, i - 1); c += length(s)
+      sub(blank "+$", "", s)
+      if (s ~ ":(" blank "|$)") unread(line)
+    }
+    # An escape, or a string over two lines, is not worth a second reading of YAML here.
+    if (s == "" || index(s, dq) || index(s, sq) || index(s, esc)) unread(line)
+    found = found key " " s nl
+  }
+  function flow(   line) {
+    line = r; c++
+    while (seek() && at(c) != "]") {
+      name("[]{},")
+      if (!seek()) break
+      if (at(c) == ",") c++
+      else if (at(c) != "]") unread(r)
+    }
+    if (r > NR) refuse(line, "opens a list that nothing closes")
+    line = r; c++
+    if (seek() && r == line) unread(r)
+  }
+  function block(   line, pad) {
+    pad = c
+    # A dash, at the same column every time, with spaces before it and a gap after it.
+    while (seek() && (c > 1 || (at(1) == "-" && gap(2)))) {
+      line = r
+      if (c != pad || L[r] !~ "^ *-" || !gap(c + 1)) unread(r)
+      c++
+      if (!seek() || r > line) unread(line)
+      name("")
+      if (seek() && r == line) unread(r)
+    }
+  }
+  # The value of a key that is not ours: past a string or a bracket, which may hold any line.
+  function skip(   line, depth, was, ch) {
+    line = r
+    if (at(c) == dq || at(c) == sq) quoted()
+    else if (at(c) == "[" || at(c) == "{") {
+      was = ","
+      do {
+        ch = at(c)
+        if ((ch == dq || ch == sq) && index("[{,:", was)) quoted()
+        else { depth += (index("[{", ch) > 0) - (index("]}", ch) > 0); c++ }
+        was = ch
+      } while (depth && seek())
+      if (depth) refuse(line, "opens a bracket that nothing closes")
+    }
+    for (r++; r <= NR && L[r] ~ "^(" blank "|#|$|-(" blank "|$))"; r++) ;
+    c = 1
+  }
+  { L[NR] = $0 }
+  END {
+    nl = sprintf("%c", 10)
+    for (r = 1; r <= NR; r++) {
+      sub(cr "$", "", L[r])
+      if (index(L[r], cr)) refuse(r, "has a carriage return inside it")
+    }
+    # A byte order mark.
+    if (NR) sub("^[^ -~" white "]+", "", L[1])
+    r = c = 1
+    while (seek()) {
+      line = r
+      if (!begun++ && L[r] ~ "^---" blank "*(" blank "#.*)?$") { r++; continue }
+      if (c > 1) refuse(r, "is indented, and belongs to no key above it")
+      key = ""
+      if (at(1) == dq || at(1) == sq) {
+        key = quoted()
+        if (key == "" || index(key, esc)) refuse(line, "has a key this task cannot read")
+        while (c <= length(L[r]) && index(white, at(c))) c++
+        if (at(c) != ":" || !gap(c + 1)) refuse(r, "is not a key and its value")
+      } else {
+        if (index("[]{}&*!|>%@`,", at(1)) || (index("-?:", at(1)) && gap(2)) ||
+            L[r] ~ "^(---|[.][.][.])(" blank "|$)" || !match(L[r], ":(" blank "|$)"))
+          refuse(r, "is not a key and its value")
+        c = RSTART
+        key = substr(L[r], 1, c - 1); sub(blank "+$", "", key)
+      }
+      c++
+      if (!(key in ours)) {
+        if (seek() && (c > 1 || (at(1) == "-" && gap(2)))) skip()
+        continue
+      }
+      if (key in given) refuse(line, "gives this list a second time")
+      given[key] = 1; found = found key nl
+      if (!seek()) break
+      if (c > 1 && at(c) == "[") flow()
+      else if (r > line && at(c) == "-" && gap(c + 1)) block()
+      else if (c > 1 || at(1) == "[") unread(r)
+    }
+    printf "%s", found
+  }
+'
+# One line for a list that is there, `<key>`, then one for each name in it, `<key> <name>`.
+lists=""
+if [ -f "$proposals" ] && ! lists=$(LC_ALL=C awk "$list_program" "$proposals"); then
+  echo "ERROR: $proposals: $lists" >&2
+  echo "       This task cannot use that file as it is, so it stopped." >&2
+  echo "       Nothing in this repository has changed. Write each list with one name to a line, such as:" >&2
+  echo "         prelude_domains:" >&2
+  echo "           - hydrology" >&2
+  echo "         prelude_sources:" >&2
+  echo "           - courts@^0.1" >&2
+  echo "       A list with nothing in it is written []." >&2
+  exit 1
+fi
+# list_given <key>: whether the record has the list at all. list_names <key>: what is in it.
+list_given() { printf '%s\\n' "$lists" | grep -qx "$1"; }
+list_names() { printf '%s\\n' "$lists" | sed -n "s/^$1 //p"; }
+# A ref from before #934 carries the domain libraries inside its prelude; take them from there.
+upstream="$tmp/yidam/yidam/domains"
+[ -d "$upstream" ] || upstream="$tmp/yidam/yidam/prelude/domains"
+# A domain named here and not in the template is refused now, while the tree is as it was. The
+# name is compared whole, and one with a `/` or a leading `.` would be a path.
+refused=0
+while IFS= read -r d; do
+  case "$d" in
+    "") continue ;;
+    .* | */*) ;;
+    *) [ ! -e "$upstream/$d" ] || continue ;;
+  esac
+  echo "ERROR: prelude_domains: '$d' is not a domain library in $origin at $commit" >&2
+  refused=1
+done <<DOMAINS
+$(list_names prelude_domains)
+DOMAINS
+if [ "$refused" -ne 0 ]; then
+  echo "       It has: $(echo $(ls "$upstream" 2>/dev/null | grep -vxE 'README.md|parity'))" >&2
+  echo "       Correct the name in $proposals. Nothing in this repository has changed." >&2
+  exit 1
+fi
+# VENDOR-LISTS END
 # ── source packs, and the version each pin asked for (RFC-0048) ─
 #
 # `prelude_sources` in .yidam/decisions/proposals.yml pins each pack this repository
@@ -1399,30 +1584,7 @@ pack_version() {
       v = $0; sub(/^[^=]*=/, "", v); sub(/#.*$/, "", v); gsub("[ " q "]", "", v); print v; exit
     }' "$1"
 }
-proposals=.yidam/decisions/proposals.yml
-pins=""
-if [ -f "$proposals" ]; then
-  pins=$(awk '
-    BEGIN { q = sprintf("%c%c", 34, 39) }
-    function emit(s) {
-      sub(/[ ]*#.*$/, "", s); gsub("[" q "]", "", s); sub(/^[ ]+/, "", s); sub(/[ ]+$/, "", s)
-      if (s != "") print s
-    }
-    /^prelude_sources:/ {
-      line = $0
-      sub(/^prelude_sources:[ ]*/, "", line)
-      sub(/[ ]*#.*$/, "", line)
-      if (substr(line, 1, 1) == "[") {
-        gsub(/[][]/, "", line)
-        n = split(line, items, ",")
-        for (i = 1; i <= n; i++) emit(items[i])
-      } else if (line == "") { block = 1 }
-      next
-    }
-    block == 1 && $0 ~ /^[ ]*-[ ]+/ { s = $0; sub(/^[ ]*-[ ]+/, "", s); emit(s); next }
-    block == 1 && $0 ~ /^[^ ]/ { block = 0 }
-  ' "$proposals")
-fi
+pins=$(list_names prelude_sources)
 staged="$tmp/sources"
 rm -rf "$staged"
 mkdir -p "$staged"
@@ -1577,38 +1739,16 @@ rmdir .yidam/.vendor/prelude/skills 2>/dev/null || true
 #
 # VENDOR-DOMAINS BEGIN
 domains=.yidam/.vendor/domains
-proposals=.yidam/decisions/proposals.yml
-# A ref from before #934 carries the libraries inside its prelude; take them from
-# there, and never leave them in the prelude copy.
-upstream="$tmp/yidam/yidam/domains"
-[ -d "$upstream" ] || upstream="$tmp/yidam/yidam/prelude/domains"
+# An older ref's prelude carried the libraries. Never leave them in the copy.
 rm -rf .yidam/.vendor/prelude/domains
-if [ -f "$proposals" ] && grep -q '^prelude_domains:' "$proposals"; then
-  keep=$(awk '
-    /^prelude_domains:/ {
-      line = $0
-      sub(/^prelude_domains:[ ]*/, "", line)
-      sub(/[ ]*#.*$/, "", line)
-      if (substr(line, 1, 1) == "[") { gsub(/[][",]/, " ", line); print line }
-      else if (line != "") { print line }
-      else { block = 1 }
-      next
-    }
-    block == 1 && $0 ~ /^[ ]*-[ ]+/ {
-      sub(/^[ ]*-[ ]+/, "")
-      sub(/[ ]*#.*$/, "")
-      gsub(/["]/, "")
-      print
-      next
-    }
-    block == 1 && $0 ~ /^[^ ]/ { block = 0 }
-  ' "$proposals")
+if list_given prelude_domains; then
+  keep=$(list_names prelude_domains)
   source="$proposals"
 else
   keep="$vendored"
   source="the set already vendored here"
 fi
-# One line, whatever form the declaration took: a flow list, a block list, or an ls.
+# One line, whether it came from the list or from an `ls`.
 keep=$(echo $keep)
 rm -rf "$domains"
 if [ -z "$keep" ]; then

@@ -30,7 +30,7 @@ use crate::vendor_status::{run_task, Installed};
 
 use std::collections::BTreeSet;
 
-fn parse(rel: &str) -> toml::Table {
+pub(crate) fn parse(rel: &str) -> toml::Table {
     let path = repo_root().join(rel);
     let text = std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("{rel}: {e}"));
     text.parse::<toml::Table>()
@@ -703,7 +703,12 @@ fn a_re_vendor_copies_only_the_domains_this_repository_declared() {
     let end = run[start..]
         .find("# VENDOR-DOMAINS END")
         .expect("unterminated domain copy");
-    let fragment = &run[start..start + end];
+    // The list is read by a block of its own, which runs before anything is replaced (#3317).
+    let fragment = &format!(
+        "{}{}",
+        vendor_fragment("VENDOR-LISTS"),
+        &run[start..start + end]
+    );
 
     // It has to run after the prelude copy, or an old ref's `prelude/domains/` arrives
     // after the block that removes it.
@@ -2310,7 +2315,7 @@ fn the_vendor_step_reads_a_range_as_source_check_does() {
 }
 
 /// Write a minimal pack named `name` at `version` into `dir`.
-fn write_pack(dir: &std::path::Path, name: &str, version: &str) {
+pub(crate) fn write_pack(dir: &std::path::Path, name: &str, version: &str) {
     std::fs::create_dir_all(dir).unwrap();
     std::fs::write(
         dir.join("pack.toml"),
@@ -2329,8 +2334,9 @@ fn write_pack(dir: &std::path::Path, name: &str, version: &str) {
 fn vendor_sources(repo: &std::path::Path, tmp: &std::path::Path) -> (bool, String) {
     let script = format!(
         "set -eu\ntmp='{}'\norigin=https://github.com/rigpai/yidam\n\
-         commit=1111111111111111111111111111111111111111\n{}",
+         commit=1111111111111111111111111111111111111111\n{}{}",
         tmp.display(),
+        vendor_fragment("VENDOR-LISTS"),
         vendor_fragment("VENDOR-SOURCES")
     );
     let out = std::process::Command::new("sh")
