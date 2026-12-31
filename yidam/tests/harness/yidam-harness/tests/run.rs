@@ -125,7 +125,7 @@ fn command(dir: &Path) -> Command {
             "PATH",
             std::env::join_paths([dir, Path::new("/usr/bin"), Path::new("/bin")]).unwrap(),
         )
-        .env("UNRELATED_SECRET", "sentinel")
+        .env("STUB_CALLS", dir.join("calls"))
         .args([
             "run",
             "--scenario",
@@ -146,7 +146,7 @@ fn fixture(name: &str) -> Stub {
         &path,
         r#"#!/bin/sh
 set -eu
-test -z "${UNRELATED_SECRET:-}"
+test -z "${STUB_CALLS:-}"
 test "$HOME" = "$CODEX_HOME"
 if [ "$1" = --version ]; then echo 'codex-cli fixture'; exit; fi
 dir=$(dirname "$0")
