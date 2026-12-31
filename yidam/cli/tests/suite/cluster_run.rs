@@ -1764,7 +1764,7 @@ fn a_run_that_proposes_and_lands_owes_nothing_after() {
             "--remote",
             "git@example.com:corpus.git",
             "--image",
-            "ghcr.io/goedelsoup/yidam-cluster:test",
+            "ghcr.io/rigpai/yidam-cluster:test",
             "--vault-url",
             "file:///var/yidam/vault",
         ])
@@ -2137,7 +2137,7 @@ fn two_corpora_in_one_namespace_share_no_named_object() {
                 "--remote",
                 "git@example.com:corpus.git",
                 "--image",
-                "ghcr.io/goedelsoup/yidam-cluster:test",
+                "ghcr.io/rigpai/yidam-cluster:test",
                 "--vault-url",
                 "file:///var/yidam/vault",
                 "--cron",
@@ -2403,7 +2403,7 @@ fn the_documented_workflow_is_what_the_generator_writes() {
         "--remote",
         "git@github.com:goedelsoup/streamflow.git",
         "--image",
-        "ghcr.io/goedelsoup/yidam-cluster:latest",
+        "ghcr.io/rigpai/yidam-cluster:latest",
         "--vault-url",
         "file:///var/yidam/vault",
     ];

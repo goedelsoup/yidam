@@ -81,7 +81,7 @@ Run it in a checkout. The output is a complete Argo `Workflow`.
 
 ```sh
 yidam cluster workflow --remote git@github.com:you/corpus.git \
-  --image ghcr.io/goedelsoup/yidam-cluster@sha256:<hex> \
+  --image ghcr.io/rigpai/yidam-cluster@sha256:<hex> \
   --vault-url file:///var/yidam/vault > yidam.workflow.yml
 ```
 
@@ -126,7 +126,7 @@ The exit code is zero either way. A corpus with nothing owed is its ordinary sta
 
 ## The image
 
-Each `cli/v*` release publishes `ghcr.io/goedelsoup/yidam-cluster:<version>` for `linux/amd64`
+Each `cli/v*` release publishes `ghcr.io/rigpai/yidam-cluster:<version>` for `linux/amd64`
 and `linux/arm64`. The image is the `yidam` binary of that release on a slim Debian base. It
 also holds git, an SSH client, and Python 3 for a calculator that uses the kit. Nothing else
 runs in a pod.
@@ -135,9 +135,9 @@ Pass `--image` by digest to record which image ran. Each step receipt then carri
 `image_digest`. A tag can move, so a tag records nothing. Read the digest from the registry:
 
 ```sh
-docker buildx imagetools inspect ghcr.io/goedelsoup/yidam-cluster:<version> \
+docker buildx imagetools inspect ghcr.io/rigpai/yidam-cluster:<version> \
   --format '{{json .Manifest}}' | jq -r .digest
-yidam cluster workflow --image ghcr.io/goedelsoup/yidam-cluster@sha256:<hex> > yidam.workflow.yml
+yidam cluster workflow --image ghcr.io/rigpai/yidam-cluster@sha256:<hex> > yidam.workflow.yml
 ```
 
 `--image` has no default, so the generator refuses without it or `[cluster] image`.
@@ -146,8 +146,10 @@ Every published image carries an SBOM for each platform and a signed build-prove
 attestation. Check where an image came from before a cluster runs it:
 
 ```sh
-gh attestation verify oci://ghcr.io/goedelsoup/yidam-cluster@sha256:<hex> --owner goedelsoup
+gh attestation verify oci://ghcr.io/rigpai/yidam-cluster@sha256:<hex> --owner rigpai
 ```
+
+Images up to 0.38.0 are at `ghcr.io/goedelsoup/yidam-cluster`, and need `--owner goedelsoup`.
 
 A pod holds no git identity. The commits it builds carry `yidam run` as author and
 `yidam cluster <cluster@yidam>` as committer. Set `GIT_COMMITTER_NAME` and

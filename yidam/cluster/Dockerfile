@@ -8,7 +8,7 @@
 #   docker build -f yidam/cluster/Dockerfile -t ghcr.io/you/yidam-cluster:<version> .
 #
 # `.github/workflows/cluster-image.yml` builds it on every pull request that could break it
-# and publishes it as `ghcr.io/goedelsoup/yidam-cluster:<version>` on each `cli/v*` tag.
+# and publishes it as `ghcr.io/rigpai/yidam-cluster:<version>` on each `cli/v*` tag.
 #
 # Built from the repository root, because the CLI crate has two path dependencies beside it:
 # `yidam/sdks/rust` and `yidam/tests/harness/ci-report`. `Dockerfile.dockerignore`
