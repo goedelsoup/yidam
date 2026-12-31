@@ -10,7 +10,7 @@ This is for a first run that went wrong. A defect found while doing domain work 
 repository that already works is "Finding from a derived repository" instead.
 
 Remove private paths, repository names, credentials and corpus content before posting.
-For security problems, use https://github.com/goedelsoup/yidam/security/policy instead.
+For security problems, use https://github.com/rigpai/yidam/security/policy instead.
 -->
 
 ## Install channel

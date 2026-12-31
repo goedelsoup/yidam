@@ -246,7 +246,7 @@ then. Three things are predicted, and each fails visibly:
 ### The reading
 
 *Taken 2026-12-22, a day early, from this tree alone
-([#2548](https://github.com/goedelsoup/yidam/issues/2548)).*
+([#2548](https://github.com/rigpai/yidam/issues/2548)).*
 
 1. **The first prediction failed, and the function stays.** `is_question_node` has four call sites
    outside tests, not one. Three are in `claims/open.rs`: `has_open_claim`, `open_claims`, and the

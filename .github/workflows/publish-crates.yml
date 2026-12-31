@@ -188,18 +188,18 @@ jobs:
   # ── tell the MCP registry (#2279) ──────────────────────────────────────────
   #
   # `server.json` names the `yidam` crate, and the registry checks that crates.io already
-  # serves that version with `mcp-name: io.github.goedelsoup/yidam` in its rendered README
+  # serves that version with `mcp-name: io.github.rigpai/yidam` in its rendered README
   # (a visible line in README.md; crates.io strips HTML comments). So this runs after the
   # crate is published, never beside it, and only for the CLI's tag.
   #
-  # GitHub OIDC, not a token: the registry grants `io.github.goedelsoup/*` to a workflow
-  # running in a repository that goedelsoup owns, so no secret is configured or stored. The
+  # GitHub OIDC, not a token: the registry grants `io.github.rigpai/*` to a workflow
+  # running in a repository that rigpai owns, so no secret is configured or stored. The
   # `github.repository` guard is what keeps a fork — which has `id-token: write` available
   # to it but not that namespace — from attempting a publish that can only fail.
   registry:
     name: registry
     needs: publish
-    if: github.repository == 'goedelsoup/yidam' && startsWith(github.ref, 'refs/tags/cli/v')
+    if: github.repository == 'rigpai/yidam' && startsWith(github.ref, 'refs/tags/cli/v')
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
@@ -250,7 +250,7 @@ jobs:
           # loop never sees the crate. cli/v0.32.0's registry job waited out its ten minutes
           # twelve seconds after the crate was published. release.sh names itself the same way.
           for _ in $(seq 1 40); do
-            if curl --fail --silent --output /dev/null -H 'User-Agent: yidam-release (github.com/goedelsoup/yidam)' \
+            if curl --fail --silent --output /dev/null -H 'User-Agent: yidam-release (github.com/rigpai/yidam)' \
                  "https://crates.io/api/v1/crates/yidam/$version"; then exit 0; fi
             sleep 15
           done

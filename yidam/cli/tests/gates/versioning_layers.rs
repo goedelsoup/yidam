@@ -817,11 +817,7 @@ fn the_registries_layer_4_names_are_delivered_and_checked() {
     const CHANNELS: &[(&str, &str, &str)] = &[
         ("crates.io", "cargo publish", "cargo install --locked yidam"),
         ("GitHub releases", "gh release create", "install.sh"),
-        (
-            "`goedelsoup/homebrew-tap`",
-            "Formula/yidam.rb",
-            "brew install",
-        ),
+        ("`rigpai/homebrew-tap`", "Formula/yidam.rb", "brew install"),
         ("Open VSX", "ovsx publish", "open-vsx.org"),
         (
             "VS Code Marketplace",

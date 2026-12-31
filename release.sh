@@ -312,7 +312,7 @@ fi
 
 # ── a publishing credential, asked about before the tag rather than after ────
 #
-# `cli/v*` pushes a rendered formula to goedelsoup/homebrew-tap. That is a second
+# `cli/v*` pushes a rendered formula to rigpai/homebrew-tap. That is a second
 # repository, and it needs a PAT this repository's GITHUB_TOKEN cannot stand in
 # for. When the PAT is missing the release publishes every other channel and goes
 # red at the tap alone — which is loud, and loud at the one moment the situation
@@ -357,7 +357,7 @@ require_secret() {
 
 if [ "$LAYER" = "cli" ]; then
   require_secret HOMEBREW_TAP_TOKEN tap-token-missing tap-token-unknown \
-    "the release would ship every channel but the tap. Create a fine-grained PAT with Contents: read and write on goedelsoup/homebrew-tap and add it under that name"
+    "the release would ship every channel but the tap. Create a fine-grained PAT with Contents: read and write on rigpai/homebrew-tap and add it under that name"
 fi
 
 # npm is the `edit` layer's only channel — `edit.yml` creates no GitHub release,

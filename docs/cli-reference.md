@@ -253,7 +253,7 @@ commit in the index. Where it cannot be read whole and a REGEN block reads what 
 `regen --check --staged` exits 2 and names both. Where `.yidam` or `.yidam/corpus` is in it, all three gates exit 2, even if it was never checked out. Otherwise the gate prints a warning.
 `lint --staged` takes no `--commits`, `--bless` or `--init-baseline`.
 
-**`--fix` makes only the edits that leave no choice** ([#2539](https://github.com/goedelsoup/yidam/issues/2539)).
+**`--fix` makes only the edits that leave no choice** ([#2539](https://github.com/rigpai/yidam/issues/2539)).
 None of them changes what the corpus claims. Six checks attach one:
 
 | Check | The edit | When |
@@ -281,7 +281,7 @@ run exits 0. With `--format json`, stdout holds the report alone and the list of
 carries its repair as `fix`. `serve --lsp` offers the same edits as
 [quick fixes](editor-setup.md#what-it-serves), one finding at a time.
 
-**`--resolve` merges a baseline that conflicts** ([#2607](https://github.com/goedelsoup/yidam/issues/2607)).
+**`--resolve` merges a baseline that conflicts** ([#2607](https://github.com/rigpai/yidam/issues/2607)).
 Two branches that each bless a finding can conflict in `.yidam/lint-baseline.yml`. Taking one side and
 blessing again restarts the other side's `since` and drops its notes. `--resolve` keeps both sides:
 
@@ -302,7 +302,7 @@ A passing run can still report findings the project has accepted.
 ### Findings on a pull request
 
 **`lint` and `graph-check` can put each finding on the file it is about**
-([#2540](https://github.com/goedelsoup/yidam/issues/2540)). `--format github` prints one line per
+([#2540](https://github.com/rigpai/yidam/issues/2540)). `--format github` prints one line per
 finding, and then one GitHub Actions annotation for each. An annotation carries the path, the line
 where there is one, the check id and the check's rationale. The scaffold's `ci.yml` uses it.
 `--format sarif` prints a SARIF 2.1.0 file. No exit code depends on the format.
@@ -347,7 +347,7 @@ upload needs `if: always()`.
 ### The gates from any CI
 
 **`yidam gates run` is every gate yidam gives a derived repository**
-([#2542](https://github.com/goedelsoup/yidam/issues/2542)). It runs them in this order:
+([#2542](https://github.com/rigpai/yidam/issues/2542)). It runs them in this order:
 
 | Gate | Runs | Fails when |
 |---|---|---|
@@ -690,7 +690,7 @@ git worktree remove ../acts
 
 `yidam hook` is what `.claude/settings.json` and `.codex/hooks.json` run, so you rarely type it. The
 scaffold installs both files. In an older repository, copy the two entries of
-[the scaffold's settings](https://github.com/goedelsoup/yidam/blob/main/sadhana/root/claude-settings.json) by hand.
+[the scaffold's settings](https://github.com/rigpai/yidam/blob/main/sadhana/root/claude-settings.json) by hand.
 
 | Event | What it does |
 |---|---|
@@ -956,7 +956,7 @@ mise run yidam-build
 yidam kuten adopt inquiry
 ```
 
-`<tag>` is the newest [`cli/v*` release](https://github.com/goedelsoup/yidam/releases). Name it: a pin
+`<tag>` is the newest [`cli/v*` release](https://github.com/rigpai/yidam/releases). Name it: a pin
 older than `cli/v0.19.0` holds an older task, which takes unreleased `main` when you name no ref.
 The task does not refuse a named ref, so a pin
 [ahead of that release](troubleshooting.md#the-update-refuses-because-the-pin-is-ahead) moves back.

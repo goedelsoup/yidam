@@ -787,7 +787,7 @@ asserts two nodes and a partition of claims. None of those is in any finding.
 **Nothing merges itself.** `yidam propose list` shows every open draft, and `yidam propose accept`
 takes the ones a person names. Deleting the branch rejects the rest, but the next `HEAD` drafts
 them again unless a decision record names them under `declines:`. See
-[RFC-0020](https://github.com/goedelsoup/yidam/blob/main/docs/rfcs/0020-proposal-surface.md)
+[RFC-0020](https://github.com/rigpai/yidam/blob/main/docs/rfcs/0020-proposal-surface.md)
 for the argument. [why](GRAPH.evidence.md#a-tool-writes-four-verbs)
 
 **Why closed.** A verb outside this list is not a richer description, it is an unclassifiable
@@ -854,6 +854,6 @@ they hold what they hold, what they conceded, which of their own earlier grounds
 the resolution reads it**; once the resolution merges, an unwritten argument is gone into the
 merge base.
 
-See [sangha/](https://github.com/goedelsoup/yidam/blob/main/sadhana/sangha/README.md) for the
+See [sangha/](https://github.com/rigpai/yidam/blob/main/sadhana/sangha/README.md) for the
 full resolution protocol. The link is absolute because the directory is **conditional**.
 [why](GRAPH.evidence.md#the-sangha-link-is-absolute)

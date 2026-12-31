@@ -82,11 +82,11 @@ the opposite shape, several rule corpora over one subject.
 **`gather`.** It is the command built to ask many peers one thing. Before Phase 3 its doc
 comment said where it stopped:
 *"No hop and no anchor"*
-([`mod.rs:147` at `3eead35`](https://github.com/goedelsoup/yidam/blob/3eead35df59b54e0b69093636421335dcb09a8d8/yidam/cli/src/cmd/gather/mod.rs#L147)). The question needs a count of
+([`mod.rs:147` at `3eead35`](https://github.com/rigpai/yidam/blob/3eead35df59b54e0b69093636421335dcb09a8d8/yidam/cli/src/cmd/gather/mod.rs#L147)). The question needs a count of
 links, and gather's translator refused one:
 *"counts links, and a correspondence maps properties only"*
-([`mod.rs:494` at `3eead35`](https://github.com/goedelsoup/yidam/blob/3eead35df59b54e0b69093636421335dcb09a8d8/yidam/cli/src/cmd/gather/mod.rs#L494)). Its
-[`Correspondence`](https://github.com/goedelsoup/yidam/blob/3eead35df59b54e0b69093636421335dcb09a8d8/yidam/cli/src/cmd/gather/mod.rs#L174) mapped a class to one class, so
+([`mod.rs:494` at `3eead35`](https://github.com/rigpai/yidam/blob/3eead35df59b54e0b69093636421335dcb09a8d8/yidam/cli/src/cmd/gather/mod.rs#L494)). Its
+[`Correspondence`](https://github.com/rigpai/yidam/blob/3eead35df59b54e0b69093636421335dcb09a8d8/yidam/cli/src/cmd/gather/mod.rs#L174) mapped a class to one class, so
 `ridgeline-2026`'s two kinds of paper could not both be asked. Phase 3 lifts all three. A
 gather still lands citations of values. It runs no rule, so it gives no verdict and no
 quantity.
@@ -95,10 +95,10 @@ quantity.
 paper the same way, and the two that do spell it `submission` did not agree to.
 
 `intersect` already has what the question needs. Its
-[`translate`](https://github.com/goedelsoup/yidam/blob/e814108b78b35a489c2e2549a2f0262ab9484575/yidam/cli/src/cmd/intersect/maps.rs#L104) binds a count through a layer's
+[`translate`](https://github.com/rigpai/yidam/blob/e814108b78b35a489c2e2549a2f0262ab9484575/yidam/cli/src/cmd/intersect/maps.rs#L104) binds a count through a layer's
 relationships:
 *"A degree predicate names a relationship, so it is bound the way a hop is"*
-([`maps.rs:162`](https://github.com/goedelsoup/yidam/blob/e814108b78b35a489c2e2549a2f0262ab9484575/yidam/cli/src/cmd/intersect/maps.rs#L162)). So
+([`maps.rs:162`](https://github.com/rigpai/yidam/blob/e814108b78b35a489c2e2549a2f0262ab9484575/yidam/cli/src/cmd/intersect/maps.rs#L162)). So
 `paper[#reviewed_by<3]` is a `selects` a role can carry today. What is missing is a way to
 ask it of ten subjects in one run and get one table back.
 
@@ -106,13 +106,13 @@ ask it of ten subjects in one run and get one table back.
 
 RFC-0079 reads one subject, and says so:
 *"The reduct is built from one subject, and no evaluation holds two subjects."*
-([`RFC-0079:896-897`](https://github.com/goedelsoup/yidam/blob/e814108b78b35a489c2e2549a2f0262ab9484575/docs/rfcs/0079-rules-read-another-corpus-through-a-role.md#L896-L897)) It left
+([`RFC-0079:896-897`](https://github.com/rigpai/yidam/blob/e814108b78b35a489c2e2549a2f0262ab9484575/docs/rfcs/0079-rules-read-another-corpus-through-a-role.md#L896-L897)) It left
 gather alone and named where the two would meet:
 *"Converging the two is the template shape in the roadmap, not this RFC."*
-([`RFC-0079:898-899`](https://github.com/goedelsoup/yidam/blob/e814108b78b35a489c2e2549a2f0262ab9484575/docs/rfcs/0079-rules-read-another-corpus-through-a-role.md#L898-L899)) Its
+([`RFC-0079:898-899`](https://github.com/rigpai/yidam/blob/e814108b78b35a489c2e2549a2f0262ab9484575/docs/rfcs/0079-rules-read-another-corpus-through-a-role.md#L898-L899)) Its
 roadmap describes this shape in one clause:
 *"One role read against several subjects and collated"*
-([`RFC-0079:1009`](https://github.com/goedelsoup/yidam/blob/e814108b78b35a489c2e2549a2f0262ab9484575/docs/rfcs/0079-rules-read-another-corpus-through-a-role.md#L1009)).
+([`RFC-0079:1009`](https://github.com/rigpai/yidam/blob/e814108b78b35a489c2e2549a2f0262ab9484575/docs/rfcs/0079-rules-read-another-corpus-through-a-role.md#L1009)).
 
 #2126 lists four questions as not decided. Each is settled here.
 
@@ -238,7 +238,7 @@ report.
 
 A seat's three maps are a layer's three maps (RFC-0079 §3), with nothing added and nothing
 removed. In the code they are one type,
-[`Maps`](https://github.com/goedelsoup/yidam/blob/e814108b78b35a489c2e2549a2f0262ab9484575/yidam/cli/src/cmd/intersect/maps.rs#L29):
+[`Maps`](https://github.com/rigpai/yidam/blob/e814108b78b35a489c2e2549a2f0262ab9484575/yidam/cli/src/cmd/intersect/maps.rs#L29):
 
 - `classes` gives each role class a set of the seat's classes.
 - `properties` gives a role property its name in the seat, per pair of role class and seat
@@ -252,7 +252,7 @@ role and many subjects. The maps go on the side that varies.
 
 The host writes them. RFC-0079's rule for a binding holds for a collation:
 *"It is never inferred."*
-([`RFC-0079:347-348`](https://github.com/goedelsoup/yidam/blob/e814108b78b35a489c2e2549a2f0262ab9484575/docs/rfcs/0079-rules-read-another-corpus-through-a-role.md#L347-L348)) The
+([`RFC-0079:347-348`](https://github.com/rigpai/yidam/blob/e814108b78b35a489c2e2549a2f0262ab9484575/docs/rfcs/0079-rules-read-another-corpus-through-a-role.md#L347-L348)) The
 office, not the venue, says that a `position-paper` counts as a paper. Open question 1 asks
 whether a venue should be able to say it for itself.
 
@@ -268,7 +268,7 @@ Three things are refused when the file is loaded, each with a message that names
 - A seat whose corpus is the template's corpus. RFC-0079 refuses the same for a layer and its
   subject:
   *"are read against another corpus"*
-  ([`binding.rs:360`](https://github.com/goedelsoup/yidam/blob/e814108b78b35a489c2e2549a2f0262ab9484575/yidam/cli/src/cmd/intersect/binding.rs#L360)).
+  ([`binding.rs:360`](https://github.com/rigpai/yidam/blob/e814108b78b35a489c2e2549a2f0262ab9484575/yidam/cli/src/cmd/intersect/binding.rs#L360)).
 - Two seats with one name.
 - A seat with no `classes` at all, which could be asked nothing.
 
@@ -280,7 +280,7 @@ role twice, through two sets of maps. §7 uses this in a test.
 A collation over `k` seats is `k` RFC-0079 evaluations. Each is the evaluation `intersect run`
 would make of a binding whose subject is that seat's corpus and whose one layer is the
 template with that seat's maps. It goes through the function `run` uses,
-[`evaluate_binding`](https://github.com/goedelsoup/yidam/blob/e814108b78b35a489c2e2549a2f0262ab9484575/yidam/cli/src/cmd/intersect/evaluate.rs#L353), or through what that
+[`evaluate_binding`](https://github.com/rigpai/yidam/blob/e814108b78b35a489c2e2549a2f0262ab9484575/yidam/cli/src/cmd/intersect/evaluate.rs#L353), or through what that
 function is split into.
 
 Everything about one evaluation is RFC-0079's and is not restated here: how a `selects` is
@@ -331,16 +331,16 @@ Each is a failure that names the seat. Every cell of that seat is withheld. The 
 are evaluated and reported as if the failed seat were not listed, and §7 holds the binary to
 that. The run exits non-zero, for the reason RFC-0079 gives for a rule failure:
 *"because the report is then incomplete"*
-([`RFC-0079:775-776`](https://github.com/goedelsoup/yidam/blob/e814108b78b35a489c2e2549a2f0262ab9484575/docs/rfcs/0079-rules-read-another-corpus-through-a-role.md#L775-L776)).
+([`RFC-0079:775-776`](https://github.com/rigpai/yidam/blob/e814108b78b35a489c2e2549a2f0262ab9484575/docs/rfcs/0079-rules-read-another-corpus-through-a-role.md#L775-L776)).
 
 The seat still has its column. `gather` set this rule for peers, and it is the right one
 here:
 *"Every peer has an outcome, and absence is one of them."*
-([`RFC-0026:985`](https://github.com/goedelsoup/yidam/blob/e814108b78b35a489c2e2549a2f0262ab9484575/docs/rfcs/0026-orchestrator-layer.md#L985)) A table of nine venues, from a file that
+([`RFC-0026:985`](https://github.com/rigpai/yidam/blob/e814108b78b35a489c2e2549a2f0262ab9484575/docs/rfcs/0026-orchestrator-layer.md#L985)) A table of nine venues, from a file that
 lists ten, would read as a survey of nine. RFC-0026 names that failure:
 *"A gather that silently asked fewer peers than it names would read as a consensus it does
 not have."*
-([`RFC-0026:991-992`](https://github.com/goedelsoup/yidam/blob/e814108b78b35a489c2e2549a2f0262ab9484575/docs/rfcs/0026-orchestrator-layer.md#L991-L992))
+([`RFC-0026:991-992`](https://github.com/rigpai/yidam/blob/e814108b78b35a489c2e2549a2f0262ab9484575/docs/rfcs/0026-orchestrator-layer.md#L991-L992))
 
 A mistake in the template is not a seat's failure. A role that does not load stops the run
 before any seat is read, as it stops `intersect run`. A rule that does not compile fails on
@@ -507,9 +507,9 @@ optional, because an id does not say where it is from: `submission/0417` is a no
 name one node. Neither does alone.
 
 **A cell is `intersect run`'s norm row.** It has that row's fields
-([`NormRow`](https://github.com/goedelsoup/yidam/blob/e814108b78b35a489c2e2549a2f0262ab9484575/yidam/cli/src/cmd/intersect/report.rs#L48)), with `seat` where that row has
+([`NormRow`](https://github.com/rigpai/yidam/blob/e814108b78b35a489c2e2549a2f0262ab9484575/yidam/cli/src/cmd/intersect/report.rs#L48)), with `seat` where that row has
 `layer`, and `counts` added. A gap is RFC-0079's gap
-([`Gap`](https://github.com/goedelsoup/yidam/blob/e814108b78b35a489c2e2549a2f0262ab9484575/yidam/cli/src/cmd/intersect/report.rs#L151)) with `seat` where that one has `layer`.
+([`Gap`](https://github.com/rigpai/yidam/blob/e814108b78b35a489c2e2549a2f0262ab9484575/yidam/cli/src/cmd/intersect/report.rs#L151)) with `seat` where that one has `layer`.
 A tool that reads one report can read the other's rows.
 
 **Every norm has a cell for every seat.** A cell that was withheld says which of the two
@@ -559,7 +559,7 @@ peer that does not is `unaligned`, the outcome a missing class has today.
 
 **What does not change for a gather.** An anchor stays refused, because a peer did not
 compute the embedding it would rank by. A live path dependency stays refused
-([`PATH_DEPENDENCY`](https://github.com/goedelsoup/yidam/blob/e814108b78b35a489c2e2549a2f0262ab9484575/yidam/cli/src/cmd/gather/mod.rs#L963)), because a gather lands
+([`PATH_DEPENDENCY`](https://github.com/rigpai/yidam/blob/e814108b78b35a489c2e2549a2f0262ab9484575/yidam/cli/src/cmd/gather/mod.rs#L963)), because a gather lands
 citations and a citation needs a commit. The six outcomes, the quoted span, the disagreement
 node and what is landed are RFC-0026 §8's. RFC-0026 §8 is amended in Phase 3 to say what a
 peer's maps may hold.

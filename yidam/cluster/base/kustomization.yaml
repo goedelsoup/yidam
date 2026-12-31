@@ -6,7 +6,7 @@
 # copy of this directory, so its overlay names it by URL at the `cli/v*` tag it runs:
 #
 #   resources:
-#     - https://github.com/goedelsoup/yidam//yidam/cluster/base?ref=cli/v<version>
+#     - https://github.com/rigpai/yidam//yidam/cluster/base?ref=cli/v<version>
 apiVersion: kustomize.config.k8s.io/v1beta1
 kind: Kustomization
 resources:

@@ -40,7 +40,7 @@ no others — `src/provenance.rs::render` is what emits them:
 
 ```toml
 [yidam]
-origin    = "git@github.com:goedelsoup/yidam.git"
+origin    = "git@github.com:rigpai/yidam.git"
 commit    = "88edd17f4c2a1b09e3d5f7a8c6b4e2d1a9f0c3b5"
 committed = "2026-08-27"
 release   = "cli/v0.16.0"       # the cli/v* release the pin installs, or "unreleased"
@@ -247,7 +247,7 @@ inherits: the `yidam` CLI and the two editor clients.
 
 | Artifact | Manifest | Tag | Registry |
 |---|---|---|---|
-| `yidam` CLI | `yidam/cli/Cargo.toml` | `cli/v{major}.{minor}.{patch}` | crates.io, GitHub releases, `goedelsoup/homebrew-tap` |
+| `yidam` CLI | `yidam/cli/Cargo.toml` | `cli/v{major}.{minor}.{patch}` | crates.io, GitHub releases, `rigpai/homebrew-tap` |
 | `goedelsoup.yidam-vscode` extension | `yidam/editors/vscode/package.json` | `editor/v{major}.{minor}.{patch}` | Open VSX, GitHub releases |
 | `@goedelsoup/yidam-edit` | `yidam/editors/web/package.json` | `edit/v{major}.{minor}.{patch}` | npm |
 
@@ -520,7 +520,7 @@ final `cli/v0.37.0` avoids that.
 
 Every path of a report is listed once for each command that emits it, as `status: index_present`
 or `graph: nodes[].label`. So it cannot leave `graph` unnoticed while `corpus-index` still has it
-([#2789](https://github.com/goedelsoup/yidam/issues/2789)). Each value of a closed set is listed the
+([#2789](https://github.com/rigpai/yidam/issues/2789)). Each value of a closed set is listed the
 same way: `query: kind` has the three values that `query` prints, and not `gather`'s. Only the
 envelope's own fields have no command, since every report has them.
 
@@ -550,7 +550,7 @@ Three things about reports are not on the roster, or not fully held:
   can stop being emitted while the schema still has it. So can every path below that one. A build
   without an optional feature excuses what that feature prints.
 - The values of a closed set are not compared with the ones each command prints
-  ([#2809](https://github.com/goedelsoup/yidam/issues/2809) has both).
+  ([#2809](https://github.com/rigpai/yidam/issues/2809) has both).
 - `claims`, `covers`, `retrieve` and `show` print the answer of an MCP tool. Their fields are
   declared in `yidam/sdks/parity/mcp/tools.json`, and have no entry here.
 
@@ -741,7 +741,7 @@ released binary writes it, so do it in a pull request after the release is publi
 release=1.0.0
 new=yidam/cli/tests/fixtures/corpus-from-v$release
 dl=$(mktemp -d)
-gh release download "cli/v$release" --repo goedelsoup/yidam --dir "$dl" \
+gh release download "cli/v$release" --repo rigpai/yidam --dir "$dl" \
   --pattern "yidam-$release-aarch64-apple-darwin.tar.gz*"   # or your host's target
 mkdir "$new"
 cp yidam/cli/tests/fixtures/corpus-from-v0.36.0/recipe.sh "$new/"
@@ -756,7 +756,7 @@ directory to make the test pass: a recorded finding that stopped is what it is t
 ### Two credentials the release needs
 
 `CARGO_REGISTRY_TOKEN` publishes both crates. `HOMEBREW_TAP_TOKEN` is a fine-grained PAT
-with *Contents: read and write* on `goedelsoup/homebrew-tap` — a second repository, which
+with *Contents: read and write* on `rigpai/homebrew-tap` — a second repository, which
 this one's `GITHUB_TOKEN` cannot reach. `vars.HOMEBREW_TAP_REPO` overrides the destination
 if the tap moves.
 

@@ -28,7 +28,7 @@ esac
 
 dir="yidam/cli/target/released-cli/${version}"
 name="yidam-${version}-${target}"
-base="https://github.com/goedelsoup/yidam/releases/download/cli%2Fv${version}"
+base="https://github.com/rigpai/yidam/releases/download/cli%2Fv${version}"
 mkdir -p "$dir"
 
 if [ ! -x "$dir/$name/yidam" ]; then

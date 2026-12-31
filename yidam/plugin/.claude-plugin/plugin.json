@@ -7,7 +7,7 @@
     "url": "https://github.com/goedelsoup"
   },
   "homepage": "https://yidam.rigp.ai/docs/mcp-server/",
-  "repository": "https://github.com/goedelsoup/yidam",
+  "repository": "https://github.com/rigpai/yidam",
   "license": "MIT",
   "types": "./types/index.d.ts",
   "keywords": ["knowledge-graph", "mcp", "corpus", "provenance", "yidam"]
