@@ -1,26 +1,13 @@
 -- Yidam core: type-theoretic corpus and resolution model.
 --
--- Three structural claims, and what this file actually establishes about each:
---   (1) Corpus graph forms a category: nodes as objects, link-paths as morphisms.  PROVED
---   (2) Sangha positions form a partial order under semantic entailment.           PROVED
---   (3) Constitutional non-contradiction: domain augmentations are purely additive. PROVED
+-- Modelled here: Article III (tip citations only) and Article V (membership
+-- of exact claims only). Articles I, II, IV and VI are not modelled.
+-- Classification and acyclicity within declared orders are structural laws.
+-- We prove reachability composes, claim sets order positions, and additive
+-- extensions preserve claims and paths under the obligations below.
 --
--- (3) was `True`, proved by `trivial`, from three unused hypotheses — a claim that would
--- still have elaborated if every article of the constitution were false. #499 gave it a
--- conclusion. It now says what its own comment always said it meant: that an augmentation
--- may only add, and that adding cannot withdraw a claim or lose a morphism. `ConstitutionBase`
--- lost its `True` placeholders in the same pass, because a theorem about a structure of
--- tautologies is a tautology one level up.
---
--- The build is warning-free, and that is the check: the three `unused variable` warnings that
--- used to sit on a green build were Lean reporting, on every run, that the hypotheses did no
--- work. A hypothesis that earns its place is one the proof cannot be completed without.
---
--- `CorpusNode`, with its `Claim` and `Link`, is historical. It is the Markdown node model, which
--- the SDKs deleted (RFC-0002, #714); a node in the code is the YAML `CorpusInstance` in
--- `rust/src/corpus.rs`. Claims (1) and (3) are proved over that old model and are not claims about
--- `CorpusInstance`. It is kept because both proofs are built on it. Claim (2) uses `Claim` for what
--- a sangha position holds, and never a node. No SDK implements the sangha types.
+-- CorpusNode is the historical Markdown model (RFC-0002, #714). These proofs
+-- do not cover the SDKs' YAML CorpusInstance. No SDK implements the sangha types.
 --
 -- Run: mise run verify   (or `lake build Yidam` from this directory)
 
@@ -89,27 +76,38 @@ theorem corpus_comp (g : CorpusGraph) (a b c : String)
   | refl _      => exact hab
   | step _ s ih => exact Reachable.step ih s
 
--- ── DAG condition ──────────────────────────────────────────────────────────────
---
--- A corpus is acyclic when no pair of distinct nodes are mutually reachable.
--- This is the structural invariant that makes the graph a thin category.
+/-- The empty corpus reaches nothing, so it is vacuously acyclic. -/
+theorem not_reachable_in_empty (a b : String) : ¬ Reachable [] a b := by
+  intro h
+  cases h with
+  | refl hsrc      => exact hsrc (by simp [lookupNode])
+  | step _ hstep   => obtain ⟨_, hn, _⟩ := hstep; simp [lookupNode] at hn
 
-def IsDAG (g : CorpusGraph) : Prop :=
-  ∀ (u v : String), u ≠ v → ¬ (Reachable g u v ∧ Reachable g v u)
+-- ── Acyclic orders (RFC-0089) ──────────────────────────────────────────────
 
--- In a DAG, the only path from a node to itself is the identity.
---
--- `¬(A ∧ B) → ¬A ∨ ¬B` is classical, so the proof needs excluded middle — but it needs only
--- that. The version that stood here reached for `by_contra`/`push_neg`, which are Mathlib
--- tactics this package does not depend on and never has, so it did not elaborate. Mathlib
--- for one De Morgan step would be the largest dependency in the repository; `Classical.em`
--- is in core and proves the same statement, unweakened.
-theorem dag_no_nontrivial_cycle (g : CorpusGraph) (hdag : IsDAG g) (v : String) :
-    ∀ (u : String), u ≠ v → ¬ Reachable g v u ∨ ¬ Reachable g u v :=
-  fun u huv =>
-    (Classical.em (Reachable g v u)).elim
-      (fun hvu => Or.inr (fun huv' => hdag u v huv ⟨huv', hvu⟩))
-      Or.inl
+-- An order groups relationships. Its membership test sees the source path
+-- and the link (including its target), so a caller can consult the source
+-- class's out declarations and the target class's in declarations.
+abbrev LinkOrder := String → Link → Prop
+
+def OrderStep (g : CorpusGraph) (order : LinkOrder) (src dst : String) : Prop :=
+  ∃ node, lookupNode g src = some node ∧
+    ∃ link ∈ node.links, order src link ∧ link.target = dst
+
+-- Unlike Reachable, the first constructor already consumes a link.
+inductive OrderPath (g : CorpusGraph) (order : LinkOrder) : String → String → Prop where
+  | one : OrderStep g order a b → OrderPath g order a b
+  | step : OrderPath g order a b → OrderStep g order b c → OrderPath g order a c
+
+def IsDAG (g : CorpusGraph) (orders : List LinkOrder) : Prop :=
+  ∀ order ∈ orders, ∀ v, ¬ OrderPath g order v v
+
+theorem dag_no_nontrivial_cycle {g : CorpusGraph} {orders : List LinkOrder}
+    (hdag : IsDAG g orders) {order : LinkOrder} (declared : order ∈ orders)
+    {a b : String} (path : OrderPath g order a b) : a ≠ b := by
+  intro h
+  subst b
+  exact hdag order declared a path
 
 -- ── Sangha positions as a partial order ──────────────────────────────────────
 --
@@ -170,7 +168,7 @@ def unionSynthesis (name : String) (positions : List SanghaPosition) : SanghaEvo
   , sources := positions.map (·.tip)
   }
 
--- Union synthesis satisfies Article V.
+-- Union synthesis carries only held claims (Article V).
 theorem union_satisfies_article_v (name : String) (positions : List SanghaPosition) :
     ArticleV positions (unionSynthesis name positions) := by
   intro c hc
@@ -178,25 +176,15 @@ theorem union_satisfies_article_v (name : String) (positions : List SanghaPositi
   obtain ⟨p, hp, hcp⟩ := hc
   exact ⟨p, hp, hcp⟩
 
--- Union synthesis satisfies Article III.
+-- Union synthesis cites every participating tip (Article III).
 theorem union_satisfies_article_iii (name : String) (positions : List SanghaPosition) :
     ArticleIII positions (unionSynthesis name positions) := by
   intro p hp
   simp [unionSynthesis, List.mem_map]
   exact ⟨p, hp, rfl⟩
 
--- ── Constitutional non-contradiction ─────────────────────────────────────────
---
--- The constitution is a set of structural invariants (Articles I–VI). A domain augmentation
--- adds material: nodes to the corpus, evolutions to the record, articles of its own. Claim
--- (3) is that adding material cannot withdraw what the base already established.
---
--- What stood here asserted `True` from unused hypotheses, over a `ConstitutionBase` whose
--- three interesting fields were also `True`. Both halves are below with content, and the
--- articles are stated over the data they constrain rather than over nothing.
+-- ── Structural laws and modelled articles ──────────────────────────────────
 
--- Article II: classification is total.
---
 -- The verb sets themselves are in `graph.dfy`, which all three SDKs cite as their source; a
 -- fourth copy here would be a fourth thing to keep in step, and the drift `graph.dfy` already
 -- records (a spec missing "fix" and "regen" that every implementation carried) is what that
@@ -213,27 +201,17 @@ theorem classification_is_total (classify : String → CommitKind) :
   | Epistemic   => exact Or.inl rfl
   | Operational => exact Or.inr rfl
 
--- The base constitution, over the data each article is about: the corpus graph, the elector
--- positions, the evolutions on record, and the commit classifier.
-structure ConstitutionBase
-    (g : CorpusGraph)
-    (positions : List SanghaPosition)
-    (evolutions : List SanghaEvolution)
+structure StructuralLaws (g : CorpusGraph) (orders : List LinkOrder)
     (classify : String → CommitKind) : Prop where
-  -- Article II: every commit verb receives a kind. There is no unclassified commit.
-  commitsTotal     : ClassificationTotal classify
-  -- Article III: every evolution on record cites every elector's tip.
-  provenanceSound  : ∀ evo ∈ evolutions, ArticleIII positions evo
-  -- Article V: every evolution on record synthesises rather than generates.
-  evolutionsScoped : ∀ evo ∈ evolutions, ArticleV positions evo
-  -- Article VI: the corpus graph is acyclic.
-  corpusIsDAG      : IsDAG g
+  classificationTotal : ClassificationTotal classify
+  ordersAcyclic : IsDAG g orders
 
--- ── What "purely additive" means ─────────────────────────────────────────────
---
--- The comment that stood beside the theorem said it: an augmentation "MUST NOT modify claims
--- already in the corpus or contradict established evolutions — they may only add". That is a
--- statement about two corpus graphs, and this is it.
+structure ConstitutionBase (positions : List SanghaPosition)
+    (evolutions : List SanghaEvolution) : Prop where
+  tipsCited : ∀ evo ∈ evolutions, ArticleIII positions evo
+  claimsHeld : ∀ evo ∈ evolutions, ArticleV positions evo
+
+-- ── Purely additive extensions ──────────────────────────────────────────────
 
 /-- `g'` augments `g` when every node `g` holds, `g'` holds **unchanged**. Nodes may be
     added; an existing node's claims and links may be neither modified nor removed. -/
@@ -262,105 +240,124 @@ theorem augmentation_retracts_no_claim {g g' : CorpusGraph} (h : AugmentsGraph g
       ∃ node', lookupNode g' path = some node' ∧ node'.claims = node.claims :=
   fun path node hn => ⟨node, h path node hn, rfl⟩
 
--- ── Article VI is an obligation, not an inheritance ──────────────────────────
---
--- `IsDAG g` was a hypothesis of the theorem this replaces, and Lean reported it unused on
--- every build. That is not an accident of the proof: acyclicity of the base says nothing
--- about the augmentation, because adding nodes is exactly how a cycle appears. The witness
--- is two nodes pointing at each other, added to a corpus that had none.
+-- ── Examples of declared orders ─────────────────────────────────────────────
+
+-- The historical Link has no relationship field. In these fixtures its
+-- label names the relationship and every endpoint permits the walk.
+private def relationships (names : List String) : LinkOrder :=
+  fun _ link => link.label ∈ names
+
+private def forward := relationships ["requires"]
+private def backward := relationships ["amends"]
+private def grouped := relationships ["requires", "amends"]
+
+private def loopNode : CorpusNode :=
+  ⟨"a", "A", [], [{ label := "requires", target := "a" }]⟩
+
+theorem declared_self_loop_refused : ¬ IsDAG [("a", loopNode)] [forward] := by
+  intro h
+  apply h forward (by simp) "a"
+  exact .one ⟨loopNode, rfl, _, List.Mem.head _, by simp [forward, relationships], rfl⟩
 
 private def cycleA : CorpusNode :=
-  { path := "a", title := "A", claims := [], links := [{ label := "cites", target := "b" }] }
+  ⟨"a", "A", [], [{ label := "requires", target := "b" }]⟩
 
 private def cycleB : CorpusNode :=
-  { path := "b", title := "B", claims := [], links := [{ label := "cites", target := "a" }] }
+  ⟨"b", "B", [], [{ label := "amends", target := "a" }]⟩
 
 private def cyclicPair : CorpusGraph := [("a", cycleA), ("b", cycleB)]
 
-/-- The empty corpus reaches nothing, so it is vacuously acyclic. -/
-theorem not_reachable_in_empty (a b : String) : ¬ Reachable [] a b := by
+theorem grouped_cycle_refused : ¬ IsDAG cyclicPair [grouped] := by
   intro h
-  cases h with
-  | refl hsrc      => exact hsrc (by simp [lookupNode])
-  | step _ hstep   => obtain ⟨_, hn, _⟩ := hstep; simp [lookupNode] at hn
+  apply h grouped (by simp) "a"
+  have ab : OrderStep cyclicPair grouped "a" "b" :=
+    ⟨cycleA, rfl, _, List.Mem.head _, by simp [grouped, relationships], rfl⟩
+  exact .step (.one ab) ⟨cycleB, rfl, _, List.Mem.head _, by simp [grouped, relationships], rfl⟩
+
+theorem undeclared_cycle_accepted : IsDAG cyclicPair [] := by
+  simp [IsDAG]
+
+-- Each separate order has just one possible step, which cannot repeat.
+private theorem single_step_acyclic {g : CorpusGraph} {order : LinkOrder} {a b : String}
+    (distinct : a ≠ b)
+    (onlyStep : ∀ x y, OrderStep g order x y → x = a ∧ y = b) :
+    ∀ v, ¬ OrderPath g order v v := by
+  have endpoints : ∀ x y, OrderPath g order x y → x = a ∧ y = b := by
+    intro x y p
+    induction p with
+    | one e => exact onlyStep _ _ e
+    | step _ e ih => exact ⟨ih.1, (onlyStep _ _ e).2⟩
+  intro v p
+  obtain ⟨ha, hb⟩ := endpoints v v p
+  exact distinct (ha.symm.trans hb)
+
+theorem separate_orders_accepted : IsDAG cyclicPair [forward, backward] := by
+  intro order ho
+  simp only [List.mem_cons, List.not_mem_nil, or_false] at ho
+  rcases ho with rfl | rfl
+  · apply single_step_acyclic (a := "a") (b := "b") (by decide)
+    intro x y
+    by_cases ha : "a" = x <;> by_cases hb : "b" = x <;>
+      simp [OrderStep, lookupNode, cyclicPair, ha, hb, cycleA, cycleB, forward, relationships] <;>
+      exact Eq.symm
+  · apply single_step_acyclic (a := "b") (b := "a") (by decide)
+    intro x y
+    by_cases ha : "a" = x <;> by_cases hb : "b" = x <;>
+      simp [OrderStep, lookupNode, cyclicPair, ha, hb, cycleA, cycleB, backward, relationships] <;>
+      exact Eq.symm
 
 theorem additivity_does_not_preserve_acyclicity :
-    ∃ (g g' : CorpusGraph), AugmentsGraph g g' ∧ IsDAG g ∧ ¬ IsDAG g' := by
-  refine ⟨[], cyclicPair, ?_, ?_, ?_⟩
-  · intro path node hn
-    simp [lookupNode] at hn
-  · intro u v _ hboth
-    exact not_reachable_in_empty u v hboth.1
-  · intro hdag
-    have hab : Reachable cyclicPair "a" "b" :=
-      Reachable.step (Reachable.refl (by simp [lookupNode, cyclicPair]))
-        ⟨cycleA, by simp [lookupNode, cyclicPair], by simp [cycleA]⟩
-    have hba : Reachable cyclicPair "b" "a" :=
-      Reachable.step (Reachable.refl (by simp [lookupNode, cyclicPair]))
-        ⟨cycleB, by simp [lookupNode, cyclicPair], by simp [cycleB]⟩
-    exact hdag "a" "b" (by simp) ⟨hab, hba⟩
+    ∃ (g g' : CorpusGraph) (orders : List LinkOrder),
+      AugmentsGraph g g' ∧ IsDAG g orders ∧ ¬ IsDAG g' orders := by
+  refine ⟨[], cyclicPair, [grouped], ?_, ?_, grouped_cycle_refused⟩
+  · simp [AugmentsGraph, lookupNode]
+  · intro order _ v p
+    cases p with
+    | one e | step _ e => simp [OrderStep, lookupNode] at e
 
 -- ── The theorem ──────────────────────────────────────────────────────────────
 
-/-- What an augmentation owes for the material it adds.
+-- Recheck each declared order on the enlarged graph. Only the new
+-- evolutions owe fresh proofs of the modelled parts of Articles III and V.
+structure AugmentationObligations (g' : CorpusGraph) (orders : List LinkOrder)
+    (positions : List SanghaPosition) (added : List SanghaEvolution) : Prop where
+  ordersAcyclic : IsDAG g' orders
+  articles : ConstitutionBase positions added
 
-    Article VI is here rather than inherited, for the reason
-    `additivity_does_not_preserve_acyclicity` proves. Articles III and V are here for the new
-    evolutions only: the base already established them for the ones on record, and the theorem
-    below carries that across rather than asking for it again.
+def AugmentationConsistent (g : CorpusGraph) (orders : List LinkOrder)
+    (positions : List SanghaPosition) (evolutions : List SanghaEvolution)
+    (classify : String → CommitKind) : Prop :=
+  StructuralLaws g orders classify ∧ ConstitutionBase positions evolutions
 
-    `faithful` rather than `scoped`, because `scoped` is a Lean keyword and a field of that
-    name does not parse. -/
-structure AugmentationObligations
-    (g' : CorpusGraph) (positions : List SanghaPosition)
-    (added : List SanghaEvolution) : Prop where
-  acyclic : IsDAG g'
-  cited   : ∀ evo ∈ added, ArticleIII positions evo
-  faithful : ∀ evo ∈ added, ArticleV positions evo
-
-/-- An augmentation is consistent when the augmented constitution has a model — when
-    `ConstitutionBase` at the augmented data is inhabited. Deriving `False` from the articles
-    is exactly what would leave it empty. -/
-def AugmentationConsistent
-    (g : CorpusGraph) (positions : List SanghaPosition)
-    (evolutions : List SanghaEvolution) (classify : String → CommitKind) : Prop :=
-  Nonempty (ConstitutionBase g positions evolutions classify)
-
-/-- **Claim (3).** A base constitution, plus a purely additive corpus augmentation, plus an
-    augmentation that discharges its own obligations, is a constitution: no article is
-    contradicted, and nothing the base established is withdrawn.
-
-    Read the three conjuncts as the three things "non-contradiction" was always meant to say:
-    the augmented articles all hold; no node's claims were modified; no morphism was lost. -/
 theorem additive_augmentations_do_not_contradict
     {g g' : CorpusGraph} {positions : List SanghaPosition}
     {evolutions added : List SanghaEvolution} {classify : String → CommitKind}
-    (base : ConstitutionBase g positions evolutions classify)
+    {orders : List LinkOrder}
+    (base : AugmentationConsistent g orders positions evolutions classify)
     (hgraph : AugmentsGraph g g')
-    (obligations : AugmentationObligations g' positions added) :
-    ConstitutionBase g' positions (evolutions ++ added) classify
+    (obligations : AugmentationObligations g' orders positions added) :
+    AugmentationConsistent g' orders positions (evolutions ++ added) classify
     ∧ (∀ path node, lookupNode g path = some node →
         ∃ node', lookupNode g' path = some node' ∧ node'.claims = node.claims)
     ∧ (∀ a b, Reachable g a b → Reachable g' a b) := by
-  refine ⟨⟨base.commitsTotal, ?_, ?_, obligations.acyclic⟩, ?_, ?_⟩
+  refine ⟨⟨⟨base.1.classificationTotal, obligations.ordersAcyclic⟩, ⟨?_, ?_⟩⟩, ?_, ?_⟩
   · intro evo hevo
     rcases List.mem_append.mp hevo with h | h
-    · exact base.provenanceSound evo h
-    · exact obligations.cited evo h
+    · exact base.2.tipsCited evo h
+    · exact obligations.articles.tipsCited evo h
   · intro evo hevo
     rcases List.mem_append.mp hevo with h | h
-    · exact base.evolutionsScoped evo h
-    · exact obligations.faithful evo h
+    · exact base.2.claimsHeld evo h
+    · exact obligations.articles.claimsHeld evo h
   · exact augmentation_retracts_no_claim hgraph
   · exact augmentation_preserves_morphisms hgraph
 
-/-- The consistency corollary, which is the form the claim is usually quoted in: an additive
-    augmentation cannot make the constitution unsatisfiable. -/
 theorem additive_augmentations_are_consistent
     {g g' : CorpusGraph} {positions : List SanghaPosition}
     {evolutions added : List SanghaEvolution} {classify : String → CommitKind}
-    (base : ConstitutionBase g positions evolutions classify)
+    {orders : List LinkOrder}
+    (base : AugmentationConsistent g orders positions evolutions classify)
     (hgraph : AugmentsGraph g g')
-    (obligations : AugmentationObligations g' positions added) :
-    AugmentationConsistent g' positions (evolutions ++ added) classify :=
-  ⟨(additive_augmentations_do_not_contradict base hgraph obligations).1⟩
+    (obligations : AugmentationObligations g' orders positions added) :
+    AugmentationConsistent g' orders positions (evolutions ++ added) classify :=
+  (additive_augmentations_do_not_contradict base hgraph obligations).1

@@ -355,28 +355,45 @@ is short and transcribed so a reader can compare it to `markers.rs`.
   `TheSubstringFormOfGroundingIsFalse` records that a marker's command is read after trimming,
   not as a raw substring.
 
-`sangha.dfy` models resolution. `UnionSynthesisArticleV` proves that no claim appears in the
-resolution unless an elector position held it. `UnionSynthesisArticleIII` proves that every
-position's tip hash is among the resolution's sources and that every tension is carried as an
-open question. The sangha types exist in the specification only. No SDK implements them.
+`sangha.dfy` models two parts of Article III and claim membership under Article V.
+The synthesizer judges which claims conflict. `JudgementsGrounded` requires
+distinct claims held by different participating electors. Silence alone creates
+no tension.
 
-### LEAN 4 (`spec/Core.lean`)
+Each judged pair must have either an open question or a recorded settlement.
+Following [protocol step 5](../../sadhana/sangha/PROTOCOL.md), choosing one side
+still requires a question. This model represents a settlement by mapping the
+pair to a claim that replaces both sides in the evolution. Article V requires
+an elector to have held that claim. The synthesizer judges whether it reconciles
+the disagreement. Questions and settlements may refer only to judged pairs.
 
-LEAN targets the structure of the model.
+`UnionSynthesis` keeps every claim and opens a question for every supplied pair.
+`UnionSynthesisArticleIII` proves both tip coverage and coverage of unresolved
+tensions. `UnionSynthesisArticleV` proves that an elector held each synthesized
+claim, comparing exact text. Questions are separate from claims.
+`UnionSynthesisIsSound` combines these checks for grounded judgements. `QuestionlessUnionFails` shows
+why recording every tip alone is insufficient, and `SilenceNeedsNoQuestion`
+covers a claim held by only one of two positions with no conflict judgement.
+The model does not check question links or history preservation.
+No SDK implements the sangha types.
 
-- **The corpus graph as a category.** Nodes are objects and links are morphisms.
-  `corpus_id` and `corpus_comp` give identity and composition over `Reachable`.
-  `dag_no_nontrivial_cycle` holds when the graph is acyclic.
-- **Positions as a partial order.** `PositionLE` is reflexive, transitive and antisymmetric
-  on claims. `union_satisfies_article_v` and `union_satisfies_article_iii` state the two
-  resolution articles for the union synthesis.
-- **Classification is total.** `classification_is_total` says a classifier into the
-  two-constructor `CommitKind` has no third outcome.
-- **Augmentations are additive.** `additive_augmentations_do_not_contradict` says a base
-  constitution plus a purely additive augmentation that discharges its own obligations is
-  still a constitution, and nothing the base established is withdrawn.
-  `additivity_does_not_preserve_acyclicity` is why one article is an obligation of the
-  augmentation: adding nodes is how a cycle appears.
+### Lean 4 (`spec/Core.lean`)
+
+- **Resolution.** `ConstitutionBase` covers tip citations under Article III and
+  exact claim membership (including the tag) under Article V.
+  `union_satisfies_article_iii` and `union_satisfies_article_v` prove these
+  properties for the union. Lean does not model questions or Articles I, II, IV or VI.
+  `PositionLE` orders positions by inclusion of their claim sets.
+- **Structure.** `corpus_id` and `corpus_comp` give identity and composition for
+  unrestricted `Reachable`. `StructuralLaws` groups total commit classification
+  (`classification_is_total`) with acyclicity. `dag_no_nontrivial_cycle` excludes
+  a nonempty path back to its start within one declared order, including a self-loop.
+  Relationships in one acyclic group share an order (RFC-0089). Separate orders
+  can each be acyclic even when their union contains a cycle.
+- **Augmentation.** `additive_augmentations_do_not_contradict` preserves existing
+  claims and paths and carries the modelled articles forward when new evolutions
+  satisfy them. The enlarged graph must pass the order checks again.
+  `additivity_does_not_preserve_acyclicity` shows how added nodes can close a cycle.
 
 ---
 

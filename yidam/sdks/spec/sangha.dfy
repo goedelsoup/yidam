@@ -5,7 +5,7 @@
 //     No claim appears in the evolution unless at least one elector position held it.
 //     ("Resolution is synthesis, not generation.")
 //
-//   Article III — Provenance completeness:
+//   Article III — Tip hashes and open questions:
 //     Every contributing elector's tip hash is recorded in the evolution.
 //     Every unresolved tension becomes an open question.
 //
@@ -37,6 +37,21 @@ module YidamSangha {
     claims: seq<Claim>
   )
 
+  // Article V, "On identity": the synthesizer supplies pairs of conflicting
+  // claims from the participating tips. Silence supplies no such judgement.
+  // Each pair also identifies its question, separate from asserted claims.
+  datatype Tension = Tension(left: Claim, right: Claim)
+
+  // The synthesizer judges conflict. The participating tips must still
+  // witness two distinct claims held by different electors.
+  predicate JudgementsGrounded(ps: seq<SanghaPosition>, judged: set<Tension>) {
+    forall t :: t in judged ==>
+      t.left != t.right &&
+      exists i, j :: 0 <= i < |ps| && 0 <= j < |ps| &&
+        ps[i].elector != ps[j].elector &&
+        t.left in ps[i].claims && t.right in ps[j].claims
+  }
+
   // A rigpa evolution: the synthesis of all positions.
   datatype SanghaEvolution = SanghaEvolution(
     name: string,
@@ -44,18 +59,16 @@ module YidamSangha {
     tip_hash: string,
     claims: seq<Claim>,          // synthesized claims
     source_hashes: seq<string>,  // contributing elector tip hashes
-    open_questions: seq<Claim>   // tensions that remain unresolved
+    open_questions: set<Tension>,
+    settlements: map<Tension, Claim>  // pair to the claim synthesizing it
   )
 
-  // A tension exists when two positions hold conflicting claims on the same subject.
-  // We model a conflict as a claim present in one position but absent in another.
-  predicate Tension(positions: seq<SanghaPosition>, c: Claim) {
-    exists i, j ::
-      0 <= i < |positions| &&
-      0 <= j < |positions| &&
-      i != j &&
-      c in positions[i].claims &&
-      c !in positions[j].claims
+  // Protocol step 5 forbids settling a disagreement by choosing a side.
+  // Record a synthesis replacing both sides. Article V requires that claim
+  // to be held. Whether it reconciles the pair is the synthesizer's judgement.
+  predicate Resolved(t: Tension, evo: SanghaEvolution) {
+    t in evo.settlements && evo.settlements[t] in evo.claims &&
+    t.left !in evo.claims && t.right !in evo.claims
   }
 
   // ── Article V — Resolution scope fidelity ─────────────────────────────────────
@@ -75,15 +88,17 @@ module YidamSangha {
       exists i :: 0 <= i < |positions| && c in positions[i].claims
   }
 
-  // The union synthesis satisfies Article V by construction.
-  function UnionSynthesis(name: string, positions: seq<SanghaPosition>): SanghaEvolution {
+  // Union makes no choice between conflicting claims. Keep the supplied
+  // judgements as questions, outside the claims constrained by Article V.
+  function UnionSynthesis(name: string, positions: seq<SanghaPosition>, judged: set<Tension>): SanghaEvolution {
     SanghaEvolution(
       name := name,
       branch := "refs/heads/rigpa/" + name,
       tip_hash := "",     // set at commit time
       claims := CollectClaims(positions),
       source_hashes := CollectHashes(positions),
-      open_questions := []
+      open_questions := judged,
+      settlements := map[]
     )
   }
 
@@ -133,16 +148,17 @@ module YidamSangha {
   }
 
   // Article V holds for union synthesis.
-  lemma UnionSynthesisArticleV(name: string, positions: seq<SanghaPosition>)
-    ensures ArticleV(positions, UnionSynthesis(name, positions))
+  lemma UnionSynthesisArticleV(name: string, positions: seq<SanghaPosition>, judged: set<Tension>)
+    requires JudgementsGrounded(positions, judged)
+    ensures ArticleV(positions, UnionSynthesis(name, positions, judged))
   {
-    var evo := UnionSynthesis(name, positions);
+    var evo := UnionSynthesis(name, positions, judged);
     forall c | c in evo.claims ensures exists i :: 0 <= i < |positions| && c in positions[i].claims {
       CollectClaimsSound(positions, c);
     }
   }
 
-  // ── Article III — Provenance completeness ─────────────────────────────────────
+  // ── Article III — Tip hashes and open questions ─────────────────────────────────────
   //
   // Every contributing elector's tip hash appears in the evolution's source list.
   // Every tension that was not resolved becomes an open question.
@@ -151,8 +167,11 @@ module YidamSangha {
     forall i :: 0 <= i < |positions| ==> positions[i].tip_hash in evo.source_hashes
   }
 
-  ghost predicate ArticleIII_OpenQuestions(positions: seq<SanghaPosition>, evo: SanghaEvolution) {
-    forall c :: Tension(positions, c) && c !in evo.claims ==> c in evo.open_questions
+  predicate ArticleIII_OpenQuestions(judged: set<Tension>, evo: SanghaEvolution) {
+    evo.open_questions <= judged && evo.settlements.Keys <= judged &&
+    (forall t :: t in judged ==>
+      (t in evo.open_questions && t !in evo.settlements) ||
+      (Resolved(t, evo) && t !in evo.open_questions))
   }
 
   // Hashes collected from all positions are all present in source_hashes.
@@ -169,41 +188,99 @@ module YidamSangha {
     }
   }
 
-  lemma UnionSynthesisArticleIII(name: string, positions: seq<SanghaPosition>)
-    ensures ArticleIII_Hashes(positions, UnionSynthesis(name, positions))
+  lemma UnionSynthesisArticleIII(name: string, positions: seq<SanghaPosition>, judged: set<Tension>)
+    requires JudgementsGrounded(positions, judged)
+    ensures ArticleIII_Hashes(positions, UnionSynthesis(name, positions, judged))
+    ensures ArticleIII_OpenQuestions(judged, UnionSynthesis(name, positions, judged))
   {
     forall i | 0 <= i < |positions|
-      ensures positions[i].tip_hash in UnionSynthesis(name, positions).source_hashes
+      ensures positions[i].tip_hash in UnionSynthesis(name, positions, judged).source_hashes
     {
       CollectHashesCover(positions, i);
     }
   }
 
   // ── Resolution soundness — combined ───────────────────────────────────────────
-  //
-  // A resolution is sound when it satisfies both Article V and Article III (hashes).
-  // The union synthesis is always sound; implementations must be no weaker.
 
-  predicate ResolutionSound(positions: seq<SanghaPosition>, evo: SanghaEvolution) {
-    ArticleV(positions, evo) && ArticleIII_Hashes(positions, evo)
+  predicate ResolutionSound(positions: seq<SanghaPosition>, judged: set<Tension>, evo: SanghaEvolution) {
+    JudgementsGrounded(positions, judged) &&
+    ArticleV(positions, evo) &&
+    ArticleIII_Hashes(positions, evo) &&
+    ArticleIII_OpenQuestions(judged, evo)
   }
 
-  lemma UnionSynthesisIsSound(name: string, positions: seq<SanghaPosition>)
-    ensures ResolutionSound(positions, UnionSynthesis(name, positions))
+  lemma UnionSynthesisIsSound(name: string, positions: seq<SanghaPosition>, judged: set<Tension>)
+    requires JudgementsGrounded(positions, judged)
+    ensures ResolutionSound(positions, judged, UnionSynthesis(name, positions, judged))
   {
-    UnionSynthesisArticleV(name, positions);
-    UnionSynthesisArticleIII(name, positions);
+    UnionSynthesisArticleV(name, positions, judged);
+    UnionSynthesisArticleIII(name, positions, judged);
   }
 
-  // A stronger resolution (one that resolves tensions into specific claims rather than
-  // carrying all of them) is also sound, provided it holds Article V for every claim
-  // it includes and records all contributing hashes.
-  lemma StrongerResolutionIsSound(
-    positions: seq<SanghaPosition>,
-    evo: SanghaEvolution
-  )
-    requires ArticleV(positions, evo)
-    requires ArticleIII_Hashes(positions, evo)
-    ensures ResolutionSound(positions, evo)
-  {}
+  // The former union kept both sides and every tip but asked nothing.
+  lemma QuestionlessUnionFails()
+    ensures exists ps: seq<SanghaPosition>, t: Tension, e: SanghaEvolution ::
+      JudgementsGrounded(ps, {t}) && |ps| == 2 && t.left in ps[0].claims && t.right in ps[1].claims &&
+      e.claims == CollectClaims(ps) && e.source_hashes == CollectHashes(ps) &&
+      e.open_questions == {} && !Resolved(t, e) &&
+      t.left != t.right && t.left in e.claims && t.right in e.claims &&
+      ArticleV(ps, e) && ArticleIII_Hashes(ps, e) && !ResolutionSound(ps, {t}, e)
+  {
+    var t := Tension(Claim("open"), Claim("closed"));
+    var ps := [SanghaPosition("a", "ma/a", "1", [t.left]),
+               SanghaPosition("b", "ma/b", "2", [t.right])];
+    var e := UnionSynthesis("status", ps, {t}).(open_questions := {});
+    assert t.left in ps[0].claims && t.right in ps[1].claims;
+    assert ps[0].elector != ps[1].elector;
+    assert JudgementsGrounded(ps, {t});
+    UnionSynthesisArticleV("status", ps, {t});
+    UnionSynthesisArticleIII("status", ps, {t});
+    CollectClaimsCovers(ps, t.left);
+    CollectClaimsCovers(ps, t.right);
+    assert !Resolved(t, e);
+    assert !ArticleIII_OpenQuestions({t}, e);
+    assert ArticleV(ps, e) && ArticleIII_Hashes(ps, e) && !ResolutionSound(ps, {t}, e);
+  }
+
+  lemma UnsupportedPairFails(ps: seq<SanghaPosition>, t: Tension, e: SanghaEvolution)
+    requires t.left == t.right || t.left !in CollectClaims(ps) ||
+      t.right !in CollectClaims(ps) ||
+      (forall i, j :: 0 <= i < |ps| && 0 <= j < |ps| ==> ps[i].elector == ps[j].elector)
+    ensures !ResolutionSound(ps, {t}, e)
+  {
+    if JudgementsGrounded(ps, {t}) {
+      var i, j :| 0 <= i < |ps| && 0 <= j < |ps| &&
+        ps[i].elector != ps[j].elector &&
+        t.left in ps[i].claims && t.right in ps[j].claims;
+      CollectClaimsCovers(ps, t.left);
+      CollectClaimsCovers(ps, t.right);
+    }
+  }
+
+  lemma ChoosingASideNeedsAQuestion(ps: seq<SanghaPosition>, t: Tension, e: SanghaEvolution)
+    requires (t.left in e.claims) != (t.right in e.claims)
+    requires t !in e.open_questions
+    ensures !ResolutionSound(ps, {t}, e)
+  {
+    assert !Resolved(t, e);
+  }
+
+  lemma HeldSynthesisClosesPair(ps: seq<SanghaPosition>, t: Tension, c: Claim)
+    requires JudgementsGrounded(ps, {t})
+    requires c in CollectClaims(ps) && c != t.left && c != t.right
+    ensures ResolutionSound(ps, {t}, UnionSynthesis("status", ps, {t}).(
+      claims := [c], open_questions := {}, settlements := map[t := c]))
+  {
+    CollectClaimsSound(ps, c);
+    UnionSynthesisArticleIII("status", ps, {t});
+  }
+
+  lemma SilenceNeedsNoQuestion(a: SanghaPosition, b: SanghaPosition, c: Claim)
+    requires c in a.claims && c !in b.claims
+    ensures c in UnionSynthesis("status", [a, b], {}).claims
+    ensures UnionSynthesis("status", [a, b], {}).open_questions == {}
+    ensures ResolutionSound([a, b], {}, UnionSynthesis("status", [a, b], {}))
+  {
+    UnionSynthesisIsSound("status", [a, b], {});
+  }
 }
