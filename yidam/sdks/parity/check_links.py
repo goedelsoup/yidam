@@ -114,13 +114,52 @@ def check_cycles(case, lint):
     assert not pending, pending
 
 
+def check_migration(binary, root, case):
+    before = {"links": case["before"], "declarations": []}
+    write_corpus(root, before)
+    # rename edits individual YAML lines. Give every target its own line.
+    files = sorted((root / PREFIX).glob("*/*.yml"))
+    for file in files:
+        node = json.loads(file.read_text())
+        text = f"class: {node['class']}\nlabel: {node['label']}\nlinks:\n"
+        for link in node["links"]:
+            text += f"  - relationship: {link['relationship']}\n"
+            text += f"    target: {link['target']}\n"
+        file.write_text(text)
+    check_resolution(before, query(binary, root, "graph"))
+    original = {file: file.read_bytes() for file in files}
+    for key in ("from", "to"):
+        if not re.fullmatch(r"[a-z]+/[a-z]+\.yml", case[key]):
+            raise ValueError(case[key])
+    run = subprocess.run(
+        [binary, "rename", case["from"], case["to"], "--format", "json"],
+        cwd=root,
+        check=False,
+        stdout=subprocess.PIPE,
+    )
+    report = json.loads(run.stdout)
+    assert report["applied"] == case["allowed"], report
+    if case["allowed"]:
+        run.check_returncode()
+    else:
+        assert run.returncode != 0 and not report["moves"], report
+        assert any("already exists" in reason for reason in report["blocked"]), report
+        assert original == {file: file.read_bytes() for file in files}
+    check_resolution({"links": case["after"]}, query(binary, root, "graph"))
+
+
 def main(binary):
     if not __debug__:
         raise RuntimeError("CLI comparisons require Python assertions")
-    cases = json.loads(
+    fixtures = json.loads(
         Path(__file__).with_name("dafny.json").read_text(encoding="utf-8")
-    )["links"]
-    assert cases
+    )
+    cases = fixtures["links"]
+    assert cases and fixtures["migrations"]
+    for case in fixtures["migrations"]:
+        print("rename", case["from"], case["to"], flush=True)
+        with tempfile.TemporaryDirectory() as directory:
+            check_migration(binary, Path(directory), case)
     for case in cases:
         print(case["name"], flush=True)
         with tempfile.TemporaryDirectory() as directory:
