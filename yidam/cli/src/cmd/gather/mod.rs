@@ -1418,11 +1418,104 @@ fn peer_receipt(
     Ok((Receipt::path(&step), r.to_yaml()?))
 }
 
+/// The longest file name a disagreement is given, `.yml` included.
+///
+/// A file system takes 255 characters in one name. Windows takes 260 in a whole path unless it is
+/// told otherwise, so this leaves 100 for the directories above.
+const LONGEST_FILE_NAME: usize = 160;
+
+/// The file name of the disagreement over `key` (#3315).
+///
+/// It is a function of the gather and the key alone. A suffix given only on a collision would move
+/// a question to another file on the day a second key began to disagree.
+///
+/// A key that is its own slug is named by it. Any other lost something on the way to a name, as
+/// `C`, `C++` and `C#` did when all three were `c`, so its name ends in a hash of the exact key.
+fn question_file(name: &str, key: &str) -> String {
+    use crate::slug::{slug, Cap};
+    let plain = format!("gather-{name}-{key}.yml");
+    if slug(key, Cap::None, "key") == key && plain.len() <= LONGEST_FILE_NAME {
+        return plain;
+    }
+    let hash = &crate::deps::sha256_hex(key.as_bytes())[..12];
+    let around = format!("gather-{name}--{hash}.yml").len();
+    let readable = slug(
+        key,
+        Cap::Word(LONGEST_FILE_NAME.saturating_sub(around)),
+        "key",
+    );
+    format!("gather-{name}-{readable}-{hash}.yml")
+}
+
+/// What [`draft`] writes before the gather's name in every node's description. Every release that
+/// could gather wrote it, so [`refuse_anothers_files`] reads a file's gather from it.
+const GATHERED_BY: &str = "Gathered by `yidam gather ";
+
+/// Stop where `base` holds a file that another gather wrote and this one would replace (#3315).
+///
+/// Two gathers can share a file name: `peaks` with a key `c`, and `peaks-c`. The description says
+/// which gather wrote a file. Where a person rewrote it, the receipts at `base` that list the file
+/// say. A file neither one speaks for is a person's own, and the proposal shows that it changes.
+fn refuse_anothers_files(root: &Path, name: &str, base: &str, drafts: &[Draft]) -> Result<()> {
+    let at = |path: &str| format!("{base}:{path}");
+    let names: Vec<String> = drafts.iter().map(|d| at(&d.path)).collect();
+    let held = crate::cmd::lint::history::files_at(root, &names)?;
+    for d in drafts {
+        let Some(text) = held.get(&at(&d.path)) else {
+            continue;
+        };
+        let wrote = match gathered_by(text) {
+            Some(gather) => BTreeSet::from([gather]),
+            None => receipted_by(root, base, &d.path)?,
+        };
+        if wrote.contains(name) {
+            continue;
+        }
+        if let Some(other) = wrote.first() {
+            bail!(
+                "the gather `{other}` wrote {path}, and the gather `{name}` would replace it. \
+                 Nothing was written.\n  Rename `.yidam/gathers/{name}.toml` so that its files \
+                 get other names, and run it again.\n  If `{name}` is the new name of `{other}`, \
+                 write `{name}` in that file's description instead.",
+                path = d.path
+            );
+        }
+    }
+    Ok(())
+}
+
+/// The gather a question's description says wrote it.
+fn gathered_by(text: &str) -> Option<String> {
+    let description = crate::parse::parse_instance(text).description?;
+    let (_, after) = description.split_once(GATHERED_BY)?;
+    Some(after.split_once('`')?.0.to_string())
+}
+
+/// The gathers whose receipts at `base` list `path` among what they wrote.
+fn receipted_by(root: &Path, base: &str, path: &str) -> Result<BTreeSet<String>> {
+    const RECEIPTS: &str = ".yidam/runs/gather/";
+    let out = crate::git::Git::new(root)
+        .args(["grep", "--full-name", "--name-only", "-F", "-e", path, base])
+        .paths_from_top([RECEIPTS])
+        .output()?;
+    // `git grep` exits 1 when it finds nothing, which is an answer. Any other failure is not.
+    if !matches!(out.status.code(), Some(0 | 1)) {
+        bail!(
+            "`git grep` failed: {}",
+            String::from_utf8_lossy(&out.stderr).trim()
+        );
+    }
+    Ok(String::from_utf8_lossy(&out.stdout)
+        .lines()
+        .filter_map(|line| Some(line.split_once(RECEIPTS)?.1.split_once('/')?.0.to_string()))
+        .collect())
+}
+
 /// Every node this gather lands, one per commit, with the receipts in the first.
 fn draft(name: &str, spec: &Spec, settled: &Settled) -> Result<Vec<Draft>> {
     let dir = format!(".yidam/corpus/{}", spec.lands_as);
     let asked = format!(
-        "Gathered by `yidam gather {name}`. Each answer below is cited, not imported: nothing \
+        "{GATHERED_BY}{name}`. Each answer below is cited, not imported: nothing \
          was merged and no claim was re-tagged. Peers:{}",
         roll_call(&settled.peers)
     );
@@ -1460,14 +1553,16 @@ fn draft(name: &str, spec: &Spec, settled: &Settled) -> Result<Vec<Draft>> {
             cites: &d.answers,
         };
         nodes.push((
-            format!(
-                "{dir}/gather-{name}-{}.yml",
-                crate::slug::slug(&d.key, crate::slug::Cap::None, "key")
-            ),
+            format!("{dir}/{}", question_file(name, &d.key)),
             yidam_core::yaml::to_string(&node)?,
             label,
             packages.into_iter().map(str::to_string).collect(),
         ));
+    }
+    // A key can be spelled as the name another key's hash gives it. Nothing else brings two here.
+    let mut paths = BTreeSet::new();
+    if let Some((path, ..)) = nodes.iter().find(|(path, ..)| !paths.insert(path)) {
+        bail!("two disagreements would both be written as `{path}`, so nothing was written");
     }
 
     let mut receipts = Vec::new();
@@ -1659,6 +1754,7 @@ pub(crate) fn gather_at(
         None
     } else {
         let drafts = draft(name, &spec, &settled)?;
+        refuse_anothers_files(root, name, input, &drafts)?;
         let trees = trees(root, input, &drafts)?;
         let unchanged = trees.last() == tree_of(root, input).as_ref();
         let commits = if unchanged {
@@ -1727,6 +1823,7 @@ pub(crate) fn run(root: &Path, opts: &Options) -> Result<GatherReport> {
         true => None,
         false => {
             let drafts = draft(&opts.name, &spec, &settled)?;
+            refuse_anothers_files(root, &opts.name, "HEAD", &drafts)?;
             Some(land(root, &opts.name, &drafts, opts.force)?)
         }
     };

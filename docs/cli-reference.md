@@ -2718,6 +2718,17 @@ Every answer becomes a `cites:` entry with the package, node, the bundle's commi
 It lands as one `? …` node on `propose/gather/<name>/<head>`, as an `open:` commit.
 Peers that give different answers under one key get a second `?` node citing each answer.
 
+The first node is `gather-<name>.yml`, in the directory of the `lands_as` class.
+Each disagreement has its own file, `gather-<name>-<key>.yml`.
+A name holds lowercase letters, digits and single hyphens, and has at most 160 characters.
+A key that does not fit is shortened. A short hash of the whole key then follows it.
+So `C` and `C++` are both `gather-<name>-c-<hash>.yml`, with two hashes.
+
+A gather stops before it writes a branch where it would replace a file that another gather wrote.
+For example, `peaks` with a key `c` and a gather called `peaks-c` both name `gather-peaks-c.yml`.
+The node's description says which gather wrote it, and the receipts say so where you rewrote that.
+A file that you wrote yourself is replaced on the `propose/*` branch, for you to review.
+
 Nothing is imported, no edge is drawn, and no claim is merged. Deciding between answers is yours.
 Every peer is reported: `answered`, `empty`, `unaligned`, `refused`, `missing` or `undeclared`.
 A live path dependency is `refused`, because a working tree has no commit to cite.
