@@ -1396,6 +1396,10 @@ another corpus wrote, at a full 40-character commit. A pin the update cannot sat
 the whole update, before anything changes. No pins vendors no packs.
 [Source packs](source-packs.md) covers the pack format and `yidam source check`.
 
+Write either list on one line, or one name to a line. Quotes and comments are fine. The update stops
+at a list it cannot read, and at a domain the template does not have. It has then changed nothing,
+and its message says what to write.
+
 ## `.yidam/tonpa.toml`
 
 Bundle dependencies on other derived corpora. Written by `yidam tonpa add`; the lock file
