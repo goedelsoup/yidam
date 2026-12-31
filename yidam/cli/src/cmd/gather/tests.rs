@@ -1504,9 +1504,8 @@ fn a_file_another_gather_wrote_is_still_its_own_once_a_person_rewrote_it() {
     fixture::write(&root, SHARED, answered);
     fixture::commit(&root, "resolve: alpha has it");
     refused_over(&root, "peaks-c", "peaks");
-    // Its own gather may still propose the question again, as it could before.
-    let r = run(&root, &named("peaks")).unwrap();
-    assert!(!r.landed.unwrap().unchanged);
+    // Its own gather leaves it as the person wrote it (#3375).
+    proposes_nothing(&root, &[SHARED]);
 }
 
 /// Nobody gathered it, so there is no other gather to name. The proposal shows the change and
@@ -1630,4 +1629,253 @@ fn two_disagreements_that_would_share_a_file_stop_the_gather() {
     assert!(err.contains(&format!("gather-peaks-c-{hash}.yml")), "{err}");
     let heads = fixture::git_out(&root, &["for-each-ref", "refs/heads/propose/"]);
     assert_eq!(heads, "");
+}
+
+// ── a file a person changed since (#3375) ─────────────────────────────────────
+
+const MAIN: &str = ".yidam/corpus/question/gather-peaks.yml";
+
+/// Put a person's own words in a file the gather wrote, and commit them.
+fn rewrite(root: &Path, path: &str) -> String {
+    let own = "class: question\nlabel: Alpha has it\ndescription: Settled by hand.\n";
+    fixture::write(root, path, own);
+    fixture::commit(root, "resolve: alpha has it");
+    own.trim().to_string()
+}
+
+/// Every proposal branch there is, and where it stands.
+fn proposals(root: &Path) -> String {
+    fixture::git_out(root, &["for-each-ref", "refs/heads/propose/"])
+}
+
+/// Run `peaks`, and hold that it wrote no branch and that it names each of `left`.
+fn proposes_nothing(root: &Path, left: &[&str]) {
+    let before = proposals(root);
+    let r = run(root, &named("peaks")).unwrap();
+    let said = render(&r);
+    let landed = r.landed.unwrap();
+    assert!(landed.unchanged && landed.commits.is_empty(), "{said}");
+    assert_eq!(proposals(root), before);
+    for path in left {
+        assert!(said.contains(path), "no {path} in: {said}");
+        assert!(!landed.nodes.iter().any(|n| n == path), "{path} proposed");
+    }
+}
+
+/// Run `peaks` over peers that moved, and merge it: it names each of `left`, and changes none.
+fn proposes_around(root: &Path, left: &[&str]) {
+    let at = |path: &&str| show(root, &format!("HEAD:{path}"));
+    let before: Vec<String> = left.iter().map(at).collect();
+    let r = accept(root, "peaks");
+    let said = render(&r);
+    assert!(!r.landed.unwrap().unchanged, "{said}");
+    for path in left {
+        assert!(said.contains(path), "no {path} in: {said}");
+    }
+    assert_eq!(left.iter().map(at).collect::<Vec<_>>(), before);
+}
+
+/// Each `outputs` path of the committed receipt for `peer`.
+fn outputs_of(root: &Path, peer: &str) -> Vec<String> {
+    let text = show(root, &format!("HEAD:.yidam/runs/gather/peaks/{peer}.yml"));
+    let landed = Receipt::landed(&text).unwrap();
+    landed.outputs.into_iter().map(|f| f.path).collect()
+}
+
+fn move_alpha(root: &Path, commit: &str, peak: &str, keys: &[&str]) {
+    two_peers(root, commit, peak, keys);
+    fixture::commit(root, "tonpa: alpha moved");
+}
+
+/// The main question, a disagreement, and both. The peers stand still for two runs, move, stand
+/// still, and move again.
+#[test]
+fn a_file_a_person_changed_is_left_alone_however_often_the_gather_runs() {
+    for left in [&[SHARED][..], &[MAIN], &[MAIN, SHARED]] {
+        let keys = ["c", "d"];
+        let (_d, root) = disagreeing(&keys);
+        accept(&root, "peaks");
+        for path in left {
+            rewrite(&root, path);
+        }
+        proposes_nothing(&root, left);
+        proposes_nothing(&root, left);
+        for (commit, peak) in [("aaa9999", "9"), ("aaa8888", "8")] {
+            move_alpha(&root, commit, peak, &keys);
+            proposes_around(&root, left);
+            let other = show(&root, "HEAD:.yidam/corpus/question/gather-peaks-d.yml");
+            assert!(other.contains(commit), "the rest was updated: {other}");
+            for peer in ["alpha", "beta"] {
+                let outputs = outputs_of(&root, peer);
+                assert!(!outputs.is_empty());
+                assert!(!outputs.iter().any(|o| left.contains(&o.as_str())));
+            }
+            proposes_nothing(&root, left);
+            proposes_nothing(&root, left);
+        }
+    }
+}
+
+/// With nothing else to propose there is no branch, whether or not the peers moved.
+#[test]
+fn a_gather_whose_every_file_was_changed_writes_no_branch() {
+    let (_d, root) = disagreeing(&["c"]);
+    accept(&root, "peaks");
+    rewrite(&root, MAIN);
+    rewrite(&root, SHARED);
+    proposes_nothing(&root, &[MAIN, SHARED]);
+    for (commit, peak) in [("aaa9999", "9"), ("aaa8888", "8")] {
+        move_alpha(&root, commit, peak, &["c"]);
+        proposes_nothing(&root, &[MAIN, SHARED]);
+    }
+}
+
+/// The bytes decide. The label and the line that says who asked are both still there.
+#[test]
+fn one_changed_line_is_a_change_and_the_same_bytes_are_not() {
+    let (_d, root) = disagreeing(&["c"]);
+    accept(&root, "peaks");
+    let gathered = std::fs::read_to_string(root.join(SHARED)).unwrap();
+    fixture::write(&root, SHARED, &format!("{gathered}note: read by hand\n"));
+    fixture::commit(&root, "note: read by hand");
+    proposes_nothing(&root, &[SHARED]);
+
+    fixture::write(&root, SHARED, &gathered);
+    fixture::commit(&root, "note: as it was");
+    move_alpha(&root, "aaa9999", "9", &["c"]);
+    let r = accept(&root, "peaks");
+    assert!(!render(&r).contains(SHARED), "{}", render(&r));
+    assert!(show(&root, &format!("HEAD:{SHARED}")).contains("aaa9999"));
+}
+
+/// Git does not give its text, and it is still there.
+#[test]
+fn a_file_that_is_not_utf8_was_changed_too() {
+    let (_d, root) = disagreeing(&["c"]);
+    accept(&root, "peaks");
+    std::fs::write(root.join(SHARED), b"class: question\nlabel: Pe\xf1a\n").unwrap();
+    fixture::commit(&root, "resolve: in latin-1");
+    proposes_nothing(&root, &[SHARED]);
+}
+
+/// The receipt says which files the run wrote, and apart from them which ones runs before it did.
+#[test]
+fn a_receipt_does_not_claim_a_file_the_gather_left() {
+    let (_d, root) = disagreeing(&["c"]);
+    accept(&root, "peaks");
+    let digest = receipt::sha256(&std::fs::read(root.join(SHARED)).unwrap());
+    rewrite(&root, SHARED);
+    move_alpha(&root, "aaa9999", "9", &["c"]);
+    proposes_around(&root, &[SHARED]);
+    for peer in ["alpha", "beta"] {
+        assert_eq!(outputs_of(&root, peer), [MAIN]);
+        let text = show(&root, &format!("HEAD:.yidam/runs/gather/peaks/{peer}.yml"));
+        let earlier = format!("earlier_outputs:\n- path: {SHARED}\n  sha256: {digest}");
+        assert!(text.contains(&earlier), "{text}");
+    }
+}
+
+/// While the peers agree there is no question to propose, and no file of it in the receipts'
+/// `outputs`. The answer is still there when they disagree again.
+#[test]
+fn an_answer_outlives_a_run_in_which_the_peers_agree() {
+    let keys = ["c", "d"];
+    let (_d, root) = disagreeing(&keys);
+    accept(&root, "peaks");
+    let own = rewrite(&root, SHARED);
+    move_alpha(&root, "aaa2222", "2", &keys);
+    let agreed = accept(&root, "peaks");
+    assert!(agreed.disagreements.is_empty());
+    move_alpha(&root, "aaa9999", "9", &keys);
+    proposes_around(&root, &[SHARED]);
+    assert_eq!(show(&root, &format!("HEAD:{SHARED}")), own);
+    proposes_nothing(&root, &[SHARED]);
+}
+
+/// What the message says to do, done: the question comes back, and is the gather's again.
+#[test]
+fn removing_the_file_gets_the_question_back() {
+    let (_d, root) = disagreeing(&["c"]);
+    accept(&root, "peaks");
+    rewrite(&root, SHARED);
+    for (commit, peak) in [("aaa1111", "1"), ("aaa9999", "9")] {
+        two_peers(&root, commit, peak, &["c"]);
+        if commit == "aaa9999" {
+            rewrite(&root, SHARED);
+            proposes_around(&root, &[SHARED]);
+        }
+        fixture::git(&root, &["rm", "-q", SHARED]);
+        fixture::commit(&root, "retract: ask again");
+        let r = accept(&root, "peaks");
+        assert!(!r.landed.unwrap().unchanged);
+        let back = show(&root, &format!("HEAD:{SHARED}"));
+        assert!(
+            back.contains(&label_of("c")) && back.contains(commit),
+            "{back}"
+        );
+        proposes_nothing(&root, &[]);
+        assert!(!render(&run(&root, &named("peaks")).unwrap()).contains(SHARED));
+    }
+}
+
+/// No receipt lists it, so nothing says what the gather wrote there. It is replaced on the
+/// proposal, for review, as a file a person wrote is.
+#[test]
+fn a_file_no_receipt_lists_is_still_proposed_over() {
+    let (_d, root) = disagreeing(&["c"]);
+    accept(&root, "peaks");
+    let gathered = std::fs::read_to_string(root.join(SHARED)).unwrap();
+    fixture::write(&root, SHARED, &format!("{gathered}note: read by hand\n"));
+    fixture::git(&root, &["rm", "-qr", ".yidam/runs/gather"]);
+    fixture::commit(&root, "retract: the receipts");
+    let r = run(&root, &named("peaks")).unwrap();
+    let branch = r.landed.unwrap().branch;
+    assert_eq!(
+        show(&root, &format!("{branch}:{SHARED}")),
+        gathered.trim_end()
+    );
+}
+
+// ── what a gather may be called (#3376) ───────────────────────────────────────
+
+/// The lock does not parse, so a gather that got as far as its peers would say that instead.
+#[test]
+fn a_name_that_cannot_be_a_node_name_is_refused_before_a_peer_is_asked() {
+    let (_d, root) = disagreeing(&["c"]);
+    let names = ["a--b", "a-", "-a", "-", "a_b", "Peaks", "a.b", ""];
+    for name in names {
+        gather_spec(&root, name);
+    }
+    std::fs::write(crate::paths::tonpa_lock_path(&root), "not a lock").unwrap();
+    fixture::commit(&root, "configure: names");
+    for name in names {
+        for dry_run in [false, true] {
+            let o = Options {
+                dry_run,
+                ..named(name)
+            };
+            let err = format!("{:#}", run(&root, &o).unwrap_err());
+            assert!(
+                err.contains(&format!("`{name}` is not a gather name")),
+                "{err}"
+            );
+            assert!(err.contains("single hyphens"), "{err}");
+        }
+        let err = plan_at(&root, name).map(|_| ()).unwrap_err().to_string();
+        assert!(err.contains("is not a gather name"), "{err}");
+    }
+    assert_eq!(proposals(&root), "");
+}
+
+/// `lint`'s own rule over the file the gather writes, so the two cannot part.
+#[test]
+fn a_gather_name_is_one_whose_file_lint_takes_as_a_node_name() {
+    for name in [
+        "a", "a-b", "2026", "a1-b2", "a--b", "a-", "-a", "-", "a_b", "A", "a b", "é", "",
+    ] {
+        let file = question_file(name, "k");
+        let stem = file.strip_suffix(".yml").unwrap();
+        let taken = crate::cmd::lint::checks::is_slug(stem);
+        assert_eq!(valid_name(name), taken, "{name:?}");
+    }
 }

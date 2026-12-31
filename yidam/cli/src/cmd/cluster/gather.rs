@@ -331,7 +331,7 @@ pub(super) fn gather(
     let scratch = Scratch::new("gather")?;
     let (root, input) = checkout(store.as_ref(), digest, scratch.path())?;
     let outputs = read_asked(asked)?;
-    let (record, _) = gather_in(
+    let (record, report) = gather_in(
         &root,
         name,
         &input,
@@ -339,6 +339,10 @@ pub(super) fn gather(
         store.as_ref(),
         scratch.path(),
     )?;
+    // The record says what was committed, and this is what was not.
+    if let Some(left) = g::left_alone(&report) {
+        crate::stderr::log_line!("{left}");
+    }
     deliver(&root, format, out, record, super::step::render)
 }
 

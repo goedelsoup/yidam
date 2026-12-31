@@ -80,16 +80,26 @@ pub(crate) enum OnACluster {
     Cannot(Skipped),
 }
 
-/// Why a binding is not a step, and what lands its record instead (#2326). The workflow's
+/// Why a binding or a gather is not a step, and what to do instead (#2326). The workflow's
 /// header and `cluster workflow`'s stderr both say it.
 pub(crate) struct Skipped {
-    /// The binding's name.
+    /// The step it would have been: `intersect/<name>` or `gather/<name>`.
     pub(crate) name: String,
-    /// The seat no pod can install, and why.
+    /// The seat no pod can install, or what is wrong with a gather's name, and why.
     pub(crate) why: String,
     /// What to do instead. A live path is refused by `--land` too, so it is not told to land
     /// from a checkout.
     pub(crate) instead: String,
+}
+
+impl std::fmt::Display for Skipped {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(
+            f,
+            "{} is not a step: {}. {}.",
+            self.name, self.why, self.instead
+        )
+    }
 }
 
 /// Whether `name`'s step can run in a pod: every dependency seat is locked, as a fetched
@@ -108,7 +118,7 @@ pub(crate) fn on_a_cluster(root: &Path, name: &str) -> Result<OnACluster> {
     }
     let skipped = |why: String, instead: String| {
         Ok(OnACluster::Cannot(Skipped {
-            name: name.to_string(),
+            name: step_name(name),
             why,
             instead,
         }))

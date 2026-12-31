@@ -76,14 +76,9 @@ pub(super) fn run(o: &Overrides) -> Result<()> {
     let s = resolve(&root, o)?;
     print!("{}", generate(&s)?);
     // Said on stderr too, so an operator who never reads the YAML still learns that a
-    // binding's record will not land from this workflow (#2326).
+    // binding's record or a gather will not land from this workflow (#2326).
     for k in &s.skipped {
-        crate::stderr::log_line!(
-            "warning: intersect/{} is not a step: {}. {}.",
-            k.name,
-            k.why,
-            k.instead
-        );
+        crate::stderr::log_line!("warning: {k}");
     }
     Ok(())
 }
@@ -113,8 +108,8 @@ struct Settings {
     /// The `intersect/<name>` steps among `steps` that are collations, each with its seats in
     /// the file's order: each seat is its own pod before the step (RFC-0086, Phase 6).
     collations: BTreeMap<String, Vec<String>>,
-    /// Each binding that is not a step: a seat no pod can install. The header names it, and
-    /// `run` warns on stderr (#2326).
+    /// Each binding with a seat no pod can install, and each gather whose name is refused
+    /// (#3376). Neither is a step. The header names it, and `run` warns on stderr (#2326).
     skipped: Vec<super::intersect::Skipped>,
     names: Names,
     /// Every pod's bounds: `[cluster.pod]` over the compiled-in sizes.
@@ -345,8 +340,8 @@ fn resolve(root: &Path, o: &Overrides) -> Result<Settings> {
         Some(_) => Manifest::default(),
         None => Manifest::load(root)?,
     };
-    let (plan, gathers, intersections) = match o.sweep {
-        Some(_) => (Vec::new(), Vec::new(), Vec::new()),
+    let (plan, (gathers, mut skipped), intersections) = match o.sweep {
+        Some(_) => (Vec::new(), (Vec::new(), Vec::new()), Vec::new()),
         None => (
             m.plan(None)?,
             gathers(root),
@@ -355,7 +350,6 @@ fn resolve(root: &Path, o: &Overrides) -> Result<Settings> {
     };
     let mut fetching = BTreeSet::new();
     let mut collations = BTreeMap::new();
-    let mut skipped = Vec::new();
     let mut runnable = Vec::new();
     for name in &intersections {
         match super::intersect::on_a_cluster(root, name)? {
@@ -376,16 +370,8 @@ fn resolve(root: &Path, o: &Overrides) -> Result<Settings> {
     }
     let intersections = runnable;
     if o.sweep.is_none() && plan.is_empty() && gathers.is_empty() && intersections.is_empty() {
-        // A binding that is not a step is the likeliest surprise here, so each says why.
-        let why: String = skipped
-            .iter()
-            .map(|k| {
-                format!(
-                    "\n  intersect/{} is not a step: {}. {}.",
-                    k.name, k.why, k.instead
-                )
-            })
-            .collect();
+        // What is not a step is the likeliest surprise here, so each says why.
+        let why: String = skipped.iter().map(|k| format!("\n  {k}")).collect();
         bail!(
             "{MANIFEST} declares no capabilities, .yidam/gathers/ holds no gather and \
              .yidam/intersections/ no binding a pod can land, so there is no workflow to write{why}"
@@ -512,20 +498,33 @@ pub(super) fn slug(root: &Path) -> String {
         .collect()
 }
 
-/// Every gather `.yidam/gathers/` declares, by a name `yidam gather` would accept, in order.
-fn gathers(root: &Path) -> Vec<String> {
+/// Every gather `.yidam/gathers/` declares, in order: those `yidam gather` would accept, and
+/// those it would refuse by name, which no pod could run either (#3376).
+fn gathers(root: &Path) -> (Vec<String>, Vec<super::intersect::Skipped>) {
     let Ok(entries) = std::fs::read_dir(crate::cmd::gather::gathers_dir(root)) else {
-        return vec![];
+        return (vec![], vec![]);
     };
     let mut names: Vec<String> = entries
         .filter_map(|e| {
             let name = e.ok()?.file_name().to_string_lossy().to_string();
-            let name = name.strip_suffix(".toml")?.to_string();
-            crate::cmd::gather::valid_name(&name).then_some(name)
+            // A hidden file is an editor's, and not a gather somebody named.
+            let name = name.strip_suffix(".toml").filter(|n| !n.starts_with('.'))?;
+            Some(name.to_string())
         })
         .collect();
     names.sort();
-    names
+    let (names, refused): (Vec<String>, Vec<String>) = names
+        .into_iter()
+        .partition(|name| crate::cmd::gather::valid_name(name));
+    let skipped = refused
+        .into_iter()
+        .map(|name| super::intersect::Skipped {
+            why: crate::cmd::gather::NAME_RULE.to_string(),
+            instead: format!("To run it, rename `.yidam/gathers/{name}.toml`"),
+            name: format!("gather/{name}"),
+        })
+        .collect();
+    (names, skipped)
 }
 
 impl Settings {
@@ -752,11 +751,7 @@ fn header(s: &Settings) -> String {
         );
     }
     for k in &s.skipped {
-        let _ = writeln!(
-            h,
-            "# not a step: intersect/{}: {}. {}.",
-            k.name, k.why, k.instead
-        );
+        let _ = writeln!(h, "# not a step: {}: {}. {}.", k.name, k.why, k.instead);
     }
     if !s.gathers.is_empty() {
         let _ = writeln!(
@@ -1516,6 +1511,43 @@ mod tests {
             branch: None,
             vault_url: Some("file:///vault".into()),
         }
+    }
+
+    /// #3376: a gather no pod could run was left out of the workflow and nothing said so.
+    #[test]
+    fn a_gather_whose_name_is_refused_is_left_out_by_name() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        let gathers = root.join(".yidam/gathers");
+        std::fs::create_dir_all(&gathers).unwrap();
+        std::fs::write(root.join(crate::capabilities::MANIFEST), "").unwrap();
+        let put = |file: &str| std::fs::write(gathers.join(file), "").unwrap();
+        let named = [
+            "gather/a--b is not a step",
+            "rename `.yidam/gathers/a--b.toml`",
+        ];
+        for file in ["a--b.toml", ".#units.toml", "units.toml~", "notes.md"] {
+            put(file);
+        }
+        // Alone, it is why there is no workflow.
+        let err = resolve(root, &overrides()).map(|_| ()).unwrap_err();
+        let err = err.to_string();
+        for wanted in named {
+            assert!(err.contains(wanted), "no {wanted} in: {err}");
+        }
+        assert!(!err.contains(".#units"), "{err}");
+
+        put("units.toml");
+        let s = resolve(root, &overrides()).unwrap();
+        assert_eq!(s.gathers, ["units"]);
+        let said: Vec<String> = s.skipped.iter().map(|k| k.to_string()).collect();
+        assert_eq!(said.len(), 1, "{said:?}");
+        for wanted in named {
+            assert!(said[0].contains(wanted), "no {wanted} in: {said:?}");
+        }
+        let text = generate(&s).unwrap();
+        assert!(text.contains("\n# not a step: gather/a--b: "), "{text}");
+        assert!(!text.contains("survey-a--b"), "{text}");
     }
 
     #[test]

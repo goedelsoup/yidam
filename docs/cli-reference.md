@@ -2719,6 +2719,8 @@ It lands as one `? …` node on `propose/gather/<name>/<head>`, as an `open:` co
 Peers that give different answers under one key get a second `?` node citing each answer.
 
 The first node is `gather-<name>.yml`, in the directory of the `lands_as` class.
+So `<name>` is what a node's name may be: lowercase letters, digits, and single hyphens between them.
+Another name, such as `a--b` or `a-`, is refused before a peer is asked.
 Each disagreement has its own file, `gather-<name>-<key>.yml`.
 A name holds lowercase letters, digits and single hyphens, and has at most 160 characters.
 A key that does not fit is shortened. A short hash of the whole key then follows it.
@@ -2729,12 +2731,20 @@ For example, `peaks` with a key `c` and a gather called `peaks-c` both name `gat
 The node's description says which gather wrote it, and the receipts say so where you rewrote that.
 A file that you wrote yourself is replaced on the `propose/*` branch, for you to review.
 
+A gather leaves its own file alone once you change it, for example to answer the question.
+It names each such file, under `landed.left` in the JSON report, and proposes the rest.
+It compares the file's sha256 with the one its receipts hold, so any change counts.
+To ask a question again, remove its file, commit that, and run the gather again.
+A file that no receipt of the gather lists counts as one you wrote yourself.
+
 Nothing is imported, no edge is drawn, and no claim is merged. Deciding between answers is yours.
 Every peer is reported: `answered`, `empty`, `unaligned`, `refused`, `missing` or `undeclared`.
 A live path dependency is `refused`, because a working tree has no commit to cite.
 A pinned path is asked from its copy under `.yidam/tonpa/`, at its locked commit.
 A repeat over unchanged peers writes nothing and reports `unchanged`.
-Each asked peer gets a v2 receipt at `.yidam/runs/gather/<name>/<peer>.yml`, in the first commit.
+Each asked peer gets a receipt at `.yidam/runs/gather/<name>/<peer>.yml`, in the first commit.
+Its `outputs` are the files that run wrote.
+Its `earlier_outputs` are the files that only earlier runs wrote, such as one it left alone.
 
 ### `dispatch` runs an agent seat and proposes what it wrote
 
@@ -3277,6 +3287,7 @@ Like `step`, it records `--image` in the peer's receipt only when it pins a dige
 It builds the tree a local `yidam gather` would, and `land` pushes it to `propose/gather/*`.
 The lander refuses a gather commit that is not `open:`, or that touches other files.
 The generated workflow adds these four tasks per file in `.yidam/gathers/`.
+A file whose name no gather can have is left out, and a warning names it.
 
 The records are the pod contract, versioned by `format_version`. Under `--format json`
 each sits under a `record` key in the report envelope.

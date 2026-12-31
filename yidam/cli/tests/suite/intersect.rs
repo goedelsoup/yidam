@@ -2386,6 +2386,7 @@ fn hold_intersect_reports() {
         "violations[].detail".to_string(),
         "landed.branch".to_string(),
         "landed.commits".to_string(),
+        "landed.left".to_string(),
         "landed.nodes".to_string(),
         "landed.receipts".to_string(),
         "landed.unchanged".to_string(),

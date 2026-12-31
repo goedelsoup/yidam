@@ -658,3 +658,42 @@ fn a_file_another_gather_wrote_stops_the_gathering_pod() {
         "nothing to land"
     );
 }
+
+/// #3375: a pod leaves an answered question as `yidam gather` does, however often it runs.
+#[test]
+fn a_file_a_person_changed_is_left_alone_by_the_gathering_pod() {
+    let w = World::new();
+    let serve = w.fetcher();
+    let gather = || {
+        let outputs: Vec<AskOutput> = w.plan().asks.iter().map(|a| w.ask(a, &serve)).collect();
+        w.gather(&w.head(), &outputs)
+    };
+    let merge = |step: &StepOutput| {
+        let sha = step.sha.clone().unwrap();
+        fixture::git(&w.root, &["merge", "-q", "--no-ff", "--no-edit", &sha]);
+    };
+    merge(&gather().0);
+    let path = ".yidam/corpus/question/gather-peaks-01646500.yml";
+    let own = "class: question\nlabel: Alpha has it\ndescription: Settled by hand.\n";
+    fixture::write(&w.root, path, own);
+    fixture::commit(&w.root, "resolve: alpha has it");
+    for asked in ["What was the peak?", "What was the highest peak?"] {
+        for _ in 0..2 {
+            let (step, report) = gather();
+            assert_eq!(step.outcome, StepOutcome::Unchanged);
+            assert!(g::render(&report).contains(path), "{}", g::render(&report));
+        }
+        // The main question moves, and the answered one stays.
+        let spec = SPEC.replace("question = \"", &format!("question = \"{asked} "));
+        assert_ne!(spec, SPEC);
+        fixture::write(&w.root, ".yidam/gathers/peaks.toml", &spec);
+        fixture::commit(&w.root, "configure: ask it another way");
+        let (step, report) = gather();
+        assert_eq!(step.outcome, StepOutcome::Ran);
+        assert!(g::render(&report).contains(path), "{}", g::render(&report));
+        merge(&step);
+        let show = |path: &str| fixture::git_out(&w.root, &["show", &format!("HEAD:{path}")]);
+        assert_eq!(show(path), own.trim());
+        assert!(show(".yidam/corpus/question/gather-peaks.yml").contains(asked));
+    }
+}

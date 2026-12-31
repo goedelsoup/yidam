@@ -1447,6 +1447,7 @@
     {"name":"gather: landed","tier":"stable"},
     {"name":"gather: landed.branch","tier":"stable"},
     {"name":"gather: landed.commits","tier":"stable"},
+    {"name":"gather: landed.left","tier":"stable"},
     {"name":"gather: landed.nodes","tier":"stable"},
     {"name":"gather: landed.receipts","tier":"stable"},
     {"name":"gather: landed.unchanged","tier":"stable"},

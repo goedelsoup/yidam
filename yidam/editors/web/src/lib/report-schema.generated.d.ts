@@ -6519,15 +6519,19 @@ export interface GatherLanded {
    */
   commits: string[];
   /**
-   * Repository-relative paths of the question nodes.
+   * Repository-relative paths of the question nodes proposed.
    */
   nodes: string[];
+  /**
+   * Repository-relative paths of the question nodes that changed since this gather wrote them. They were left as they are and not proposed.
+   */
+  left?: string[];
   /**
    * Repository-relative paths of the receipts, one for each peer that answered or said nothing.
    */
   receipts: string[];
   /**
-   * The branch or HEAD already held exactly this, so nothing was written.
+   * The branch or HEAD already held exactly this, or every question is in `left`, so nothing was written.
    */
   unchanged: boolean;
 }
