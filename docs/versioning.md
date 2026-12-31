@@ -444,7 +444,9 @@ landed.
 
 1. **Decide which layers the changeset affects.**
 2. **Update the relevant manifests** — `Cargo.toml`, `package.json`, `pyproject.toml`, or the
-   protocol-version constant.
+   protocol-version constant. For a `cli` release, then run
+   `UPDATE_GOLDENS=1 cargo test --manifest-path yidam/cli/Cargo.toml --test gates cluster_image::`.
+   It moves the image tag in the cluster manifests, and CI fails until that is done.
 3. **`mise run ci`** — everything must pass.
 4. **For SDK changes, `mise run parity`** — all three suites.
 5. **Tag with `./release.sh`**, e.g. `mise run release cli 0.5.1`. It refuses a version the

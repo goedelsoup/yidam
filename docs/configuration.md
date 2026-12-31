@@ -250,7 +250,7 @@ Every key outside `git_auth`, `[cluster.names]`, `[cluster.pod]`, `[cluster.clea
 [cluster]
 remote = "git@github.com:you/corpus.git"
 branch = "main"
-image  = "ghcr.io/you/yidam-cluster:latest"
+image  = "ghcr.io/rigpai/yidam-cluster:<version>"
 vault  = "default"
 namespace = "yidam"
 max_open_proposals = 1

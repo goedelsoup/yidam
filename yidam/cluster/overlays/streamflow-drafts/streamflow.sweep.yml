@@ -39,7 +39,7 @@ spec:
     arguments:
       parameters:
         - name: image
-          value: "ghcr.io/rigpai/yidam-cluster:latest"
+          value: "ghcr.io/rigpai/yidam-cluster:0.39.0"
         - name: remote
           value: "git@github.com:goedelsoup/streamflow.git"
         - name: branch
