@@ -41,8 +41,13 @@ adds edges between existing nodes is a first-class knowledge contribution, not h
 
 ## Preserve provenance
 
-Do not delete or rewrite committed nodes without a record of why. If a node is superseded,
-mark it as such and link to its successor. The graph's history is part of its value.
+Do not delete or rewrite committed nodes without a record of why. The graph's history is part
+of its value. A superseded node is either:
+
+- **Wrong, or a duplicate.** Delete it in a `withdraw:` commit that names its replacement, or
+  says there is none.
+- **Right, and since overtaken.** Keep it. Its successor links to it, with `supersedes` where
+  the class declares that.
 
 ## Mark claim confidence
 

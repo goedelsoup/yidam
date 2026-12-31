@@ -731,6 +731,9 @@ no list. Put the scope in the subject instead — `vendor: yidam prelude into �
 deliberation — and putting a question in play. `close` answers for either.
 [why](GRAPH.evidence.md#the-open-verb)
 
+**The node closes the question, not the verb.** It stays open while the `?` label or an
+`[open]` claim does.
+
 `scope` is the verb for the act that precedes a finding: the search was widened from one
 instrument to every instrument on the thread, and the commit reports what the wider net caught.
 It is distinct from `establish`, which authors a node, and from `assess`, which weighs

@@ -16,4 +16,5 @@ completeness anxiety.
 contribution, not housekeeping.
 
 **Preserve provenance.** Do not delete or rewrite committed nodes without a record of why.
-If a node is superseded, mark it and link to its successor.
+Delete a node that was wrong in a `withdraw:` commit that names its replacement. Keep a node
+that something newer followed, and link the successor to it.
