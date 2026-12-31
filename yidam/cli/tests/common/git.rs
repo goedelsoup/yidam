@@ -17,6 +17,7 @@
 
 #![allow(dead_code)] // each test binary uses a different part of this
 
+use std::fmt::Write as _;
 use std::path::Path;
 use std::process::{Command, Output};
 
@@ -91,13 +92,22 @@ pub fn init(dir: &Path, email: &str, name: &str) {
     git(dir, &["init", "-q", "-b", "main"]);
     git(dir, &["config", "user.email", email]);
     git(dir, &["config", "user.name", name]);
-    // No background maintenance, which writes and removes files in `.git` while a test reads
-    // (#2955).
     let config = dir.join(".git/config");
     let mut text = std::fs::read_to_string(&config).unwrap();
-    text.push_str("[gc]\n\tauto = 0\n[maintenance]\n\tauto = false\n");
+    for (section, key, value) in NO_MAINTENANCE {
+        writeln!(text, "[{section}]\n\t{key} = {value}").unwrap();
+    }
     std::fs::write(&config, text).unwrap();
 }
+
+/// No background maintenance, which writes and removes files in `.git` while a test reads
+/// (#2955). From git 2.54 on it also prunes worktrees, and so can remove the record that a
+/// `git worktree add` has just begun (#3245).
+///
+/// In the repository's own config, so the git the code under test runs starts none either.
+/// [`init`] writes it, and [`command`] gives it to every clone.
+const NO_MAINTENANCE: &[(&str, &str, &str)] =
+    &[("gc", "auto", "0"), ("maintenance", "auto", "false")];
 
 /// The identity git reads from the environment ahead of the config a fixture writes
 /// (#1841). Removed from every child a test starts through this module, and absent from one
@@ -148,7 +158,18 @@ fn command(dir: &Path, args: &[&str], date: Option<&str>) -> Command {
         cmd.env_remove(k);
     }
     cmd.envs(NO_CONFIG_FILES.iter().copied());
-    cmd.current_dir(dir).args(args);
+    cmd.current_dir(dir);
+    let mut rest = args;
+    if let ["clone", after @ ..] = args {
+        // `clone -c`, and not `git -c`, writes the settings to the new repository, before the
+        // first fetch.
+        cmd.arg("clone");
+        for (section, key, value) in NO_MAINTENANCE {
+            cmd.arg("-c").arg(format!("{section}.{key}={value}"));
+        }
+        rest = after;
+    }
+    cmd.args(rest);
     if let Some(d) = date {
         cmd.env("GIT_AUTHOR_DATE", d).env("GIT_COMMITTER_DATE", d);
     }
