@@ -1359,9 +1359,12 @@ yidam lint --bless           # rewrite it from this run, accepting the current f
 yidam lint --resolve         # merge both sides of it, when a merge left it in conflict
 ```
 
-Two consequences worth knowing:
+Three consequences worth knowing:
 
 - **A fixed finding leaves a stale entry.** The stale entry fails the build. Review the remaining findings before running `yidam lint --bless`.
+- **A quotation this machine cannot check keeps its entry.** `quotation-span-drift` needs the
+  document in the vault cache. Without it, `yidam lint` and `--bless` leave the entry as it stands
+  and say so. An entry whose words the node no longer quotes is stale on every machine.
 - **The editor displays existing findings as hints.** [Adjust their visibility](editor-setup.md) without changing the checks.
 
 Commit-vocabulary findings are baselined by **commit**, not by file: history is immutable, so a

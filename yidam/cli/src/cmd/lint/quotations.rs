@@ -41,6 +41,10 @@
 //! name is not the artifact the entry records, and a drift found in it would be a finding
 //! about the cache, so it is reported unchecked.
 //!
+//! An unchecked quotation is also handed to the drift check as [`Undecided`]. One baseline is
+//! read by machines that hold the bytes and by machines that do not, and an entry this one
+//! cannot compare is not an entry that stopped occurring (#3354).
+//!
 //! # Text media, and a PDF's recorded reading
 //!
 //! A span is compared with the bytes as stored, markup included, after the whitespace
@@ -61,6 +65,11 @@
 //! and a check that passed when *any* revision held them would pass the retyping that
 //! motivated this. So the pin is required exactly where there is a choice to record.
 //!
+//! A re-fetch that changed the bytes and not the text records the new artifact with
+//! `same_text_as:`, and is no second revision (#2838). An entry that holds one edition in
+//! several records is read by the first, which is the one a quotation written before the
+//! re-fetch was copied from (#3354). A pin names another.
+//!
 //! # A quotation cites its entry
 //!
 //! A quotation's `of:` names a catalog entry the way an edge's `source:` does, so the citation
@@ -73,7 +82,7 @@
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
-use super::model::{Check, CheckSpec, Severity, Violation};
+use super::model::{Check, CheckSpec, Severity, Undecided, Violation};
 use crate::citation::{flatten, truncate};
 use crate::corpus::{normalize, Class, Node, Source};
 use crate::parse::CatalogArtifact;
@@ -93,8 +102,8 @@ pub const UNRESOLVED: CheckSpec = CheckSpec {
         "A property declared `type: quotation` states that its words are in a document this \
          corpus catalogued, and a quotation whose `of:` names no entry, or an entry that \
          records no artifact, names no bytes those words could be in. An entry holding \
-         several artifacts is several revisions, and a quotation that does not pin one with \
-         `sha256:` would be satisfied by whichever revision happens to hold the words — the \
+         several artifacts is several revisions, unless each later one records that it reads \
+         the same, and a quotation that does not pin one with `sha256:` would be satisfied by whichever revision happens to hold the words — the \
          retyping from the wrong revision that motivated the type. Error: the population is \
          empty in a corpus that declares no quotation, so no repository that predates it is \
          put in debt.",
@@ -325,6 +334,7 @@ pub fn checks(
         sources.iter().map(|s| (normalize(&s.path), s)).collect();
     let mut read_once: HashMap<ContentHash, Bytes> = HashMap::new();
     let mut found = Vec::new();
+    let mut undecided = Vec::new();
 
     for n in nodes {
         let dir = n.path.parent().unwrap_or(&n.path);
@@ -348,11 +358,17 @@ pub fn checks(
                     report(UNRESOLVED.id, "names no catalog entry".to_string());
                     continue;
                 };
-                let recorded: Vec<(&CatalogArtifact, ContentHash)> = entry
+                let mut recorded: Vec<(&CatalogArtifact, ContentHash)> = entry
                     .artifacts
                     .iter()
                     .filter_map(|a| Some((a, ContentHash::parse(a.sha256.as_deref()?).ok()?)))
                     .collect();
+                // Several records of one edition leave an unpinned quotation nothing to choose.
+                if q.sha256.is_none()
+                    && crate::cmd::catalog::superseded::one_edition(&entry.artifacts)
+                {
+                    recorded.truncate(1);
+                }
                 let artifact = match (&q.sha256, recorded.as_slice()) {
                     (_, []) => {
                         report(
@@ -399,26 +415,30 @@ pub fn checks(
                     .or_insert_with(|| load(cache, meta, hash));
                 match bytes {
                     Bytes::Unreadable(why) => {
-                        report(UNCHECKED.id, format!("the artifact {} {why}", short(hash)))
+                        report(UNCHECKED.id, format!("the artifact {} {why}", short(hash)));
+                        undecided.push(Undecided {
+                            node: n.rel.clone(),
+                            // The entry may have been renamed since the words were recorded.
+                            says: [
+                                format!("quoting `{}`: {}", q.of, absent(&q.span)),
+                                absent(&q.span),
+                            ],
+                        });
                     }
                     Bytes::Text(text) if text.contains(&flatten(&q.span)) => {}
                     Bytes::Read(reading, _) if reading.holds(&q.span) => {}
                     Bytes::Read(_, of) => report(
                         SPAN_DRIFT.id,
                         format!(
-                            "\"{}\" is not in the text reading {} of artifact {}",
-                            truncate(&q.span),
+                            "{} the text reading {} of artifact {}",
+                            absent(&q.span),
                             short(of),
                             short(hash)
                         ),
                     ),
                     Bytes::Text(_) => report(
                         SPAN_DRIFT.id,
-                        format!(
-                            "\"{}\" is not in artifact {}",
-                            truncate(&q.span),
-                            short(hash)
-                        ),
+                        format!("{} artifact {}", absent(&q.span), short(hash)),
                     ),
                 }
             }
@@ -434,9 +454,16 @@ pub fn checks(
     };
     Checks {
         unresolved: quotation_unresolved(file(UNRESOLVED.id)),
-        span_drift: quotation_span_drift(file(SPAN_DRIFT.id)),
+        span_drift: quotation_span_drift(file(SPAN_DRIFT.id)).leaving(undecided),
         unchecked: quotation_unchecked(file(UNCHECKED.id)),
     }
+}
+
+/// The part of a drift finding that says which words are missing, up to what they are missing
+/// from. An unchecked quotation is matched to its baseline entry by it, so the two are one
+/// format string.
+fn absent(span: &str) -> String {
+    format!("\"{}\" is not in", truncate(span))
 }
 
 /// A digest short enough to sit in a finding — the twelve characters a person compares by
@@ -638,6 +665,88 @@ mod tests {
             &[enrolled, introduced],
         );
         assert_eq!(only(&pinned.run(true)).0, SPAN_DRIFT.id);
+    }
+
+    /// `bytes`, recorded as reading the same as `named`.
+    fn same_as(bytes: &[u8], named: &[u8]) -> String {
+        format!(
+            "{}    same_text_as: {}\n",
+            artifact(bytes, "text/plain"),
+            ContentHash::of_bytes(named).as_str()
+        )
+    }
+
+    /// A re-fetch whose bytes changed and whose text did not adds a record and no choice
+    /// (#3354). The first record is the one read: a machine with only the later bytes has not
+    /// compared the quotation.
+    #[test]
+    fn records_that_read_the_same_need_no_pin() {
+        let (a, b, c) = (
+            &b"12:01 a veto"[..],
+            &b"12:02 a veto"[..],
+            &b"12:03 a veto"[..],
+        );
+        let chain = [artifact(a, "text/plain"), same_as(b, a), same_as(c, b)].concat();
+        let run = |span: &str, cached: &[&[u8]]| {
+            let anchors = format!("    of: veto-message\n    span: {span}\n");
+            findings(&Fixture::new(&anchors, &chain, cached).run(true))
+        };
+        assert!(run("a veto", &[a, b, c]).is_empty());
+        assert!(run("a veto", &[a]).is_empty());
+        assert_eq!(run("a vote", &[a, b, c])[0].0, SPAN_DRIFT.id);
+        assert_eq!(run("a veto", &[b, c])[0].0, UNCHECKED.id);
+    }
+
+    /// Anything else is a choice, and the pin is still asked for.
+    #[test]
+    fn a_record_that_reads_otherwise_still_needs_a_pin() {
+        let (a, b, c) = (
+            &b"12:01 a veto"[..],
+            &b"12:02 a vote"[..],
+            &b"12:03 a vote"[..],
+        );
+        let first = artifact(a, "text/plain");
+        let from = |record: String, n: u8| record + &format!("    from: {n}\n");
+        for (what, second) in [
+            ("no verdict", artifact(b, "text/plain")),
+            (
+                "a later pair that reads the same",
+                artifact(b, "text/plain") + &same_as(c, b),
+            ),
+            ("a verdict on something else", same_as(b, c)),
+            ("another source", from(same_as(b, a), 1)),
+        ] {
+            let f = Fixture::new(
+                "    of: veto-message\n    span: a veto\n",
+                &(first.clone() + &second),
+                &[a, b, c],
+            );
+            assert_eq!(only(&f.run(true)).0, UNRESOLVED.id, "{what}");
+        }
+    }
+
+    /// The words the baseline keeps an entry by are the words the finding has.
+    #[test]
+    fn what_was_not_decided_is_about_the_finding_it_would_be() {
+        let long = "a veto of this item that is not, on any reading of it at all, in the good";
+        for f in [
+            Fixture::new(
+                &format!("    of: veto-message\n    span: {long}\n"),
+                &artifact(MESSAGE.as_bytes(), "text/plain"),
+                &[MESSAGE.as_bytes()],
+            ),
+            pdf_quoting(long, READ.as_bytes()),
+        ] {
+            let decided = f.run(true);
+            assert!(decided.span_drift.undecided.is_empty());
+            let (check, words) = only(&decided);
+            assert_eq!(check, SPAN_DRIFT.id);
+            let left = f.run(false).span_drift.undecided;
+            assert_eq!(left.len(), 1);
+            for phrase in 0..Undecided::PHRASES {
+                assert!(left[0].is_about(&words, phrase), "{words}\n{left:?}");
+            }
+        }
     }
 
     #[test]

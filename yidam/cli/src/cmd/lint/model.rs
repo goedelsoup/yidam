@@ -177,6 +177,31 @@ impl Violation {
     }
 }
 
+/// One thing a check could not decide on this machine, such as whether a quotation is in an
+/// artifact whose bytes are not here (#3354).
+///
+/// Not a finding, and not the absence of one. A baseline entry about it is neither met nor
+/// stale, so [`super::baseline::pair`] keeps it, and a question `propose` opened about it stands.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Undecided {
+    /// The node, named as a finding of the check would name it.
+    pub node: String,
+    /// What the finding would say of its subject and of nothing measured, from the narrower
+    /// phrase to the wider.
+    pub says: [String; Self::PHRASES],
+}
+
+impl Undecided {
+    /// How many phrases [`Self::says`] holds.
+    pub const PHRASES: usize = 2;
+
+    /// Whether `words`, a finding's as something recorded them, hold phrase `at` of
+    /// [`Self::says`].
+    pub fn is_about(&self, words: &str, at: usize) -> bool {
+        words.contains(&self.says[at])
+    }
+}
+
 /// What a check is before it has run: the four things its report says about it whether it
 /// found anything or not.
 ///
@@ -240,6 +265,8 @@ pub struct Check {
     /// otherwise ([`Violation::span_scope`]). See [`SpanScope`].
     pub span_scope: SpanScope,
     pub violations: Vec<Violation>,
+    /// What this run could not decide. In no report: the check that says why is another.
+    pub undecided: Vec<Undecided>,
 }
 
 impl Check {
@@ -254,6 +281,7 @@ impl Check {
             escalation_eligible: false,
             span_scope: SpanScope::Body,
             violations,
+            undecided: Vec::new(),
         }
     }
 
@@ -278,6 +306,7 @@ impl Check {
             escalation_eligible: false,
             span_scope: SpanScope::Body,
             violations,
+            undecided: Vec::new(),
         }
     }
 
@@ -315,6 +344,12 @@ impl Check {
             .map(|v| self.severity_of(v))
             .min()
             .unwrap_or(self.severity)
+    }
+
+    /// Name what this run could not decide.
+    pub fn leaving(mut self, undecided: Vec<Undecided>) -> Self {
+        self.undecided = undecided;
+        self
     }
 
     /// Declare the escalation threshold this corpus asked for.

@@ -367,6 +367,11 @@ fn gating(root: &Path, checks: &[lint::model::Check], files: &Files) -> Result<L
     for e in &d.expired {
         out.insert(&e.check, files.or_name(&e.node), &e.detail, dated(&e.check));
     }
+    for c in checks {
+        for u in &c.undecided {
+            out.leave(c.id, files.or_name(&u.node), u);
+        }
+    }
     Ok(out)
 }
 
@@ -571,7 +576,7 @@ fn plan<'a>(
         // is the failure the marker could not survive.
         //
         // A check this run did not ask says nothing of its findings either way, so its record
-        // stands (#2862). The typed calculator checks are in some builds and not in others. So
+        // stands (#2862), and so does one about what the check could not decide here (#3354). The typed calculator checks are in some builds and not in others. So
         // does the record of a check no build knows, and a reader's doubt, whose check is no
         // `lint` id (RFC-0088 §3). Removing one of those is a person's, as in a class file.
         for f in crate::findings::parse(&drafts.text(&node)) {

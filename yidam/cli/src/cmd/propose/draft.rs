@@ -25,7 +25,7 @@
 use std::collections::BTreeSet;
 
 use crate::cmd::lint::history::Age;
-use crate::cmd::lint::model::Check;
+use crate::cmd::lint::model::{Check, Undecided};
 
 /// How an appended paragraph identifies itself.
 ///
@@ -159,6 +159,10 @@ pub struct Live {
     /// `(check, node)` of each whose words change with the clock. Such a check reports a node
     /// once, so a question about it is matched by these two alone.
     clocked: BTreeSet<(String, String)>,
+    /// What each check could not decide on this machine, under the file it is on. A question
+    /// about one stands, and no question is asked of one: nothing here says that it fails, or
+    /// that it does not (#3354).
+    undecided: Vec<(String, Undecided)>,
 }
 
 impl Live {
@@ -169,6 +173,14 @@ impl Live {
         }
         self.findings
             .insert((check.into(), node.into(), detail.into()));
+    }
+
+    /// Take in one thing `check` could not decide.
+    pub fn leave(&mut self, check: &str, node: &str, undecided: &Undecided) {
+        let node = node.to_string();
+        let says = undecided.says.clone();
+        self.undecided
+            .push((check.into(), Undecided { node, says }));
     }
 
     pub fn is_empty(&self) -> bool {
@@ -193,13 +205,25 @@ impl Live {
     /// Whether the question `f` records on `node` is about one of them.
     ///
     /// A record whose words a person changed does not hold the finding's, so any finding of its
-    /// check there keeps it.
+    /// check there keeps it. So does anything there that its check could not decide.
     pub fn holds_record(&self, node: &str, f: &crate::findings::Finding) -> bool {
+        let mut undecided = self.undecided(&f.check, node);
         if self.clocked(&f.check, node) || !f.id_is_ours() {
-            return self.any(&f.check, node);
+            return self.any(&f.check, node) || undecided.next().is_some();
         }
         let asked = flat(&f.detail);
         self.words(&f.check, node).any(|said| flat(said) == asked)
+            || undecided.any(|u| (0..Undecided::PHRASES).any(|at| u.is_about(&asked, at)))
+    }
+
+    fn undecided<'a>(
+        &'a self,
+        check: &'a str,
+        node: &'a str,
+    ) -> impl Iterator<Item = &'a Undecided> {
+        let rows = self.undecided.iter();
+        rows.filter(move |(c, u)| c == check && u.node == node)
+            .map(|(_, u)| u)
     }
 
     /// The same for a paragraph an earlier release wrote. One a person reworded is kept as such a
@@ -207,7 +231,7 @@ impl Live {
     pub fn holds_paragraph(&self, node: &str, m: &Marked) -> bool {
         match reconstruct(m) {
             Some(f) => self.holds_record(node, &f),
-            None => self.any(&m.check, node),
+            None => self.any(&m.check, node) || self.undecided(&m.check, node).next().is_some(),
         }
     }
 }

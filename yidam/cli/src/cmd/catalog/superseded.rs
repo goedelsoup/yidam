@@ -4,7 +4,7 @@
 //!
 //! A re-fetch of a source whose bytes changed appends a second record ([`super::record`]
 //! says why both are kept), and one kind of citation reacts: an unpinned quotation of an entry
-//! holding two artifacts becomes `quotation-unresolved`. Every other kind stays silent — a
+//! holding two editions becomes `quotation-unresolved`. Every other kind stays silent — a
 //! markdown link, an edge `source:`, a quotation pinned to the old digest. The node goes on
 //! citing the entry, and the entry now holds bytes the author never read.
 //!
@@ -218,6 +218,20 @@ fn supersedes_beside(
         .any(|a| digest(a) == Some(h) && (a.from.is_none() || a.from == new.from))
         && latest_of(held, new).is_some()
         && !reads_as_held(held, beside, new)
+}
+
+/// Whether `artifacts` hold one edition of one source: a first record, and later ones that each
+/// say they read the same as the latest before them. An unpinned quotation of such an entry has
+/// one text to mean (#3354).
+///
+/// Narrower than nothing in the list superseding anything. A second source supersedes nothing
+/// either, and is a second text.
+pub(crate) fn one_edition(artifacts: &[CatalogArtifact]) -> bool {
+    let digested = artifacts.iter().enumerate();
+    digested
+        .filter(|(_, a)| digest(a).is_some())
+        .skip(1)
+        .all(|(i, a)| reads_as_held(&artifacts[..i], &[], a))
 }
 
 /// Whether an entry holds two digests from one origin, which is the precondition for any of
