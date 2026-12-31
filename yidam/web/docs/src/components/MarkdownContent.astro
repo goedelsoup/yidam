@@ -1,4 +1,5 @@
 ---
+import ArtifactDialog from './ArtifactDialog.astro';
 import MarkdownContent from '@astrojs/starlight/components/MarkdownContent.astro';
 
 const kind = Astro.locals.searchKind;
@@ -24,6 +25,7 @@ const home = Astro.locals.starlightRoute.id === '';
   )}
   <slot />
 </MarkdownContent>
+<ArtifactDialog />
 <style>
   .history {
     float: right;
