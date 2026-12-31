@@ -226,7 +226,8 @@ fn starts_a_pod(manifest: &str) -> bool {
 ///
 /// It asks no registry. In a release pull request the version moves first, this fails, and
 /// `UPDATE_GOLDENS=1` moves the manifests with it, while the tag they name does not exist yet.
-/// Before and after that, the version is the last release's, and so is the image.
+/// Otherwise the version is the last release's, and so is the image. The one gap is between the
+/// merge of that pull request and the release run that pushes the image.
 #[test]
 fn every_manifest_names_the_image_the_release_of_this_version_pushes() {
     // The two halves of what is pushed. A release that pushed another name would leave the
@@ -247,7 +248,7 @@ fn every_manifest_names_the_image_the_release_of_this_version_pushes() {
     let mut pinned = 0;
     let mut wrong = Vec::new();
     for rel in common::tracked_under(&root, "yidam/cluster/") {
-        // The end-to-end run loads images it built into its own cluster, and pulls neither.
+        // The end-to-end run builds the cluster image itself and never pulls the released one.
         if rel.starts_with("yidam/cluster/e2e/")
             || !(rel.ends_with(".yml") || rel.ends_with(".yaml"))
         {
