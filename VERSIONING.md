@@ -698,7 +698,10 @@ makes the bump to place in the table.
 1. **Decide which layers are affected** by the changeset. The tooling layer is the one an RFC
    header means when it writes "tooling (`yidam` CLI)". A template change is a `cli` release.
 2. **Update the relevant manifests** (`Cargo.toml` version, `package.json`, `pyproject.toml`,
-   or the `PROTOCOL_VERSION` const).
+   or the `PROTOCOL_VERSION` const). For a `cli` release, then run
+   `UPDATE_GOLDENS=1 cargo test --manifest-path yidam/cli/Cargo.toml --test gates cluster_image::`.
+   It moves the image tag in the manifests under `yidam/cluster/` to the new version. The same
+   test without the variable fails until they match.
 3. **Run `mise run ci`** — all tests must pass.
    For a `cli` release, also run `mise run fleet-check`. It compares the last released binary
    with this tree over the derived repositories listed in `.local/fleet.txt`, on the machine that

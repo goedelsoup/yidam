@@ -28,6 +28,12 @@ pub fn flag(name: &str, value: Option<String>) -> bool {
     }
 }
 
+/// The cluster image at the version this tree declares, which is what the overlays name (#3352).
+///
+/// On `main` that is the last release's image: the manifest's version moves only in a release
+/// pull request, and `cluster-image.yml` pushes `:<version>` for it once that is tagged.
+pub const CLUSTER_IMAGE: &str = concat!("ghcr.io/rigpai/yidam-cluster:", env!("CARGO_PKG_VERSION"));
+
 pub fn repo_root() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..")
 }
