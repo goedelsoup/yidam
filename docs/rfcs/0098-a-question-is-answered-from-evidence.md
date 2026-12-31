@@ -19,12 +19,16 @@
   - RFC-0079 (`intersect`). §1.3 reads what they committed and runs none of them.
   - RFC-0005 (the MCP tool contract). §1.5 adds one read tool to it.
   - RFC-0003 (the light binary). §1 and §2 must run in it.
-  - RFC-0077 (`covers`). §1.2 uses it as the first step.
+  - RFC-0077 (`covers`). §1.2 uses it as the first step, and never as a reason to stop.
+  - RFC-0090 (the `dates` clock) and #1200 (the `superseded` clock). §1.6 reads what both
+    compute about a node.
+  - #3269 (what clears a re-read). §1.6 waits for it.
 - **Versioning layers touched:**
   - **The bump.** None while this is a Draft. It adds no command, tool, file or feature yet.
   - **CLI, when built.** Minor. One command, `answer`, with `--plan` and `--check` in the
     light build and generation behind a feature outside the default set.
-  - **MCP contract, when built.** Minor. One read tool, `evidence`.
+  - **MCP contract, when built.** Minor. One read tool, `evidence`, and one key, `review`, on
+    `get_node`.
   - **Bench.** A corpus may carry `.yidam/bench/questions.yml` beside `goals.yml`.
   - **Index format, bundle format, lock, prelude, class schema.** None.
   - **SDKs' parity functions.** None before phase 5. Open question 4 asks what phase 5 costs.
@@ -125,7 +129,8 @@ model and writes nothing.
 | `route` | how the nodes were reached: `retrieve`, or a `query` and its text |
 | `items` | the evidence, each with a handle `e1`, `e2`, … |
 | `omitted` | what the budget left out, counted by kind, as `pack` accounts for it |
-| `digest` | the SHA-256 of the object's canonical form |
+| `review` | for each node an item names, whether it is owed a re-read (§1.6) |
+| `digest` | the SHA-256 of the object's canonical form, without `review` |
 
 An item is one of four kinds:
 
@@ -136,14 +141,34 @@ An item is one of four kinds:
 
 #### 1.2 Order of work
 
-1. `covers` runs first. Where the corpus has no word for the question, the object says so and
-   holds no items. That is an answer, and §2.2 makes the composer give it.
+1. `covers` runs first, and its answer goes into the object. It never ends the work: the route
+   runs whatever `covers` found.
 2. The route runs. With no model it is `retrieve`. `--query <text>` gives a typed query
    instead, and §4 has a model write one.
 3. Each node reached contributes its best passages and its claims.
 4. Each claim contributes the sources it cites.
 5. Each node contributes the values committed for it.
 6. The object is filled to `--token-budget`, by the rule `pack` already uses.
+
+An object holds no items only where the route reached no node. That is an answer, and §2.2 makes
+the composer give it.
+
+**Why `covers` does not stop the work** (changed 2026-12-31). Step 1 used to end there: a question
+with no word the corpus names got an object with no items, and so an abstention. That was measured
+over the 178 questions of the ten example sets, with `yidam` 0.38.0:
+
+- `covers` matched no word of 7 of the 144 answerable questions. Keyword `retrieve` at k = 5
+  returned every cited node for 6 of those 7.
+- It matched at least one word of all 34 unanswerable questions.
+
+So on these sets the stop refused 7 questions the corpus answers and caught none that it does not.
+On the derived corpus of #2638 it would have fired on none of 67. `covers` reads names and not
+prose, and its own contract calls it advisory. An unmatched word is still worth showing, because it
+is the term to rephrase or the gap to report.
+
+**What this gives up.** Vector search returns its nearest rows however far they are, so an object
+built with an index is almost never empty. `answered-from-nothing` in §2.2 will seldom fire, and
+abstaining is left to the composer. Phase 0 already measures how often it does.
 
 #### 1.3 A value is read, never computed
 
@@ -161,6 +186,52 @@ capability under `omitted` as `not-run`.
 
 One read tool, `evidence`, returns the same object. No `answer` tool is proposed. An MCP
 client is already a model, and what it lacks is the join.
+
+#### 1.6 Whether a node is owed a re-read
+
+Added 2026-12-31. A claim's standing says how well it was supported when it was written. It does
+not say that the source has since been replaced. `yidam due` knows that, and no tool in the read
+tiers says it. `cycle` does, and it is served only where the `act` tier is.
+
+`review` holds one row per clock for each node an item names. Two of `due`'s clocks name a node of
+this corpus as the thing to re-read, and the rows are theirs:
+
+| Clock | What it says of a node |
+|---|---|
+| `superseded` | it cites a source that has a newer version, or rests on a node that does |
+| `dates` | a date it carries falls inside the declared window |
+
+Each row carries `clock`, `state` and `reason`. The reason names the source and the days since it
+changed, or the property and its date. `state` is one of five:
+
+| State | When |
+|---|---|
+| `due` | the clock's interval is declared and the node is past it |
+| `pending` | a source changed, and the interval has not run out or none is declared |
+| `clear` | the clock read what it needed and does not name the node |
+| `unset` | the corpus declared nothing for this clock to read, or declined it |
+| `unknown` | the clock could not read: no git history, or a node from another corpus |
+
+`unset` and `unknown` are never written as `clear`. A reader who is told nothing is owed would
+take it that somebody looked. `superseded` measures with no interval declared, so only declining it
+makes it `unset`.
+
+- **It is not a grade.** `due` means a node is owed a look, and not that it is wrong. No item is
+  dropped, ranked lower or marked incorrect for its state, and §2.2 has no rule that reads it.
+- **`clear` is not a promise that the node is current.** It says no clock names the node. Today any
+  commit that touches a node clears it from `superseded`, a blank line included (#3269). Phase 1
+  does not ship `review` before that is fixed.
+- **It is outside the digest.** A state changes with the calendar while the corpus stands still. In
+  the digest, it would make every saved answer `stale-evidence` on the day an interval ran out.
+- **It is printed, not phrased.** The renderer prints `[due]` beside a sentence that rests on such
+  a node, as §2.3 prints a standing.
+- **The clocks are read, not restated.** The rows come from the readers `due` uses, so the two
+  cannot disagree about one node. The `superseded` reader counts the sources whose history it could
+  not read, and would have to name them for a node citing one to read `unknown`.
+
+`get_node` gains the same rows under the same key, for a client that never calls `evidence`.
+`retrieve` does not. It is the most-called tool, the `superseded` clock reads git history, and the
+cost of that on every call has not been measured. Open question 9 asks for the figure.
 
 ### 2. The checker
 
@@ -272,6 +343,8 @@ says what the serve record names (#2303), and this adds no second record beside 
 - **The index.** `index build`, `corpus.arrow`, `embed.config.json` and the remote index are
   unchanged.
 - **`retrieve`, `query`, `pack` and `claims`.** Each keeps its contract. `evidence` calls them.
+  `get_node` gains one key (§1.6).
+- **`due`.** Its clocks, intervals and states are unchanged. §1.6 reads them.
 - **Runs.** No calculator, rule or connector is executed by an ask.
 - **`doubt` and `propose`.** A reader who finds an answer wrong already has `doubt`.
 - **Training.** No per-corpus fine-tune, adapter or distilled model is proposed.
@@ -297,6 +370,71 @@ an upgrade note.
 - **Let the model call the tools itself.** Declined for a small model. Seven tools and a
   multi-step plan is the task frontier models are used for. The join is deterministic, so the
   toolchain does it.
+- **Route by matching names, with no model.** Declined on the first measurement below.
+- **Add each hit's linked nodes to the evidence.** Not proposed. The second measurement below does
+  not support it at the size of corpus this is for.
+- **Grade the evidence as correct or incorrect.** Declined. The inputs offered for a grade are a
+  retrieval score and a clock. The contract refuses a score threshold on `retrieve`, and §1.6 says
+  what a clock can mean.
+
+### Two measurements, 2026-12-31
+
+Both were run with `yidam` 0.38.0 and keyword `retrieve`, since neither corpus set holds an index.
+Neither asks a model anything. The scripts are not in the tree. The questions are the ten example
+sets at `49602e470` and the derived corpus's set at traffic-design `1c1e2bf7`.
+
+**A router that matches names.** It counts the node names and class names that appear in the
+question. Two or more is multi-hop, one is a single lookup, and none falls back to search. None and
+no word matched by `covers` goes to the model with no evidence.
+
+| Over the example sets | Result |
+|---|---|
+| multi-hop questions routed as multi-hop | 5 of 39 |
+| multi-hop questions routed as a single lookup | 16 of 39 |
+| unanswerable questions sent to the model with no evidence | 0 of 34 |
+| answerable questions sent to the model with no evidence | 6 of 144 |
+
+The 6 are among the 7 of §1.2. The seventh names a node, so it was routed as a lookup.
+
+A second implementation, written without sight of the first, gave the same four figures. It then
+trained a classifier on nine corpora and scored it on the tenth, for each of the ten. That found 20
+of the 39 multi-hop questions and called 30 others multi-hop.
+
+These sets are hard on such a router by design. Their questions avoid the node's own words, and
+their unanswerable questions are near misses. The figures say what it does with a paraphrase, and
+not what it would do with ordinary traffic. Neither implementation tried matching a question to a
+calculator.
+
+**Following links from the best hit.** The nodes within one or two links of the first hit are put
+ahead of the other hits, and the list is cut to the same length. A question counts where every node
+it cites is in the list.
+
+| Over the example sets, 5 nodes | All 144 | Multi-hop, 39 |
+|---|---|---|
+| keyword `retrieve` | 112 | 16 |
+| one link | 120 | 23 |
+| two links | 123 | 25 |
+| one link, with the links shuffled (mean of 200) | 103.3 | 12.0 |
+
+| Over the derived corpus, 58 answerable questions | 5 nodes | 10 nodes | 20 nodes |
+|---|---|---|---|
+| keyword `retrieve` | 53 | 54 | 56 |
+| one link | 49 | 55 | 58 |
+| two links | 49 | 53 | 55 |
+| one link, with the links shuffled (mean of 30) | 42.0 | 50.6 | 54.6 |
+
+The second implementation gave 124 and 27 for two links over the example sets, and the same figures
+for the other two rows it ran. The difference was not traced.
+
+The links carry something, since shuffling them does worse. But the example corpora hold 5 to 13
+nodes, and two links from the first hit reach 61% of one on average. On 783 nodes both variants
+lose four questions at 5 nodes. One link then gains one question at 10 and two at 20, and two links
+gain none at either. Starting from the first three hits instead gave 55 at 5 nodes. That was the
+best of several variants tried on one set, so it is not evidence.
+
+**What would reopen it:** the same comparison with a vector index, or on a second large corpus, with
+the variant named before it is run. The derived set has now been used to compare ways of retrieving,
+so it is no longer unseen for that purpose.
 
 ## Roadmap
 
@@ -305,7 +443,7 @@ Each phase is one issue under #2636, filed when this RFC is accepted.
 | Phase | What ships | Model |
 |---|---|---|
 | 0 | `questions.yml` for the example corpora and a derived corpus, and three baseline arms | to baseline only |
-| 1 | §1: `answer --plan` and the `evidence` tool | none |
+| 1 | §1: `answer --plan`, the `evidence` tool, and `review` on both it and `get_node`, after #3269 | none |
 | 2 | §2: `answer --check` | none |
 | 3 | §3: the composer, the feature, the witness, the `doctor` row | local |
 | 4 | §4: the router | local |
@@ -374,3 +512,7 @@ questions and on 36 of the 59 answerable ones. It is reported, and no falsifier 
 8. **Which derived corpus carries phase 0, and where do its questions live?** A question
    set names nodes, so it may have to stay in the repository it was written for. #2638 decides
    this before the set is written.
+9. **What does `review` cost a server?** The `superseded` clock runs `git log` over the catalog. A
+   server could read it once per commit and keep it, as the answer moves only with a commit or a
+   day. Phase 1 measures it on the derived corpus. If a kept reading is cheap, `retrieve` could
+   carry the rows too.
