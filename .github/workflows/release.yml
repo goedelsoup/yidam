@@ -543,7 +543,7 @@ jobs:
 
   # ── The cluster image ───────────────────────────────────────────────────────
   #
-  # #1227. `ghcr.io/goedelsoup/yidam-cluster:<version>`, for both Linux platforms, with an
+  # #1227. `ghcr.io/rigpai/yidam-cluster:<version>`, for both Linux platforms, with an
   # SBOM and a signed provenance attestation. The steps live in cluster-image.yml, which pull
   # requests also run without pushing, so a Dockerfile break is red before a tag reaches it.
   #

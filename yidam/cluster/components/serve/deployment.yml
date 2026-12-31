@@ -35,7 +35,7 @@ spec:
           type: RuntimeDefault
       containers:
         - name: serve
-          image: ghcr.io/goedelsoup/yidam-cluster:latest
+          image: ghcr.io/rigpai/yidam-cluster:latest
           command: ["yidam", "serve", "--mcp", "--http"]
           args:
             - "--bind"

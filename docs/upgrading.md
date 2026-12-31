@@ -56,6 +56,8 @@ repositories. Each one says what to do where it does.
   The tap is now `rigpai/tap` (#3278).
 - **A script of yours calls `gh attestation verify --repo`.** The repository is now `rigpai/yidam`, and
   an older release needs `--owner goedelsoup` (#3276).
+- **You run yidam in a cluster.** The image is now `ghcr.io/rigpai/yidam-cluster`. The old address
+  stays at 0.38.0 and gives no error (#3278).
 - **People on your repository use different yidam releases.** From this release on, an
   older one stops where it would write over a later record. Seven notes say which files (#3280,
   #3281, #3282, #3292, #3296, #3300, #3301).
@@ -253,6 +255,16 @@ from `goedelsoup/yidam` to `rigpai/yidam`. GitHub redirects the old address, so 
 
 **What to do.** Nothing, unless a script calls `gh attestation verify --repo`. It needs the new name for a
 release made after the move. For an older release, use `--owner goedelsoup` instead of `--repo`.
+
+### The cluster image is `ghcr.io/rigpai/yidam-cluster`
+
+**This affects anyone who runs yidam in a cluster (#3278).** The image moved with the repository, from
+`ghcr.io/goedelsoup/yidam-cluster`. GitHub does not redirect an image. The old `:latest` stays at
+0.38.0, so a cluster that uses it keeps running and gets no more releases.
+
+**What to do.** Change the address in `[cluster] image`, in any `--image` you pass, and in manifests you
+generated or copied from the overlays. The new address starts at 0.39.0. Images up to 0.38.0 stay at
+the old one, and `gh attestation verify` needs `--owner goedelsoup` for those.
 
 ### A re-vendor follows yidam to its new address
 
