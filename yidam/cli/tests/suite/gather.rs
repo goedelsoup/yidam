@@ -175,7 +175,8 @@ fn the_report_names_every_peer_and_the_branch_it_landed() {
     let change = ["commit", "-q", "-m", "vendor: four peers with no answer"];
     git_at(root, &change, FIXTURE_DATE);
     let silent = json(root, &["gather", "peaks", "--dry-run", "--format", "json"]);
-    let docs = [&v, &again, &unquoted, &silent];
+    let (_dir, left) = answered();
+    let docs = [&v, &again, &unquoted, &silent, &left];
     common::assert_emits("gather", docs, &[]);
     common::assert_shape("gather", docs, &[]);
 }
@@ -276,4 +277,83 @@ fn a_gather_that_does_not_exist_fails_and_says_where_it_looked() {
     let (_, stderr, code) = yidam(dir.path(), &["gather", "nope"]);
     assert_eq!(code, 2);
     assert!(stderr.contains(".yidam/gathers/nope.toml"), "{stderr}");
+}
+
+const ANSWERED: &str = ".yidam/corpus/question/gather-peaks-01646500.yml";
+
+fn commit(root: &Path, message: &str) {
+    git(root, &["add", "-A"]);
+    git_at(root, &["commit", "-q", "-m", message], FIXTURE_DATE);
+}
+
+/// Gather `peaks` and merge what it proposed.
+fn accept(root: &Path) -> Value {
+    let v = json(root, &["gather", "peaks", "--format", "json"]);
+    let branch = v["landed"]["branch"].as_str().unwrap();
+    git(root, &["merge", "-q", "--no-ff", "--no-edit", branch]);
+    v
+}
+
+/// A corpus in which a person answered the disagreement, and the report of the next gather.
+fn answered() -> (tempfile::TempDir, Value) {
+    let dir = repo();
+    let root = dir.path();
+    assert_eq!(accept(root)["landed"]["left"], serde_json::json!([]));
+    let own = "class: question\nlabel: Alpha has it\ndescription: Settled by hand.\n";
+    write(root, ANSWERED, own);
+    commit(root, "resolve: alpha has it");
+    let v = json(root, &["gather", "peaks", "--format", "json"]);
+    (dir, v)
+}
+
+/// #3375: a person answers the disagreement, and the next runs name the file and leave it. Then
+/// the message's own steps, as it words them.
+#[test]
+fn an_answered_question_is_named_and_left_and_comes_back_once_removed() {
+    let (dir, first) = answered();
+    let root = dir.path();
+    let again = json(root, &["gather", "peaks", "--format", "json"]);
+    for v in [first, again] {
+        assert_eq!(v["landed"]["left"], serde_json::json!([ANSWERED]));
+        assert_eq!(v["landed"]["unchanged"], true);
+        let main = serde_json::json!([".yidam/corpus/question/gather-peaks.yml"]);
+        assert_eq!(v["landed"]["nodes"], main);
+    }
+    let (text, stderr, code) = yidam(root, &["gather", "peaks"]);
+    assert_eq!(code, 0, "{stderr}");
+    let how = "remove its file, commit that, and run `yidam gather peaks`";
+    for wanted in ["unchanged", ANSWERED, how] {
+        assert!(text.contains(wanted), "no {wanted} in: {text}");
+    }
+
+    git(root, &["rm", "-q", ANSWERED]);
+    commit(root, "retract: ask it again");
+    assert_eq!(accept(root)["landed"]["left"], serde_json::json!([]));
+    let back = std::fs::read_to_string(root.join(ANSWERED)).unwrap();
+    assert!(back.contains("disagree on peak_cfs"), "{back}");
+}
+
+/// #3376: `lint` refuses the files a gather called `a--b` writes, so the gather is refused.
+#[test]
+fn a_gather_whose_files_lint_would_refuse_is_refused() {
+    let dir = repo();
+    let root = dir.path();
+    let spec = std::fs::read_to_string(root.join(".yidam/gathers/peaks.toml")).unwrap();
+    write(root, ".yidam/gathers/a--b.toml", &spec);
+    git(root, &["add", "-A"]);
+    git(root, &["commit", "-q", "-m", "configure: a second gather"]);
+    for (name, rename) in [("a--b", true), ("a-", false)] {
+        let (stdout, stderr, code) = yidam(root, &["gather", name]);
+        assert_eq!((stdout.as_str(), code), ("", 2), "{stderr}");
+        let said = format!("`{name}` is not a gather name");
+        for wanted in [said.as_str(), "with single hyphens between them"] {
+            assert!(stderr.contains(wanted), "no {wanted} in: {stderr}");
+        }
+        assert_eq!(
+            stderr.contains("Rename `.yidam/gathers/"),
+            rename,
+            "{stderr}"
+        );
+    }
+    assert_eq!(out(root, &["branch", "--list", "propose/*"]), "");
 }

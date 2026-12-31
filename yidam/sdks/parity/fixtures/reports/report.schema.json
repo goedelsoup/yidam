@@ -2848,7 +2848,14 @@
           "items": {
             "type": "string"
           },
-          "description": "Repository-relative paths of the question nodes."
+          "description": "Repository-relative paths of the question nodes proposed."
+        },
+        "left": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "Repository-relative paths of the question nodes that changed since this gather wrote them. They were left as they are and not proposed."
         },
         "receipts": {
           "type": "array",
@@ -2859,7 +2866,7 @@
         },
         "unchanged": {
           "type": "boolean",
-          "description": "The branch or HEAD already held exactly this, so nothing was written."
+          "description": "The branch or HEAD already held exactly this, or every question is in `left`, so nothing was written."
         }
       }
     },

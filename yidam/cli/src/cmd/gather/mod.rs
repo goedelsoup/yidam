@@ -35,7 +35,7 @@
 //! that copy was written from (#2153). A cluster refuses it: an asker fetches its peer by the
 //! lock's url, and a pinned path has no bundle there to fetch.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::fmt::Write as _;
 use std::path::Path;
 
@@ -315,13 +315,16 @@ pub fn gathers_dir(root: &Path) -> std::path::PathBuf {
     root.join(".yidam").join("gathers")
 }
 
+/// Whether a gather can be called `name`. It is part of the name of every node the gather writes,
+/// so it is held to the rule `name-not-a-slug` holds a node's name to (#3376).
 pub(crate) fn valid_name(name: &str) -> bool {
-    !name.is_empty()
-        && name
-            .chars()
-            .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-')
-        && !name.starts_with('-')
+    yidam_core::uri::is_slug(name)
 }
+
+/// What a gather may be called, and why, where [`valid_name`] says no.
+pub(crate) const NAME_RULE: &str = "a gather's name is part of the name of each node it writes, \
+                                    so it is lowercase letters and digits, with single hyphens \
+                                    between them";
 
 /// Read and validate a gather against the local corpus.
 ///
@@ -329,7 +332,11 @@ pub(crate) fn valid_name(name: &str) -> bool {
 /// a peer outcome is always about the peer.
 pub fn load(root: &Path, name: &str, local: &Graph) -> Result<(Spec, lang::Query)> {
     if !valid_name(name) {
-        bail!("`{name}` is not a gather name — lowercase letters, digits and `-` only");
+        let rename = match gathers_dir(root).join(format!("{name}.toml")).is_file() {
+            true => format!("\n  Rename `.yidam/gathers/{name}.toml`, and run it by its new name."),
+            false => String::new(),
+        };
+        bail!("`{name}` is not a gather name: {NAME_RULE}.{rename}");
     }
     let path = gathers_dir(root).join(format!("{name}.toml"));
     let text = std::fs::read_to_string(&path)
@@ -522,11 +529,17 @@ pub struct Landed {
     pub branch: String,
     /// Short shas, oldest first. Empty when `unchanged`.
     pub commits: Vec<String>,
-    /// Repo-relative paths of the question nodes.
+    /// Repo-relative paths of the question nodes proposed.
     pub nodes: Vec<String>,
+    /// Repo-relative paths of the question nodes that changed since this gather wrote them, which
+    /// it left as they are and did not propose (#3375).
+    pub left: Vec<String>,
     /// Repo-relative paths of the receipts, one per peer that answered or said nothing (#1217).
     pub receipts: Vec<String>,
-    /// The branch already held exactly this — or HEAD does — so nothing was written.
+    /// The branch already held exactly this — or HEAD does, or every question was [`left`] —
+    /// so nothing was written.
+    ///
+    /// [`left`]: Self::left
     pub unchanged: bool,
 }
 
@@ -1347,12 +1360,16 @@ pub fn receipt_step(name: &str, peer: &str) -> String {
 /// does not hold — so its receipt records the peer's bundle by digest beside the gather spec
 /// that planned the ask. Two runs over the same pins give the same input state; a new binary
 /// or a new image does not, by the rule [`Receipt`] states, change it.
+///
+/// Where all that differs from the `committed` one is a file this run left alone, that one stands.
+/// It is true of the run that wrote it, and a gather with nothing else to say lands nothing.
 fn peer_receipt(
     name: &str,
     spec: &Spec,
     asked: &Asked,
-    outputs: &[(String, String)],
-) -> Result<(String, String)> {
+    outputs: Vec<File>,
+    committed: Option<&Committed>,
+) -> Result<String> {
     let peer = &asked.ask.peer;
     let spec_path = format!(".yidam/gathers/{name}.toml");
     let cap = Capability {
@@ -1384,10 +1401,9 @@ fn peer_receipt(
     let config_sha256 = receipt::sha256(b"");
     let input_state =
         Receipt::input_state(&cap, &spec.digest, &config_sha256, &files, None, None, None)?;
-    let step = receipt_step(name, peer);
-    let r = Receipt {
+    let mut receipt = Receipt {
         format_version: receipt::FORMAT_VERSION,
-        step: step.clone(),
+        step: receipt_step(name, peer),
         kind: "gather",
         verb: cap.verb.clone(),
         run: cap.run.clone(),
@@ -1403,19 +1419,98 @@ fn peer_receipt(
             tables_sha256: None,
         },
         writes: cap.writes.clone(),
-        outputs: outputs
-            .iter()
-            .map(|(path, content)| File {
-                path: path.clone(),
-                sha256: receipt::sha256(content.as_bytes()),
-            })
-            .collect(),
+        outputs,
         model: None,
         version: asked.version.clone(),
         config: None,
         image_digest: asked.image_digest.clone(),
     };
-    Ok((Receipt::path(&step), r.to_yaml()?))
+    let to_yaml = |receipt: &Receipt, earlier_outputs: &[File]| {
+        yidam_core::yaml::to_string(&PeerReceipt {
+            receipt,
+            earlier_outputs,
+        })
+        .context("serializing the receipt")
+    };
+    let Some(committed) = committed else {
+        return to_yaml(&receipt, &[]);
+    };
+    let holds = |files: &[File], f: &File| files.iter().any(|h| h.path == f.path);
+    let mut earlier: Vec<File> = Vec::new();
+    for f in committed.wrote() {
+        if !holds(&receipt.outputs, f) && !holds(&earlier, f) {
+            earlier.push(f.clone());
+        }
+    }
+    let text = to_yaml(&receipt, &earlier)?;
+    let nothing_new = receipt.outputs.iter().all(|f| {
+        let same = |c: &File| c.path == f.path && c.sha256 == f.sha256;
+        committed.outputs.iter().any(same)
+    });
+    receipt.outputs = committed.outputs.clone();
+    match nothing_new && to_yaml(&receipt, &committed.earlier)? == committed.text {
+        true => Ok(committed.text.clone()),
+        false => Ok(text),
+    }
+}
+
+/// A gather's receipt as it is written: the record every step has, and one key of its own.
+///
+/// A reader that does not know the key ignores it, so it is not a new `format_version`.
+#[derive(Serialize)]
+struct PeerReceipt<'a> {
+    #[serde(flatten)]
+    receipt: &'a Receipt,
+    /// The files that earlier runs wrote and this one did not, by the digest they were last
+    /// written with (#3375). Without it, the run after one that left a file alone would find
+    /// nothing that says the gather wrote it.
+    #[serde(skip_serializing_if = "<[File]>::is_empty")]
+    earlier_outputs: &'a [File],
+}
+
+/// A receipt of this gather as a commit holds it.
+struct Committed {
+    text: String,
+    outputs: Vec<File>,
+    earlier: Vec<File>,
+}
+
+impl Committed {
+    /// Every file it says the gather wrote, in that run or before it.
+    fn wrote(&self) -> impl Iterator<Item = &File> {
+        self.outputs.iter().chain(&self.earlier)
+    }
+}
+
+/// Every receipt of the gather `name` at `base`, by path. A peer it no longer asks has one too.
+fn committed_receipts(root: &Path, name: &str, base: &str) -> Result<BTreeMap<String, Committed>> {
+    #[derive(Deserialize)]
+    struct Earlier {
+        #[serde(default)]
+        earlier_outputs: Vec<File>,
+    }
+    let listed = crate::git::Git::new(root)
+        .args(["ls-tree", "-r", "--name-only"])
+        .rev(base)
+        .paths([format!("{RECEIPTS}{name}")])
+        .nul_fields()?;
+    let names: Vec<String> = listed.iter().map(|p| format!("{base}:{p}")).collect();
+    let mut held = crate::cmd::lint::history::files_at(root, &names)?;
+    Ok(listed
+        .into_iter()
+        .zip(&names)
+        .filter_map(|(path, at)| {
+            let text = held.remove(at)?;
+            let outputs = Receipt::landed(&text)?.outputs;
+            let earlier = yidam_core::yaml::from_str::<Earlier>(&text).ok()?;
+            let committed = Committed {
+                text,
+                outputs,
+                earlier: earlier.earlier_outputs,
+            };
+            Some((path, committed))
+        })
+        .collect())
 }
 
 /// The longest file name a disagreement is given, `.yml` included.
@@ -1456,17 +1551,20 @@ const GATHERED_BY: &str = "Gathered by `yidam gather ";
 /// Two gathers can share a file name: `peaks` with a key `c`, and `peaks-c`. The description says
 /// which gather wrote a file. Where a person rewrote it, the receipts at `base` that list the file
 /// say. A file neither one speaks for is a person's own, and the proposal shows that it changes.
-fn refuse_anothers_files(root: &Path, name: &str, base: &str, drafts: &[Draft]) -> Result<()> {
-    let at = |path: &str| format!("{base}:{path}");
-    let names: Vec<String> = drafts.iter().map(|d| at(&d.path)).collect();
-    let held = crate::cmd::lint::history::files_at(root, &names)?;
-    for d in drafts {
-        let Some(text) = held.get(&at(&d.path)) else {
+fn refuse_anothers_files(
+    root: &Path,
+    name: &str,
+    base: &str,
+    questions: &[Question],
+    held: &HashMap<String, String>,
+) -> Result<()> {
+    for q in questions {
+        let Some(text) = held.get(&format!("{base}:{}", q.path)) else {
             continue;
         };
         let wrote = match gathered_by(text) {
             Some(gather) => BTreeSet::from([gather]),
-            None => receipted_by(root, base, &d.path)?,
+            None => receipted_by(root, base, &q.path)?,
         };
         if wrote.contains(name) {
             continue;
@@ -1477,12 +1575,15 @@ fn refuse_anothers_files(root: &Path, name: &str, base: &str, drafts: &[Draft]) 
                  Nothing was written.\n  Rename `.yidam/gathers/{name}.toml` so that its files \
                  get other names, and run it again.\n  If `{name}` is the new name of `{other}`, \
                  write `{name}` in that file's description instead.",
-                path = d.path
+                path = q.path
             );
         }
     }
     Ok(())
 }
+
+/// Where every gather's receipts are, one directory for each.
+const RECEIPTS: &str = ".yidam/runs/gather/";
 
 /// The gather a question's description says wrote it.
 fn gathered_by(text: &str) -> Option<String> {
@@ -1493,7 +1594,6 @@ fn gathered_by(text: &str) -> Option<String> {
 
 /// The gathers whose receipts at `base` list `path` among what they wrote.
 fn receipted_by(root: &Path, base: &str, path: &str) -> Result<BTreeSet<String>> {
-    const RECEIPTS: &str = ".yidam/runs/gather/";
     let out = crate::git::Git::new(root)
         .args(["grep", "--full-name", "--name-only", "-F", "-e", path, base])
         .paths_from_top([RECEIPTS])
@@ -1511,16 +1611,66 @@ fn receipted_by(root: &Path, base: &str, path: &str) -> Result<BTreeSet<String>>
         .collect())
 }
 
-/// Every node this gather lands, one per commit, with the receipts in the first.
-fn draft(name: &str, spec: &Spec, settled: &Settled) -> Result<Vec<Draft>> {
+/// The questions whose file at `base` is not what this gather last wrote there (#3375).
+///
+/// The receipts hold the digest of each file they list, so the bytes decide, and not a label or a
+/// description, which a person may have kept or rewritten. A file that no receipt lists is not
+/// answered for here: it is proposed over, for review.
+fn changed_since(
+    root: &Path,
+    base: &str,
+    questions: &[Question],
+    held: &HashMap<String, String>,
+    receipts: &BTreeMap<String, Committed>,
+) -> Vec<String> {
+    let mut wrote: BTreeMap<&str, BTreeSet<&str>> = BTreeMap::new();
+    for f in receipts.values().flat_map(Committed::wrote) {
+        wrote.entry(&f.path).or_default().insert(&f.sha256);
+    }
+    let changed = |q: &&Question| {
+        let Some(digests) = wrote.get(q.path.as_str()) else {
+            return false;
+        };
+        let at = format!("{base}:{}", q.path);
+        match held.get(&at) {
+            Some(text) => {
+                let now = receipt::sha256(text.as_bytes());
+                *text != q.content && !digests.contains(now.as_str())
+            }
+            // Removed, or not UTF-8, which nothing here ever wrote.
+            None => crate::git::Git::new(root)
+                .args(["cat-file", "-e"])
+                .rev(at)
+                .succeeded(),
+        }
+    };
+    questions
+        .iter()
+        .filter(changed)
+        .map(|q| q.path.clone())
+        .collect()
+}
+
+/// A question this gather asks, as the node that would hold it.
+struct Question {
+    /// The node's repo-relative path.
+    path: String,
+    content: String,
+    /// Its label, which is the subject of the commit that opens it.
+    subject: String,
+    /// The peers it cites.
+    cited: BTreeSet<String>,
+}
+
+/// Every question the answers give: the one the spec asks, then one for each disagreement.
+fn questions(name: &str, spec: &Spec, settled: &Settled) -> Result<Vec<Question>> {
     let dir = format!(".yidam/corpus/{}", spec.lands_as);
     let asked = format!(
         "{GATHERED_BY}{name}`. Each answer below is cited, not imported: nothing \
          was merged and no claim was re-tagged. Peers:{}",
         roll_call(&settled.peers)
     );
-    // `(path, content, subject, the peers it cites)`
-    let mut nodes: Vec<(String, String, String, BTreeSet<String>)> = Vec::new();
+    let mut nodes = Vec::new();
     let label = format!("? {}", spec.question.trim());
     let node = QuestionNode {
         class: &spec.lands_as,
@@ -1528,12 +1678,12 @@ fn draft(name: &str, spec: &Spec, settled: &Settled) -> Result<Vec<Draft>> {
         description: asked.clone(),
         cites: &settled.cites,
     };
-    nodes.push((
-        format!("{dir}/gather-{name}.yml"),
-        yidam_core::yaml::to_string(&node)?,
-        label,
-        settled.cites.iter().map(|c| c.package.clone()).collect(),
-    ));
+    nodes.push(Question {
+        path: format!("{dir}/gather-{name}.yml"),
+        content: yidam_core::yaml::to_string(&node)?,
+        subject: label,
+        cited: settled.cites.iter().map(|c| c.package.clone()).collect(),
+    });
     for d in &settled.found {
         let packages: BTreeSet<&str> = d.answers.iter().map(|c| c.package.as_str()).collect();
         let label = format!(
@@ -1552,40 +1702,71 @@ fn draft(name: &str, spec: &Spec, settled: &Settled) -> Result<Vec<Draft>> {
             ),
             cites: &d.answers,
         };
-        nodes.push((
-            format!("{dir}/{}", question_file(name, &d.key)),
-            yidam_core::yaml::to_string(&node)?,
-            label,
-            packages.into_iter().map(str::to_string).collect(),
-        ));
+        nodes.push(Question {
+            path: format!("{dir}/{}", question_file(name, &d.key)),
+            content: yidam_core::yaml::to_string(&node)?,
+            subject: label,
+            cited: packages.into_iter().map(str::to_string).collect(),
+        });
     }
     // A key can be spelled as the name another key's hash gives it. Nothing else brings two here.
     let mut paths = BTreeSet::new();
-    if let Some((path, ..)) = nodes.iter().find(|(path, ..)| !paths.insert(path)) {
-        bail!("two disagreements would both be written as `{path}`, so nothing was written");
+    if let Some(q) = nodes.iter().find(|q| !paths.insert(&q.path)) {
+        bail!(
+            "two disagreements would both be written as `{}`, so nothing was written",
+            q.path
+        );
     }
+    Ok(nodes)
+}
+
+/// What a gather proposes on top of a commit, and what it found there and left alone.
+struct Proposal {
+    /// One per commit, with every receipt in the first. Empty where every question was left.
+    drafts: Vec<Draft>,
+    /// The files [`changed_since`] names.
+    left: Vec<String>,
+}
+
+/// Every node this gather lands on `base`, once each file there may be replaced.
+fn draft(root: &Path, name: &str, base: &str, spec: &Spec, settled: &Settled) -> Result<Proposal> {
+    let mut questions = questions(name, spec, settled)?;
+    let names: Vec<String> = questions
+        .iter()
+        .map(|q| format!("{base}:{}", q.path))
+        .collect();
+    let held = crate::cmd::lint::history::files_at(root, &names)?;
+    refuse_anothers_files(root, name, base, &questions, &held)?;
+    let committed = committed_receipts(root, name, base)?;
+    let left = changed_since(root, base, &questions, &held, &committed);
+    questions.retain(|q| !left.contains(&q.path));
 
     let mut receipts = Vec::new();
     for a in &settled.asked {
-        let outputs: Vec<(String, String)> = nodes
+        let outputs = questions
             .iter()
-            .filter(|(_, _, _, cited)| cited.contains(&a.ask.peer))
-            .map(|(p, c, _, _)| (p.clone(), c.clone()))
+            .filter(|q| q.cited.contains(&a.ask.peer))
+            .map(|q| File {
+                path: q.path.clone(),
+                sha256: receipt::sha256(q.content.as_bytes()),
+            })
             .collect();
-        receipts.push(peer_receipt(name, spec, a, &outputs)?);
+        let path = Receipt::path(&receipt_step(name, &a.ask.peer));
+        let text = peer_receipt(name, spec, a, outputs, committed.get(&path))?;
+        receipts.push((path, text));
     }
-    let mut out: Vec<Draft> = nodes
+    let mut drafts: Vec<Draft> = questions
         .into_iter()
-        .map(|(path, content, subject, _)| Draft {
-            files: vec![(path.clone(), content)],
-            path,
-            subject,
+        .map(|q| Draft {
+            files: vec![(q.path.clone(), q.content)],
+            path: q.path,
+            subject: q.subject,
         })
         .collect();
-    if let Some(first) = out.first_mut() {
+    if let Some(first) = drafts.first_mut() {
         first.files.extend(receipts);
     }
-    Ok(out)
+    Ok(Proposal { drafts, left })
 }
 
 pub fn branch_for(name: &str, short_head: &str) -> String {
@@ -1673,7 +1854,11 @@ fn receipts_of(drafts: &[Draft]) -> Vec<String> {
 ///
 /// **A new head is held to `[cluster] max_open_proposals`** (#2225), as every other writer of a
 /// `propose/*` head is: it counts against the cap, so it is refused at the cap.
-fn land(root: &Path, name: &str, drafts: &[Draft], force: bool) -> Result<Landed> {
+///
+/// Where every question was left there is nothing to propose, and so no branch.
+fn land(root: &Path, name: &str, proposal: Proposal, force: bool) -> Result<Landed> {
+    let Proposal { drafts, left } = proposal;
+    let drafts = drafts.as_slice();
     let (full, short) = write::head(root)?;
     let branch = branch_for(name, &short);
     let nodes: Vec<String> = drafts.iter().map(|d| d.path.clone()).collect();
@@ -1682,9 +1867,13 @@ fn land(root: &Path, name: &str, drafts: &[Draft], force: bool) -> Result<Landed
         branch,
         commits: vec![],
         nodes: nodes.clone(),
+        left: left.clone(),
         receipts: receipts.clone(),
         unchanged: true,
     };
+    if drafts.is_empty() {
+        return Ok(unchanged(branch));
+    }
 
     let trees = trees(root, "HEAD", drafts)?;
     let last = trees.last().cloned().unwrap_or_default();
@@ -1716,6 +1905,7 @@ fn land(root: &Path, name: &str, drafts: &[Draft], force: bool) -> Result<Landed
         branch,
         commits: commits.iter().map(|c| write::short_of(root, c)).collect(),
         nodes,
+        left: left.clone(),
         receipts,
         unchanged: false,
     })
@@ -1753,10 +1943,9 @@ pub(crate) fn gather_at(
     let landed = if settled.cites.is_empty() {
         None
     } else {
-        let drafts = draft(name, &spec, &settled)?;
-        refuse_anothers_files(root, name, input, &drafts)?;
+        let Proposal { drafts, left } = draft(root, name, input, &spec, &settled)?;
         let trees = trees(root, input, &drafts)?;
-        let unchanged = trees.last() == tree_of(root, input).as_ref();
+        let unchanged = drafts.is_empty() || trees.last() == tree_of(root, input).as_ref();
         let commits = if unchanged {
             vec![]
         } else {
@@ -1767,6 +1956,7 @@ pub(crate) fn gather_at(
             branch: branch_for(name, &short),
             commits: commits.iter().map(|c| write::short_of(root, c)).collect(),
             nodes: drafts.iter().map(|d| d.path.clone()).collect(),
+            left,
             receipts: receipts_of(&drafts),
             unchanged,
         })
@@ -1822,9 +2012,8 @@ pub(crate) fn run(root: &Path, opts: &Options) -> Result<GatherReport> {
     let landed = match opts.dry_run || settled.cites.is_empty() {
         true => None,
         false => {
-            let drafts = draft(&opts.name, &spec, &settled)?;
-            refuse_anothers_files(root, &opts.name, "HEAD", &drafts)?;
-            Some(land(root, &opts.name, &drafts, opts.force)?)
+            let proposal = draft(root, &opts.name, "HEAD", &spec, &settled)?;
+            Some(land(root, &opts.name, proposal, opts.force)?)
         }
     };
     Ok(report(&opts.name, &spec, settled, landed, opts.dry_run))
@@ -1867,6 +2056,9 @@ pub fn render(r: &GatherReport) -> String {
     match (&r.landed, r.dry_run, r.cites.is_empty()) {
         (_, true, _) => out.push_str("\n  dry run — nothing written"),
         (None, _, true) => out.push_str("\n  no peer answered — nothing to land"),
+        (Some(l), _, _) if l.nodes.is_empty() => {
+            out.push_str("\n  unchanged — there is nothing else to propose");
+        }
         (Some(l), _, _) if l.unchanged => {
             let _ = write!(
                 out,
@@ -1885,7 +2077,23 @@ pub fn render(r: &GatherReport) -> String {
         }
         (None, _, _) => {}
     }
+    if let Some(left) = left_alone(r) {
+        let _ = write!(out, "\n\n{left}");
+    }
     out
+}
+
+/// Which files the gather left as they are, and how to get a question back all the same.
+pub(crate) fn left_alone(r: &GatherReport) -> Option<String> {
+    let left = &r.landed.as_ref()?.left;
+    (!left.is_empty()).then(|| {
+        format!(
+            "  changed since this gather wrote them, so left alone:\n    {}\n  To ask a \
+             question again, remove its file, commit that, and run `yidam gather {}`.",
+            left.join("\n    "),
+            r.gather
+        )
+    })
 }
 
 /// This file's keys, for the public roster: see `src/file_keys.rs`.
