@@ -146,6 +146,8 @@ It refuses a pin when:
 - the pack's version does not satisfy the range
 - the named corpus only vendored the pack; pin the corpus that wrote it
 
+It also stops when it cannot read the list, and the message gives the line.
+
 No `prelude_sources`, or no proposals file, vendors no packs.
 
 ## Write your own pack

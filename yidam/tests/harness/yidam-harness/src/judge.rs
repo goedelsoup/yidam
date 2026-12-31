@@ -317,6 +317,7 @@ mod tests {
             is_error: None,
             permission_denials: vec![],
             turns_before_first_write: Some(0),
+            ..Default::default()
         };
         let rendered = render_run(Some(&run));
         assert!(rendered.contains("no domain owner to ask"));
@@ -336,6 +337,7 @@ mod tests {
             is_error: None,
             permission_denials: vec!["Write".into()],
             turns_before_first_write: Some(0),
+            ..Default::default()
         };
         assert!(render_run(Some(&run)).contains("prevented from acting"));
     }

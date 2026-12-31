@@ -599,62 +599,51 @@ fn past_two_to_the_fifty_third_awk_cannot_tell_two_versions_apart() {
     assert_eq!(Range::parse(&format!("^{}", u64::MAX)), None);
 }
 
-/// The awk that lists `prelude_sources` reads the YAML that [`pin::declared`] does, but for the
-/// spellings named here.
+/// The awk that lists `prelude_sources` reads the YAML that [`pin::declared`] does.
+///
+/// `vendor_lists.rs` runs the task itself over more spellings, and over the ones it refuses.
 #[test]
 fn the_shell_reads_the_declared_packs_as_yaml_does() {
-    let cases: &[(&str, &str, Shell)] = &[
-        (
-            "a block",
-            "prelude_sources:\n  - a@^0.1\n  - b@^1\n",
-            Agrees,
-        ),
-        ("a flow list", "prelude_sources: [a@^0.1, b@^1]\n", Agrees),
-        (
-            "quoted",
-            "prelude_sources:\n  - \"a@^0.1\"\n  - 'b@^1'\n",
-            Agrees,
-        ),
+    let cases: &[(&str, &str)] = &[
+        ("a block", "prelude_sources:\n  - a@^0.1\n  - b@^1\n"),
+        ("a flow list", "prelude_sources: [a@^0.1, b@^1]\n"),
+        ("quoted", "prelude_sources:\n  - \"a@^0.1\"\n  - 'b@^1'\n"),
         (
             "comments",
             "prelude_sources: # why\n  - a@^0.1 # one\n  # two\n  - b@^1\n",
-            Agrees,
         ),
         (
             "not indented",
             "prelude_sources:\n- a@^0.1\n- b@^1\nid: x\n",
-            Agrees,
         ),
-        (
-            "CRLF",
-            "prelude_sources:\r\n  - a@^0.1\r\n  - b@^1\r\n",
-            Says(""),
-        ),
+        ("CRLF", "prelude_sources:\r\n  - a@^0.1\r\n  - b@^1\r\n"),
         (
             "a flow list over lines",
             "prelude_sources: [\n  a@^0.1,\n  b@^1,\n]\n",
-            Says(""),
         ),
         (
             "a quoted key",
             "\"prelude_sources\":\n  - a@^0.1\n  - b@^1\n",
-            Says(""),
         ),
         (
             "a space before the colon",
             "prelude_sources :\n  - a@^0.1\n  - b@^1\n",
-            Says(""),
         ),
     ];
     let run = task_run("yidam-vendor-update");
-    let lister = between(&run, "pins=\"\"\nif [ -f \"$proposals\" ]", "staged=");
+    let program = between(&run, "list_program='", "# One line for a list");
+    let names = between(&run, "list_names() {", "# A ref from before");
     let dir = tempfile::tempdir().unwrap();
     numbered(dir.path(), cases.iter().map(|c| c.1));
     let script: String = (0..cases.len())
-        .map(|i| format!("proposals={i}\n{lister}\necho $pins\n"))
+        .map(|i| {
+            format!(
+                "lists=$(LC_ALL=C awk \"$list_program\" {i})\necho $(list_names prelude_sources)\n"
+            )
+        })
         .collect();
-    let shell = sh(dir.path(), &script);
-    for (i, (spelling, text, expected)) in cases.iter().enumerate() {
+    let shell = sh(dir.path(), &format!("{program}{names}{script}"));
+    for (i, (spelling, text)) in cases.iter().enumerate() {
         let declared = pin::declared(text).expect(spelling).expect(spelling);
         let rust: Vec<String> = declared
             .iter()
@@ -662,7 +651,7 @@ fn the_shell_reads_the_declared_packs_as_yaml_does() {
             .collect();
         let rust = rust.join(" ");
         assert_eq!(rust, "a@^0.1 b@^1", "{spelling}");
-        hold("prelude_sources", spelling, &rust, &shell[i], expected);
+        assert_eq!(shell[i], rust, "{spelling}");
     }
 }
 
@@ -691,7 +680,7 @@ fn the_shell_reads_a_packs_version_as_toml_does() {
         ),
     ];
     let run = task_run("yidam-vendor-update");
-    let reader = between(&run, "pack_version() {", "proposals=");
+    let reader = between(&run, "pack_version() {", "pins=");
     let dir = tempfile::tempdir().unwrap();
     numbered(dir.path(), cases.iter().map(|c| c.1));
     let script: String = (0..cases.len())

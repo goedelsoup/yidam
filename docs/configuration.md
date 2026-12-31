@@ -250,7 +250,7 @@ Every key outside `git_auth`, `[cluster.names]`, `[cluster.pod]`, `[cluster.clea
 [cluster]
 remote = "git@github.com:you/corpus.git"
 branch = "main"
-image  = "ghcr.io/you/yidam-cluster:latest"
+image  = "ghcr.io/rigpai/yidam-cluster:<version>"
 vault  = "default"
 namespace = "yidam"
 max_open_proposals = 1
@@ -1395,6 +1395,10 @@ add its name and re-run the update.
 another corpus wrote, at a full 40-character commit. A pin the update cannot satisfy refuses
 the whole update, before anything changes. No pins vendors no packs.
 [Source packs](source-packs.md) covers the pack format and `yidam source check`.
+
+Write either list on one line, or one name to a line. Quotes and comments are fine. The update stops
+at a list it cannot read, and at a domain the template does not have. It has then changed nothing,
+and its message says what to write.
 
 ## `.yidam/tonpa.toml`
 
