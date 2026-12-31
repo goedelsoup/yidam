@@ -1,0 +1,4 @@
+{"type":"thread.started","thread_id":"redacted"}
+{"type":"turn.started"}
+{"type":"error","message":"The 'nonexistent-fixture-model' model is not supported [redacted]."}
+{"type":"turn.failed","error":{"message":"The 'nonexistent-fixture-model' model is not supported [redacted]."}}

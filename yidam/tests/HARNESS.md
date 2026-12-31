@@ -20,7 +20,7 @@ tree that held `docs/`, `examples/`, `.github/` and the rest of what `yidam clon
 `docs/quality-rubric.md` is a copy of the rubric, so the tree held the criteria it was scored by.
 A run made now is given none of that. A difference between the two may be the model, or may be
 what the agent could read, and nothing in either snapshot says which. `harness diff` does not
-refuse the pair: both are at protocol 0.4.0, and the protocol version covers the checks and the
+refuse the pair: both are at protocol 0.5.0, and the protocol version covers the checks and the
 rubric, not what the worktree holds. Record a new baseline before reading any comparison. That
 is a paid run, and nobody has made it yet.
 
@@ -85,7 +85,7 @@ Step 3 is design, not implementation. There is no domain owner agent — the sce
 inlined into the bootstrap's prompt — so the bootstrap has nobody to interrogate.
 
 Everything else runs. The transcript is captured to `transcript.jsonl`; the run record beside
-the result carries the resolved model, turns, duration, cost, and any permission denials; and
+the result carries the runner, requested model, available metrics and permission denials; and
 step 6 scores the result against the Q criteria, writing a band and its evidence per criterion
 to `quality.json`. Scoring is opt-in — it is a second model call — and `harness judge`
 re-scores a captured result without paying for the bootstrap again.
@@ -94,6 +94,61 @@ re-scores a captured result without paying for the bootstrap again.
 present has nobody to ask, so the judge is shown that fact and told not to read the absence of
 clarifying turns as a property of the model. Q1 becomes a real measurement when a responder
 exists.
+
+### Choosing a bootstrap runner
+
+From the template root, with the harness binary on PATH, run either command manually.
+The second example also pays for a Claude judge call.
+
+```sh
+harness run --scenario yidam/tests/scenarios/causal-inference.md --output /tmp/claude-run
+harness run --runner codex --model gpt-6-luna --judge \
+  --scenario yidam/tests/scenarios/causal-inference.md --output /tmp/codex-run
+```
+
+`--runner` defaults to `claude` with model `claude-sonnet-4-6`. Codex requires an explicit
+`--model`. The name never selects the CLI. Both receive the same stdin prompt. Both instruction
+files remain in the tree, so Codex also reads `AGENTS.md` and Claude Code reads
+`.claude/CLAUDE.md`. The tools and permission policies differ too. `diff` warns across runners.
+Scoring a Codex run needs both programs on PATH. The judge still uses `claude --print`
+and defaults to `claude-opus-5`.
+
+### Codex permissions and sign-in
+
+Tested on macOS with `codex-cli 0.180.0-alpha.5.1`. The built-in
+[workspace-write policy](https://developers.openai.com/codex/permissions) protects Git
+metadata. That can leave a complete tree with no genesis commit. The harness supplies a
+[named profile](harness/yidam-harness/src/codex.toml) with minimal system reads, read access
+to Apple's command line tools and selector, and writes confined to the disposable workspace
+including an explicit grant for `.git`. The shell has no network or approval escalation.
+A real `git add` and `git commit` succeeded. Creating `.agents` was refused and `.codex`
+stays protected. No full-access fallback is attempted.
+
+The Unix runner needs a file login at `$CODEX_HOME/auth.json` (default
+`~/.codex/auth.json`). It clears the process environment except for PATH and points HOME
+and CODEX_HOME at a fresh temporary directory containing the profile and a symlink to that
+login. It checks that a sandboxed shell cannot open either path before starting `exec`.
+The CLI itself needs the login and can refresh it. Personal config, MCP definitions,
+instructions and memory files stay outside the temporary home. The session is ephemeral,
+with apps, plugins, memory reads, subagents and web search disabled. The executable search
+path, installed tools, machine policies and account-side settings remain host-dependent.
+Only the macOS sandbox has been exercised. The Claude runner and judge keep their usual setup.
+
+### Reading the record
+
+Protocol 0.5.0 adds runner identity and optional CLI version and token usage. Older records
+default to Claude. Token counts retain provider semantics. Codex includes cached reads in
+input, while Claude counts them separately. This Codex stream reports no resolved model,
+price, duration or comparable assistant-turn count. A shell command can write before the
+first file-change event. Those metrics stay unknown. A run with no resolved model cannot
+be committed as a baseline under the current gate. Keep raw transcripts out of git.
+
+A refused command can appear as `Command denied by sandbox` inside a failed command even
+when the turn succeeds. A refused patch can leave only an opaque tool call and the agent's
+report of rejection. Detection in that case depends on the wording and can miss an
+unreported refusal. Inspect the stream before attributing missing files to the model.
+A Codex stream ending without `turn.completed` or `turn.failed` is interrupted. The harness
+saves the partial capture and exits unsuccessfully without scoring it.
 
 ## Regression detection
 

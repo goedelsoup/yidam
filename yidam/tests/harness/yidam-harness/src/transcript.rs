@@ -15,6 +15,7 @@
 //! whose `permission_denials` is non-empty is a broken harness run, not a model failure, and
 //! the snapshot should be readable enough to say which.
 
+use crate::Runner;
 use anyhow::{Context, Result};
 use serde::{Deserialize, Serialize};
 use std::path::Path;
@@ -25,8 +26,14 @@ use std::path::Path;
 /// made about electors and equally true here: recording what produced a position grants it
 /// nothing — no extra weight, no priority — it makes the position auditable. The harness was
 /// the one place in the system where an agent's output was kept and its provenance was not.
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[derive(Debug, Default, Clone, Serialize, Deserialize, PartialEq)]
 pub struct RunRecord {
+    #[serde(default)]
+    pub runner: Runner,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub runner_version: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub usage: Option<Usage>,
     /// What `--model` was asked for.
     pub model_requested: String,
     /// What the session actually resolved to. An alias can move under a fixed request, and a
@@ -51,6 +58,19 @@ pub struct RunRecord {
     pub turns_before_first_write: Option<u64>,
 }
 
+/// Native provider counts. Cache reads are included in Codex input but separate on Claude.
+#[derive(Debug, Default, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(default)]
+pub struct Usage {
+    pub input_tokens: Option<u64>,
+    pub output_tokens: Option<u64>,
+    #[serde(alias = "cache_read_input_tokens")]
+    pub cached_input_tokens: Option<u64>,
+    #[serde(alias = "cache_creation_input_tokens")]
+    pub cache_write_input_tokens: Option<u64>,
+    pub reasoning_output_tokens: Option<u64>,
+}
+
 /// Tools that change the repository. The first of these is where scaffolding begins.
 const WRITING_TOOLS: [&str; 4] = ["Write", "Edit", "NotebookEdit", "MultiEdit"];
 
@@ -64,6 +84,7 @@ struct Event {
     // assistant
     message: Option<Message>,
     // result
+    usage: Option<Usage>,
     session_id: Option<String>,
     num_turns: Option<u64>,
     duration_ms: Option<u64>,
@@ -105,15 +126,7 @@ pub fn read(path: &Path, model_requested: &str) -> Result<RunRecord> {
 fn parse(text: &str, model_requested: &str) -> RunRecord {
     let mut record = RunRecord {
         model_requested: model_requested.to_string(),
-        model_resolved: None,
-        session_id: None,
-        num_turns: None,
-        duration_ms: None,
-        total_cost_usd: None,
-        subtype: None,
-        is_error: None,
-        permission_denials: vec![],
-        turns_before_first_write: None,
+        ..Default::default()
     };
 
     let mut assistant_turns: u64 = 0;
@@ -145,6 +158,7 @@ fn parse(text: &str, model_requested: &str) -> RunRecord {
                 }
             }
             "result" => {
+                record.usage = event.usage;
                 record.subtype = event.subtype;
                 record.session_id = event.session_id;
                 record.num_turns = event.num_turns;
@@ -167,7 +181,77 @@ fn parse(text: &str, model_requested: &str) -> RunRecord {
     record
 }
 
+/// One exec prompt is one Codex turn, regardless of the number of tool calls.
+/// There is no assistant-turn count before a write, even for an explicit file_change.
+pub(crate) fn codex(text: &str, model: &str, version: String) -> RunRecord {
+    let mut run = RunRecord {
+        runner: Runner::Codex,
+        runner_version: Some(version),
+        model_requested: model.into(),
+        subtype: Some("interrupted".into()),
+        ..Default::default()
+    };
+    for event in text
+        .lines()
+        .filter_map(|line| serde_json::from_str::<serde_json::Value>(line).ok())
+    {
+        match event["type"].as_str().unwrap_or_default() {
+            "thread.started" => run.session_id = event["thread_id"].as_str().map(str::to_owned),
+            "turn.completed" => {
+                run.subtype = Some("success".into());
+                run.is_error = Some(false);
+                run.usage = serde_json::from_value(event["usage"].clone()).ok();
+            }
+            "turn.failed" => {
+                run.subtype = Some("error".into());
+                run.is_error = Some(true);
+            }
+            "item.completed" => {
+                if let Some(tool) = denied_tool(&event["item"]) {
+                    run.permission_denials.push(tool.into());
+                }
+            }
+            _ => {}
+        }
+    }
+    run
+}
+
+fn denied_tool(item: &serde_json::Value) -> Option<&'static str> {
+    let output = item["aggregated_output"].as_str().unwrap_or_default();
+    match item["type"].as_str()? {
+        "command_execution"
+            if item["status"] == "failed"
+                && (output.trim() == "Command denied by sandbox"
+                    || output.lines().any(|line| {
+                        line.ends_with("Operation not permitted")
+                            || line.ends_with("Permission denied")
+                            || line.ends_with("Read-only file system")
+                    })) =>
+        {
+            Some("command_execution")
+        }
+        "file_change" if item["status"] == "denied" => Some("apply_patch"),
+        // This CLI can emit only an opaque tool_call for a rejected patch.
+        // Match the reported refusal, never a generic patch failure.
+        "agent_message" => {
+            let text = item["text"].as_str()?.to_ascii_lowercase();
+            (text.contains("patch rejected: writing outside of the project")
+                || (text.contains("patch")
+                    && (text.contains("rejected") || text.contains("refused"))
+                    && (text.contains("read-only sandbox")
+                        || text.contains("outside the project"))))
+            .then_some("apply_patch")
+        }
+        _ => None,
+    }
+}
+
 impl RunRecord {
+    pub fn interrupted(&self) -> bool {
+        self.subtype.as_deref() == Some("interrupted")
+    }
+
     /// Was this run prevented from acting, rather than bad at it?
     pub fn was_denied(&self) -> bool {
         !self.permission_denials.is_empty()
@@ -218,6 +302,16 @@ mod tests {
 
     fn ok_result() -> &'static str {
         r#"{"type":"result","subtype":"success","is_error":false,"num_turns":6,"duration_ms":41000,"total_cost_usd":0.42,"session_id":"abc"}"#
+    }
+
+    #[test]
+    fn a_record_before_runner_selection_is_claude() {
+        let run: RunRecord = serde_json::from_str(r#"{"model_requested":"claude-sonnet-4-6","model_resolved":"claude-sonnet-4-6","permission_denials":[],"num_turns":86,"turns_before_first_write":19}"#).unwrap();
+        assert_eq!(run.runner, Runner::Claude);
+        assert_eq!(run.usage, None);
+        assert_eq!(run.runner_version, None);
+        assert_eq!(run.num_turns, Some(86));
+        assert_eq!(run.turns_before_first_write, Some(19));
     }
 
     #[test]
@@ -301,6 +395,13 @@ mod tests {
             Some("claude-haiku-4-5-20251001")
         );
         assert_eq!(r.num_turns, Some(2));
+        assert_eq!(r.runner, Runner::Claude);
+        assert_eq!(r.runner_version, None);
+        let usage = r.usage.as_ref().unwrap();
+        assert_eq!(usage.input_tokens, Some(18));
+        assert_eq!(usage.output_tokens, Some(552));
+        assert_eq!(usage.cached_input_tokens, Some(41099));
+        assert_eq!(usage.cache_write_input_tokens, Some(7044));
         assert_eq!(r.subtype.as_deref(), Some("success"));
         assert_eq!(r.is_error, Some(false));
         assert!(r.total_cost_usd.is_some_and(|c| c > 0.0));
@@ -323,5 +424,83 @@ mod tests {
             Some(6),
             "one bad line must not discard the result event"
         );
+    }
+}
+
+#[cfg(test)]
+mod codex_tests {
+    use super::*;
+
+    const VERSION: &str = "codex-cli 0.180.0-alpha.5.1";
+
+    fn parse(stream: &str) -> RunRecord {
+        let run = codex(stream, "requested", VERSION.into());
+        assert_eq!(run.runner, Runner::Codex);
+        assert_eq!(run.runner_version.as_deref(), Some(VERSION));
+        assert_eq!(run.model_requested, "requested");
+        assert_eq!(run.session_id.as_deref(), Some("redacted"));
+        assert_eq!(run.model_resolved, None);
+        assert_eq!(run.duration_ms, None);
+        assert_eq!(run.total_cost_usd, None);
+        assert_eq!(run.num_turns, None);
+        assert_eq!(run.turns_before_first_write, None);
+        run
+    }
+
+    /// codex exec --json 0.180.0-alpha.5.1, empty commit under the bootstrap profile.
+    #[test]
+    fn successful_commit_reports_usage_despite_xcrun_cache_warnings() {
+        let run = parse(include_str!("../tests/fixtures/success.jsonl"));
+        assert_eq!(run.subtype.as_deref(), Some("success"));
+        assert_eq!(run.is_error, Some(false));
+        assert!(!run.was_denied());
+        assert_eq!(
+            run.usage,
+            Some(Usage {
+                input_tokens: Some(17042),
+                cached_input_tokens: Some(15442),
+                cache_write_input_tokens: Some(0),
+                output_tokens: Some(96),
+                reasoning_output_tokens: Some(0)
+            })
+        );
+    }
+
+    /// codex exec --json 0.180.0-alpha.5.1, unsupported model, prompt "Reply OK".
+    #[test]
+    fn failed_turn_has_no_usage() {
+        let run = parse(include_str!("../tests/fixtures/error.jsonl"));
+        assert_eq!(run.subtype.as_deref(), Some("error"));
+        assert_eq!(run.is_error, Some(true));
+        assert_eq!(run.usage, None);
+        assert!(!run.was_denied());
+    }
+
+    /// codex exec --json 0.180.0-alpha.5.1, read-only commit and patch.
+    #[test]
+    fn denied_commit_and_patch_survive_a_successful_turn() {
+        let run = parse(include_str!("../tests/fixtures/denial.jsonl"));
+        assert_eq!(run.is_error, Some(false));
+        assert_eq!(run.permission_denials, ["command_execution", "apply_patch"]);
+    }
+
+    /// codex exec --json 0.180.0-alpha.5.1, "reply OK", pipe cut after turn.started.
+    #[test]
+    fn truncated_stream_has_no_verdict() {
+        let run = parse(include_str!("../tests/fixtures/interrupted.jsonl"));
+        assert!(run.interrupted());
+        assert_eq!(run.is_error, None);
+        assert_eq!(run.usage, None);
+        assert!(!run.was_denied());
+    }
+
+    #[test]
+    fn an_ordinary_git_failure_is_not_a_denial() {
+        let run = codex(
+            r#"{"type":"item.completed","item":{"type":"command_execution","aggregated_output":"nothing to commit","exit_code":1,"status":"failed"}}"#,
+            "m",
+            VERSION.into(),
+        );
+        assert!(!run.was_denied());
     }
 }
