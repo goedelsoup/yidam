@@ -1395,15 +1395,7 @@ fn status_reads_the_landers_records_and_asks_the_remote_whether_a_proposal_is_op
     let c = Cluster::new();
     c.push_to_main(
         "scaffold: disclosure-envelope establishes rather than computes",
-        |root| {
-            let manifest = root.join(".yidam/capabilities.toml");
-            let text = std::fs::read_to_string(&manifest).unwrap();
-            let at = text.find("[capability.disclosure-envelope]").unwrap();
-            let (head, tail) = text.split_at(at);
-            let tail = tail.replacen("verb   = \"compute\"", "verb   = \"establish\"", 1);
-            assert_ne!(tail, text[at..], "nothing was re-declared");
-            std::fs::write(manifest, format!("{head}{tail}")).unwrap();
-        },
+        disclosure_envelope_establishes,
     );
 
     let pin = c.pin();
@@ -1567,6 +1559,75 @@ fn a_light_build_refuses_a_typed_step_at_admission() {
 
 // ── the route ─────────────────────────────────────────────────────────────────
 
+/// Declare streamflow's second step epistemic.
+fn disclosure_envelope_establishes(root: &Path) {
+    let manifest = root.join(".yidam/capabilities.toml");
+    let text = std::fs::read_to_string(&manifest).unwrap();
+    let at = text.find("[capability.disclosure-envelope]").unwrap();
+    let (head, tail) = text.split_at(at);
+    let tail = tail.replacen("verb   = \"compute\"", "verb   = \"establish\"", 1);
+    assert_ne!(tail, text[at..], "nothing was re-declared");
+    std::fs::write(manifest, format!("{head}{tail}")).unwrap();
+}
+
+/// A receipt that a later yidam landed after the pod ran is not replaced (#3331): on `main` for an
+/// operational step, and on the open proposal for an epistemic one.
+#[test]
+fn a_later_receipt_stops_the_lander_on_either_route() {
+    use crate::intersect::{pin_release, write, LATER};
+    let c = Cluster::new();
+    c.push_to_main(
+        "scaffold: disclosure-envelope establishes rather than computes",
+        disclosure_envelope_establishes,
+    );
+    let later = "format_version: 4\ninput_state: x\nledger: 9";
+    let stopped = |step: &Value, target: &str, tip: &str| {
+        let receipt = s(&step["receipt"]);
+        let (stdout, stderr, code) = c.land_raw(step);
+        assert_eq!(code, 2, "{stdout}{stderr}");
+        let found = format!("{receipt} is in format 4, and this yidam reads format 3");
+        let install = format!("install {LATER}");
+        for wanted in [found.as_str(), &install, "nothing was landed"] {
+            assert!(stderr.contains(wanted), "no {wanted}: {stderr}");
+        }
+        let branch = format!("refs/heads/{target}");
+        assert_eq!(c.remote_ref(&branch).as_deref(), Some(tip));
+        assert_eq!(
+            out(&c.remote(), &["show", &format!("{branch}:{receipt}")]),
+            later
+        );
+    };
+
+    let up = c.step("travel-tier", s(&c.pin()["bundle"]));
+    assert_eq!(up["class"], "operational", "{up}");
+    let landed = c.land(&up);
+    let step = c.step("disclosure-envelope", s(&landed["next"]["bundle"]));
+    assert_eq!(step["class"], "epistemic", "{step}");
+    let proposed = c.land(&step);
+    let proposal = s(&proposed["target"]);
+    assert!(proposal.starts_with("propose/"), "{proposed}");
+
+    let root = c.e.path();
+    let branch = format!("refs/heads/{proposal}");
+    git(&root, &["fetch", "-q", "origin", &branch]);
+    git(&root, &["reset", "-q", "--hard", "FETCH_HEAD"]);
+    write(&root, s(&step["receipt"]), &format!("{later}\n"));
+    pin_release(&root, LATER);
+    git(&root, &["add", "-A"]);
+    git(
+        &root,
+        &["commit", "-qm", "establish: a later yidam proposed"],
+    );
+    git(&root, &["push", "-q", "origin", &format!("HEAD:{branch}")]);
+    stopped(&step, proposal, &out(&root, &["rev-parse", "HEAD"]));
+
+    let tip = c.push_to_main("compute: a later yidam landed", |root| {
+        write(root, s(&up["receipt"]), &format!("{later}\n"));
+        pin_release(root, LATER);
+    });
+    stopped(&up, "main", &tip);
+}
+
 /// RFC-0026 §2 on a cluster: an epistemic step's result reaches `propose/<input>` and `main`
 /// is byte-for-byte where it was. Then the two consequences the cap and the lander carry: the
 /// same result landed twice is landed once, and a proposal nobody has merged counts against
@@ -1576,15 +1637,7 @@ fn an_epistemic_step_lands_on_a_proposal_branch_and_main_does_not_move() {
     let c = Cluster::new();
     c.push_to_main(
         "scaffold: disclosure-envelope establishes rather than computes",
-        |root| {
-            let manifest = root.join(".yidam/capabilities.toml");
-            let text = std::fs::read_to_string(&manifest).unwrap();
-            let at = text.find("[capability.disclosure-envelope]").unwrap();
-            let (head, tail) = text.split_at(at);
-            let tail = tail.replacen("verb   = \"compute\"", "verb   = \"establish\"", 1);
-            assert_ne!(tail, text[at..], "nothing was re-declared");
-            std::fs::write(manifest, format!("{head}{tail}")).unwrap();
-        },
+        disclosure_envelope_establishes,
     );
 
     // The operational upstream first, as the workflow orders it.

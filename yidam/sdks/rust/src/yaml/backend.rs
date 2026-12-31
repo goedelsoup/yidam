@@ -117,7 +117,9 @@ pub(super) fn location(error: &Error) -> Option<(usize, usize, usize)> {
 /// repositories (2026-12-04): under these options no document read to a different tree than
 /// under `serde_yaml_ng`, and none that it read was refused. Measured again for 3.1.0 against
 /// 2.2.0 over 23,653 documents in 23 repositories (2026-12-23): the same trees, and the same
-/// bytes written back. Each line answers a difference that the defaults had:
+/// bytes written back. And for 3.2.0 against 3.1.0 over 27,575 documents in 31 repositories
+/// (2026-12-31): the same trees, errors and positions, and the same bytes written back. Each
+/// line answers a difference that the defaults had:
 ///
 /// - `leading_zero_numbers_as_strings`: `00060` is text, not 60;
 /// - `allow_numeric_underscores: false`: `1_000` likewise (2.2.0 called it

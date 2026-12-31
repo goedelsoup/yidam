@@ -51,7 +51,7 @@
   "devDependencies": {
     "@astrojs/check": "^0.9.10",
     "@types/node": "^26.6.2",
-    "json-schema-to-typescript": "^16.0.0",
+    "json-schema-to-typescript": "^17.0.2",
     "oxlint": "^1.83",
     "typescript": "^6.0.3"
   }
