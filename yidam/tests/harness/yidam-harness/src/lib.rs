@@ -3,9 +3,11 @@ pub mod diff;
 pub mod judge;
 pub mod quality;
 pub mod rubric;
+mod runner;
 pub mod scenario;
 pub mod snapshot;
 pub mod transcript;
+pub use runner::Runner;
 
 /// The two lists `yidam clone` reads, from the CLI's own file: what a derived repository
 /// inherits and what it is known not to (#3031). Included by path, because the harness is a
@@ -41,7 +43,10 @@ use std::path::{Path, PathBuf};
 /// an existing check changed meaning, and it changed in the direction that makes a history
 /// which used to fail now pass. A pass→fail comparison across this boundary would say the
 /// check moved rather than that the model got worse, which is exactly what `diff` refuses.
-pub const PROTOCOL_VERSION: &str = "0.4.0";
+///
+/// 0.5.0 adds runner provenance and token usage to the snapshot (Layer 3 format change).
+/// 0.6.0 records owner acceptance of requested-only Codex provenance in the snapshot.
+pub const PROTOCOL_VERSION: &str = "0.6.0";
 
 /// Where the rubric and the judge's guidance live, relative to the template root. Held out
 /// from the worktree; read from the repository the harness itself runs in.
@@ -50,6 +55,7 @@ const JUDGE_GUIDANCE: &str = "yidam/tests/judge.md";
 
 pub fn run(
     scenario: PathBuf,
+    runner: Runner,
     model: String,
     judge_model: Option<String>,
     output: PathBuf,
@@ -64,22 +70,34 @@ pub fn run(
     let worktree_path = worktree.path().to_owned();
 
     prepare_worktree(&find_template_root()?, &worktree_path)?;
-    invoke_bootstrap(&worktree_path, &scenario_data, &model, &output)?;
+    let prompt = bootstrap_prompt(&worktree_path, &scenario_data)?;
+    let run = runner.invoke(&worktree_path, &prompt, &model, &output)?;
     capture_state(&worktree_path, &output)?;
 
-    let run = transcript::read(&output.join(TRANSCRIPT), &model)?;
     let structural = check::run_all(&output)?;
 
-    // Scored after the structural checks and independently of them: a corpus can satisfy
-    // every S-check and still be four fused concepts nobody would recognise.
-    let quality = match judge_model {
-        Some(judge_model) => Some(score_quality(&scenario_data, &output, &run, &judge_model)?),
-        None => None,
-    };
-
-    snapshot::write(&output, &structural, Some(run.clone()), quality.clone())?;
-    if let Some(report) = &quality {
-        judge::write(&output, report)?;
+    // Keep the evidence even if the judge is unavailable.
+    snapshot::write(&output, &structural, Some(run.clone()), None)?;
+    if run.was_denied() {
+        println!(
+            "WARNING: {} tool call(s) were denied by the permission layer ({}).\n\
+             This run was prevented from acting. The structural verdict describes the \
+             harness, not the model.",
+            run.permission_denials.len(),
+            run.permission_denials.join(", ")
+        );
+    }
+    if !run.other_denials.is_empty() {
+        println!(
+            "{} other permission refusal(s) recorded. See the transcript for context.",
+            run.other_denials.len()
+        );
+    }
+    if run.interrupted() {
+        anyhow::bail!("bootstrap interrupted without a closing event. Partial capture saved, no model verdict");
+    }
+    if runner == Runner::Codex && run.is_error == Some(true) {
+        anyhow::bail!("Codex turn failed. See the captured transcript for the error");
     }
 
     println!("{}", run.summary());
@@ -88,17 +106,11 @@ pub fn run(
         structural.passed(),
         structural.total()
     );
-    if let Some(report) = &quality {
+    if let Some(judge_model) = judge_model {
+        let report = score_quality(&scenario_data, &output, &run, &judge_model)?;
+        snapshot::write(&output, &structural, Some(run), Some(report.clone()))?;
+        judge::write(&output, &report)?;
         report.print();
-    }
-    if run.was_denied() {
-        println!(
-            "WARNING: {} tool call(s) were denied by the permission layer ({}).\n\
-             This run was prevented from acting. The structural verdict above describes the \
-             harness, not the model.",
-            run.permission_denials.len(),
-            run.permission_denials.join(", ")
-        );
     }
     Ok(())
 }
@@ -147,7 +159,13 @@ fn score_quality(
 /// two, and makes the judge testable at all.
 pub fn judge_result(result: PathBuf, scenario: PathBuf, model: String) -> Result<()> {
     let scenario_data = scenario::load(&scenario)?;
-    let run = transcript::read(&result.join(TRANSCRIPT), "unknown").ok();
+    let run = match snapshot::load(&result).ok().and_then(|s| s.run) {
+        Some(run) => Some(run),
+        None => transcript::recover(&result.join(TRANSCRIPT))?,
+    };
+    if run.as_ref().is_some_and(transcript::RunRecord::interrupted) {
+        anyhow::bail!("cannot score an interrupted bootstrap");
+    }
     let template = find_template_root()?;
     let rubric = rubric::load(&template.join(RUBRIC))?;
     let guidance = std::fs::read_to_string(template.join(JUDGE_GUIDANCE))
@@ -161,13 +179,10 @@ pub fn judge_result(result: PathBuf, scenario: PathBuf, model: String) -> Result
     // `quality.json` left a scored result that `diff` read as unscored — so a baseline
     // produced this way could never register a band drop, and would have reported that as
     // "no regressions" rather than as "nothing to compare".
-    if let Ok(existing) = snapshot::load(&result) {
-        snapshot::write(
-            &result,
-            &existing.structural,
-            existing.run,
-            Some(report.clone()),
-        )?;
+    if let Ok(mut existing) = snapshot::load(&result) {
+        // Re-scoring must preserve the owner's decision and protocol history.
+        existing.quality = Some(report.clone());
+        snapshot::save(&result, &existing)?;
     }
 
     report.print();
@@ -214,9 +229,38 @@ pub fn check(result: PathBuf, verify: bool) -> Result<()> {
     std::process::exit(1);
 }
 
+pub fn accept_requested_model(result: PathBuf, owner: String, reason: String) -> Result<()> {
+    let snap = snapshot::load(&result)?.accept_requested_model(&owner, &reason)?;
+    snapshot::save(&result, &snap)?;
+    println!(
+        "{}: accepted requested Codex model. Model identity remains unverified.",
+        result.display()
+    );
+    Ok(())
+}
+
 pub fn diff(baseline: PathBuf, candidate: PathBuf) -> Result<()> {
     let base = snapshot::load(&baseline)?;
     let cand = snapshot::load(&candidate)?;
+    for (side, snapshot) in [("baseline", &base), ("candidate", &cand)] {
+        if !snapshot.has_resolved_model() {
+            let requested = snapshot
+                .run
+                .as_ref()
+                .map(|r| r.model_requested.as_str())
+                .unwrap_or("unknown");
+            println!("WARNING: {side} has an unverified model identity (requested {requested}). A model alias can change between runs.");
+        }
+    }
+    if let (Some(a), Some(b)) = (&base.run, &cand.run) {
+        if a.runner != b.runner {
+            println!(
+                "WARNING: different runners ({} vs {}). The CLI and permissions also differ.",
+                a.runner.name(),
+                b.runner.name()
+            );
+        }
+    }
     let regressions = diff::compare(&base, &cand)?;
     if regressions.is_empty() {
         println!("no regressions — {}", diff::scope(&base, &cand));
@@ -458,12 +502,7 @@ pub(crate) fn print_prompt(args: &[&str], prompt: &str) -> Result<std::process::
     child.wait_with_output().context("waiting for claude")
 }
 
-fn invoke_bootstrap(
-    worktree: &Path,
-    scenario: &scenario::Scenario,
-    model: &str,
-    output: &Path,
-) -> Result<()> {
+fn bootstrap_prompt(worktree: &Path, scenario: &scenario::Scenario) -> Result<String> {
     let bootstrap_content =
         std::fs::read_to_string(worktree.join("BOOTSTRAP.md")).context("reading BOOTSTRAP.md")?;
 
@@ -493,71 +532,7 @@ fn invoke_bootstrap(
         question = scenario.central_question,
     );
 
-    // The agent is about to be given a permission posture that lets it run `rm -rf` and
-    // `git commit` without being asked. What makes that safe is that it acts on a throwaway
-    // copy — so check that, here, rather than trusting the caller to have passed one.
-    let template = find_template_root()?;
-    if worktree.starts_with(&template) || worktree == template {
-        anyhow::bail!(
-            "refusing to run the bootstrap agent inside the template at {}: the worktree must \
-             be a disposable copy",
-            template.display()
-        );
-    }
-
-    let transcript = std::fs::File::create(output.join(TRANSCRIPT))
-        .with_context(|| format!("creating {TRANSCRIPT}"))?;
-
-    let mut child = std::process::Command::new("claude")
-        .current_dir(worktree)
-        .args([
-            "--print",
-            "--model",
-            model,
-            // The event stream, rather than the final text. `--verbose` is what makes
-            // stream-json emit the per-turn events; without it there is a result and nothing
-            // leading to it.
-            "--verbose",
-            "--output-format",
-            "stream-json",
-            // Under the default mode every Write is denied and the process still exits 0
-            // reporting success — so a bootstrap run wrote nothing and the checks read that
-            // as a corpus the model failed to produce. A person bootstrapping by hand
-            // approves exactly these operations; the harness has to stand in for them, and
-            // the guard above is what keeps the blast radius to the temporary copy.
-            "--permission-mode",
-            "bypassPermissions",
-        ])
-        // On stdin, not argv — see `print_prompt`. BOOTSTRAP.md does not currently open with
-        // frontmatter, and a prompt that starts working or failing depending on whether a
-        // document grew a `---` is not a property worth having.
-        .stdin(std::process::Stdio::piped())
-        .stdout(std::process::Stdio::from(transcript))
-        .spawn()
-        .context("running `claude` CLI — is it installed and in PATH?")?;
-
-    {
-        use std::io::Write;
-        child
-            .stdin
-            .take()
-            .context("claude stdin")?
-            .write_all(prompt.as_bytes())
-            .context("writing the bootstrap prompt")?;
-    }
-    let status = child.wait().context("waiting for the bootstrap agent")?;
-
-    // A non-zero exit is not fatal here. The transcript is already on disk, and it is the
-    // only thing that can say what went wrong — discarding it to report "exited non-zero"
-    // throws away the evidence for the failure being reported.
-    if !status.success() {
-        eprintln!(
-            "warning: the bootstrap agent exited with {status}; see {}",
-            output.join(TRANSCRIPT).display()
-        );
-    }
-
-    Ok(())
+    Ok(prompt)
 }
 
 // ── state capture ─────────────────────────────────────────────────────────────

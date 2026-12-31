@@ -898,10 +898,11 @@ fn commit_edited(root: &Path, path: &str, edit: impl Fn(&str) -> String) -> Stri
     edited
 }
 
-/// What a later yidam might have written: another number, a key this one has not heard of, and
-/// the input state as it was or hashed another way.
+/// What a later yidam might have written: another number, a key this one has not heard of, a
+/// `format` that is no number (#3336), and the input state as it was or hashed another way.
 fn in_format_4(text: &str, moved: bool) -> String {
-    let later = text.replacen("format_version: 3\n", "format_version: 4\nby: later\n", 1);
+    let added = "format_version: 4\nby: later\nformat: pdf\n";
+    let later = text.replacen("format_version: 3\n", added, 1);
     match moved {
         true => later.replacen("input_state: ", "input_state: '0' #", 1),
         false => later,

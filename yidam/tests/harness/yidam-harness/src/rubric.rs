@@ -344,6 +344,7 @@ mod tests {
         crate::snapshot::Snapshot {
             protocol_version: Some(crate::PROTOCOL_VERSION.to_string()),
             revalidated: None,
+            requested_model_acceptance: None,
             run: None,
             quality: Some(crate::quality::QualityReport {
                 criteria: vec![crate::quality::CriterionVerdict {

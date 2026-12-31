@@ -32,14 +32,39 @@ bootstrap mode.
 
 ## If you are working in this repo directly
 
-This repo's own content lives in:
+You are maintaining a template and its toolchain, not an application:
 
-- `yidam/prelude/` — meta-prompts, guidelines, and yidam-provided skills
-- `yidam/tests/` — test harness (Rust) and evaluation rubric for bootstrap runs
+- `yidam/prelude/` — the model every derived repository vendors
+- `yidam/cli/` — the `yidam` binary. [Its own AGENTS.md](yidam/cli/AGENTS.md) has the Rust rules
+- `yidam/sdks/`, `yidam/domains/` — implementations in several languages, held to shared fixtures
+- `yidam/editors/`, `yidam/plugin/` — the editor surfaces and the agent plugin
+- `yidam/tests/` — test harness and evaluation rubric for bootstrap runs
 - `sadhana/` — template content scaffolded into derived repos during bootstrap
+- `docs/` — yidam's own documentation, built by `yidam/web/docs/`
 - `BOOTSTRAP.md` — the agent entry prompt consumed by derived repos
 
-You are not building an application. You are maintaining a template and its test harness.
+[Contributing](docs/contributing.md) is the full guide. These rules are the ones most often missed:
+
+- **The gates are cargo tests.** `yidam lint` does not run here: the template has no `.yidam/`.
+  There is no `Cargo.toml` at the root either, so pass `--manifest-path`. Run `mise run ci`
+  before a push.
+- **A commit subject is one verb from the closed list, with no scope.** `fix:` and `implement:`
+  are on it; `fix(cli):`, `feat:`, `docs:` and `test:` are not. Ask a `yidam` built from this tree:
+  `yidam vocabulary --check "<subject>"`. A merge commit keeps git's default subject.
+- **`mise run ci` does not read prose.** After editing `docs/*.md` or `.changes/upgrading/`, run
+  `node scripts/check-prose.mjs` in `yidam/web/docs`. Split a long sentence; never raise the baseline.
+- **`git add` a new file before you test it.** Many gates list files with `git ls-files`, and a
+  file it does not list is missing to them. The gates on upgrade notes and on the MCP
+  contract's ledger read commits, so run those again after committing.
+- **In `docs/`, cite code as `file.rs#symbol`**, not by line. Any edit above a line moves it.
+- **Keep a pull request to one scope.** File anything else you find as an issue, with what you
+  measured. GitHub closes an issue on "does not close #N" too, so reword that.
+- **Wait for every CI job.** Only some are required, so a pull request can merge with one red.
+- **Check again after merging `main`.** Two branches can each be green, pick the same next
+  version or RFC number, and merge without a conflict.
+- **A local failure may be the machine's.** AWS credentials in the shell, a `yidam` in
+  `~/.cargo/bin` and tools only `mise exec` finds each fail tests that pass in CI. Compare with an
+  unchanged tree before you blame the change or excuse it.
 
 ## Conduct norms (applies in all yidam-derived repos)
 

@@ -1,0 +1,5 @@
+{"type":"thread.started","thread_id":"redacted"}
+{"type":"turn.started"}
+{"type":"item.completed","item":{"type":"command_execution","command":"git commit --allow-empty -m probe","aggregated_output":"git: error: couldn't create cache file '[path]' (errno=Operation not permitted)\n[main [id]] probe\n","exit_code":0,"status":"completed"}}
+{"type":"item.completed","item":{"type":"agent_message","text":"OK","phase":"final_answer"}}
+{"type":"turn.completed","usage":{"input_tokens":17042,"cached_input_tokens":15442,"cache_write_input_tokens":0,"output_tokens":96,"reasoning_output_tokens":0}}

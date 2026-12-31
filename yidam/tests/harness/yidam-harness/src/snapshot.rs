@@ -1,11 +1,11 @@
-use anyhow::{Context, Result};
+use anyhow::{ensure, Context, Result};
 use serde::{Deserialize, Serialize};
 use std::path::Path;
 
 use crate::check::{drift, CheckReport};
 use crate::quality::QualityReport;
 use crate::transcript::RunRecord;
-use crate::PROTOCOL_VERSION;
+use crate::{Runner, PROTOCOL_VERSION};
 
 #[derive(Debug, Serialize, Deserialize)]
 pub struct Snapshot {
@@ -24,6 +24,9 @@ pub struct Snapshot {
     /// Absent on every snapshot a run wrote, which is what makes its presence readable.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub revalidated: Option<Revalidation>,
+    /// An owner's decision about this capture, separate from the CLI's evidence.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub requested_model_acceptance: Option<RequestedModelAcceptance>,
     /// What produced this result. `None` for a snapshot taken by `harness check`, which
     /// re-reads a captured directory and never invoked a model.
     #[serde(default)]
@@ -49,7 +52,113 @@ pub struct Revalidation {
     pub reason: String,
 }
 
+/// Bind the decision to the evidence reviewed. A changed request or CLI build
+/// must not silently inherit the owner's acceptance.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct RequestedModelAcceptance {
+    pub owner: String,
+    pub reason: String,
+    pub model_requested: String,
+    pub runner_version: String,
+    pub session_id: Option<String>,
+}
+
+fn known(value: &str) -> bool {
+    !value.trim().is_empty() && !value.trim().eq_ignore_ascii_case("unknown")
+}
+
 impl Snapshot {
+    pub fn has_resolved_model(&self) -> bool {
+        self.run
+            .as_ref()
+            .and_then(|r| r.model_resolved.as_deref())
+            .is_some_and(known)
+    }
+
+    /// Enforce the same rules when recording a decision and when reading one
+    /// from git, where a snapshot could have been hand-edited.
+    pub fn validate_baseline_provenance(&self) -> Result<()> {
+        let run = self.run.as_ref().context("missing run record")?;
+        ensure!(
+            !run.was_denied(),
+            "permission layer prevented this run ({})",
+            run.permission_denials.join(", ")
+        );
+        ensure!(
+            !run.interrupted() && run.is_error != Some(true),
+            "interrupted or failed run"
+        );
+        if self.has_resolved_model() {
+            ensure!(
+                self.requested_model_acceptance.is_none(),
+                "the runner already reported a resolved model"
+            );
+            return Ok(());
+        }
+        ensure!(
+            run.runner == Runner::Codex,
+            "Claude must report its resolved model"
+        );
+        ensure!(
+            run.model_resolved.is_none(),
+            "invalid resolved model, expected a model name or null"
+        );
+        ensure!(
+            run.subtype.as_deref() == Some("success") && run.is_error == Some(false),
+            "requested-only provenance requires a successful Codex turn"
+        );
+        ensure!(
+            known(&run.model_requested),
+            "missing explicit Codex model request"
+        );
+        let version = run
+            .runner_version
+            .as_deref()
+            .filter(|v| known(v))
+            .context("missing Codex CLI version")?;
+        let decision = self.requested_model_acceptance.as_ref()
+            .context("unverified Codex model needs explicit owner acceptance via harness accept-requested-model")?;
+        ensure!(
+            known(&decision.owner) && !decision.reason.trim().is_empty(),
+            "acceptance needs an owner and a reason"
+        );
+        ensure!(
+            decision.model_requested == run.model_requested
+                && decision.runner_version == version
+                && decision.session_id == run.session_id,
+            "owner acceptance does not match this Codex run"
+        );
+        Ok(())
+    }
+
+    pub fn accept_requested_model(mut self, owner: &str, reason: &str) -> Result<Self> {
+        ensure!(
+            self.protocol_version.as_deref() == Some(PROTOCOL_VERSION),
+            "rebaseline to protocol {PROTOCOL_VERSION} before recording acceptance"
+        );
+        ensure!(
+            self.requested_model_acceptance.is_none(),
+            "requested model already accepted"
+        );
+        let run = self.run.as_ref().context("missing run record")?;
+        ensure!(
+            run.runner == Runner::Codex && run.model_resolved.is_none(),
+            "only a Codex run with no resolved model can be accepted"
+        );
+        self.requested_model_acceptance = Some(RequestedModelAcceptance {
+            owner: owner.trim().into(),
+            reason: reason.trim().into(),
+            model_requested: run.model_requested.clone(),
+            runner_version: run
+                .runner_version
+                .clone()
+                .context("missing Codex CLI version")?,
+            session_id: run.session_id.clone(),
+        });
+        self.validate_baseline_provenance()?;
+        Ok(self)
+    }
+
     /// How to name this snapshot's protocol version in a message to a person.
     pub fn version_label(&self) -> &str {
         self.protocol_version.as_deref().unwrap_or("unversioned")
@@ -145,6 +254,7 @@ pub fn revalidate(
             to: to.to_string(),
             reason: reason.trim().to_string(),
         }),
+        requested_model_acceptance: snapshot.requested_model_acceptance.clone(),
         run: snapshot.run.clone(),
         quality: snapshot.quality.clone(),
         structural: snapshot.structural.clone(),
@@ -162,6 +272,7 @@ pub fn write(
         &Snapshot {
             protocol_version: Some(PROTOCOL_VERSION.to_string()),
             revalidated: None,
+            requested_model_acceptance: None,
             run,
             quality,
             structural: structural.clone(),
@@ -201,6 +312,7 @@ mod tests {
         Snapshot {
             protocol_version: Some(version.into()),
             revalidated: None,
+            requested_model_acceptance: None,
             run: None,
             quality: (!scored.is_empty()).then(|| QualityReport {
                 criteria: scored
@@ -216,6 +328,97 @@ mod tests {
                 most_important_finding: "a finding".into(),
             }),
             structural: CheckReport { results },
+        }
+    }
+
+    fn codex_snapshot() -> Snapshot {
+        let mut snapshot = snap(PROTOCOL_VERSION, vec![result("S1", true)], &[]);
+        snapshot.run = Some(crate::transcript::codex(
+            include_str!("../tests/fixtures/success.jsonl"),
+            "alias",
+            Some("codex-cli fixture".into()),
+        ));
+        snapshot
+    }
+
+    #[test]
+    fn acceptance_is_separate_from_resolution_and_revalidation() {
+        let snapshot = codex_snapshot();
+        assert!(snapshot.validate_baseline_provenance().is_err());
+        let accepted = snapshot
+            .accept_requested_model(" owner ", " sample only ")
+            .unwrap();
+        let decision = accepted.requested_model_acceptance.as_ref().unwrap();
+        assert_eq!(decision.owner, "owner");
+        assert_eq!(decision.reason, "sample only");
+        assert!(!accepted.has_resolved_model());
+        let carried =
+            revalidate(&accepted, &accepted.structural, &[], "next", "same checks").unwrap();
+        assert_eq!(
+            carried.requested_model_acceptance,
+            accepted.requested_model_acceptance
+        );
+        assert!(carried.validate_baseline_provenance().is_ok());
+        assert!(accepted.accept_requested_model("other", "replace").is_err());
+    }
+
+    #[test]
+    fn acceptance_cannot_override_missing_changed_or_blocked_evidence() {
+        for change in [
+            (|r: &mut RunRecord| r.runner = Runner::Claude) as fn(&mut RunRecord),
+            |r| r.runner_version = None,
+            |r| r.runner_version = Some("  ".into()),
+            |r| r.model_requested = "unknown".into(),
+            |r| r.model_requested.clear(),
+            |r| r.model_resolved = Some(" ".into()),
+            |r| r.permission_denials.push("apply_patch".into()),
+            |r| r.subtype = Some("interrupted".into()),
+            |r| r.is_error = Some(true),
+            |r| r.is_error = None,
+        ] {
+            let mut snapshot = codex_snapshot();
+            change(snapshot.run.as_mut().unwrap());
+            assert!(snapshot.accept_requested_model("owner", "sample").is_err());
+        }
+        for change in [
+            (|r: &mut RunRecord| r.model_requested = "another".into()) as fn(&mut RunRecord),
+            |r| r.runner_version = Some("codex-cli another".into()),
+            |r| r.session_id = Some("another".into()),
+            |r| r.runner = Runner::Claude,
+        ] {
+            let mut snapshot = codex_snapshot()
+                .accept_requested_model("owner", "sample")
+                .unwrap();
+            change(snapshot.run.as_mut().unwrap());
+            assert!(snapshot.validate_baseline_provenance().is_err());
+        }
+    }
+
+    #[test]
+    fn legacy_claude_still_requires_a_resolved_model() {
+        let mut snapshot = codex_snapshot();
+        snapshot.run = Some(
+            serde_json::from_str(r#"{"model_requested":"alias","permission_denials":[]}"#).unwrap(),
+        );
+        assert!(snapshot.validate_baseline_provenance().is_err());
+        assert!(snapshot.accept_requested_model("owner", "sample").is_err());
+    }
+
+    #[test]
+    fn resolved_models_need_no_exception_and_denials_still_disqualify_them() {
+        for runner in [Runner::Claude, Runner::Codex] {
+            let mut snapshot = codex_snapshot();
+            let run = snapshot.run.as_mut().unwrap();
+            run.runner = runner;
+            run.model_resolved = Some("resolved".into());
+            assert!(snapshot.validate_baseline_provenance().is_ok());
+            snapshot
+                .run
+                .as_mut()
+                .unwrap()
+                .permission_denials
+                .push("write".into());
+            assert!(snapshot.validate_baseline_provenance().is_err());
         }
     }
 

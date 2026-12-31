@@ -1,5 +1,6 @@
 use anyhow::Result;
 use clap::{Parser, Subcommand};
+use yidam_harness::Runner;
 
 #[derive(Parser)]
 #[command(name = "harness", about = "yidam bootstrap test harness")]
@@ -16,9 +17,13 @@ enum Command {
         #[arg(long)]
         scenario: std::path::PathBuf,
 
-        /// Claude model to use for the bootstrap agent
-        #[arg(long, default_value = "claude-sonnet-4-6")]
-        model: String,
+        /// CLI to run the bootstrap. The judge always uses Claude.
+        #[arg(long, value_enum, default_value = "claude")]
+        runner: Runner,
+
+        /// Bootstrap model (Claude defaults to claude-sonnet-4-6, required for Codex)
+        #[arg(long, required_if_eq("runner", "codex"), value_parser = clap::builder::NonEmptyStringValueParser::new())]
+        model: Option<String>,
 
         /// Model to score the result with. Omit to run the structural checks only —
         /// the judge costs a second model call, and a run being iterated on rarely needs it.
@@ -60,6 +65,18 @@ enum Command {
         #[arg(long, default_value = yidam_harness::judge::DEFAULT_JUDGE_MODEL)]
         model: String,
     },
+    /// Record an owner's acceptance of a Codex model request without a resolved identity
+    AcceptRequestedModel {
+        /// Captured result directory
+        #[arg(long)]
+        result: std::path::PathBuf,
+        /// Owner accepting the uncertainty for this run
+        #[arg(long)]
+        owner: String,
+        /// Why this baseline is useful despite the unverified model identity
+        #[arg(long)]
+        reason: String,
+    },
     /// Carry a committed baseline forward to the current protocol version, without re-running
     /// it. Refuses unless the recorded verdicts are what the current checks produce and the
     /// recorded bands are the criteria the rubric states.
@@ -96,6 +113,7 @@ fn main() -> Result<()> {
     let cli = Cli::parse();
     match cli.command {
         Command::Run {
+            runner,
             scenario,
             model,
             judge_model,
@@ -104,7 +122,8 @@ fn main() -> Result<()> {
         } => {
             let judge_model = judge_model
                 .or_else(|| judge.then(|| yidam_harness::judge::DEFAULT_JUDGE_MODEL.to_string()));
-            yidam_harness::run(scenario, model, judge_model, output)
+            let model = model.unwrap_or_else(|| "claude-sonnet-4-6".into());
+            yidam_harness::run(scenario, runner, model, judge_model, output)
         }
         Command::Check { result, verify } => yidam_harness::check(result, verify),
         Command::Judge {
@@ -112,6 +131,11 @@ fn main() -> Result<()> {
             scenario,
             model,
         } => yidam_harness::judge_result(result, scenario, model),
+        Command::AcceptRequestedModel {
+            result,
+            owner,
+            reason,
+        } => yidam_harness::accept_requested_model(result, owner, reason),
         Command::Rebaseline { result, reason } => yidam_harness::rebaseline(result, reason),
         Command::Diff {
             baseline,

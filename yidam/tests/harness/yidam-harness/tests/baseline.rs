@@ -92,24 +92,8 @@ fn every_baseline_records_what_produced_it() {
             "{} records no protocol version",
             dir.display()
         );
-        let run = snap.run.unwrap_or_else(|| {
-            panic!(
-                "{} has no run record — it cannot say what model produced it",
-                dir.display()
-            )
-        });
-        assert!(
-            run.model_resolved.is_some(),
-            "{} does not record the model the session resolved to",
-            dir.display()
-        );
-        assert!(
-            !run.was_denied(),
-            "{} was captured from a run the permission layer prevented ({}). Its verdicts \
-             describe the harness, not a bootstrap, and it must not be a baseline.",
-            dir.display(),
-            run.permission_denials.join(", ")
-        );
+        snap.validate_baseline_provenance()
+            .unwrap_or_else(|e| panic!("{}: {e}", dir.display()));
     }
 }
 

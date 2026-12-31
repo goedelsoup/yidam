@@ -10,7 +10,8 @@
 //! knows and drop the rest.
 //!
 //! The number is read on its own, before the record. A later format may change the type of any
-//! other field, and the answer has to survive that.
+//! other field, and the answer has to survive that. It may also give the second of the number's
+//! two names, `format_version` and `format`, to a field of any type.
 //!
 //! [`crate::newer::explain`] puts the release to install in front, where the corpus's pin names
 //! one. It cannot be read here, because a record does not say which corpus it belongs to.
@@ -23,7 +24,7 @@
 
 use std::collections::BTreeSet;
 
-use serde::de::DeserializeOwned;
+use serde::de::{DeserializeOwned, IgnoredAny};
 
 /// What a record's text is to this binary.
 #[derive(Debug)]
@@ -152,14 +153,86 @@ impl<T> Answer<T> {
     }
 }
 
-/// The number a record states, under either name the records use. Both are read, so a later
-/// format may add a field of the other name.
+/// The number a record states, under either name the records use. Each is read on its own, so a
+/// later format may give the other name to a field of any type.
 #[derive(serde::Deserialize)]
 struct Stated {
     #[serde(default)]
-    format_version: Option<u64>,
+    format_version: Number,
     #[serde(default)]
-    format: Option<u64>,
+    format: Number,
+}
+
+/// The format a field states, or `None` where it holds something else (#3336).
+///
+/// yidam writes a format as a whole number from 0. Any other number is read so that one above
+/// the format this binary has is still newer:
+///
+/// - a fraction counts as the next whole number. Where that is the format this binary has, the
+///   record's own parse refuses it;
+/// - a number past `u64` counts as the largest;
+/// - a negative number is no format, and neither is `.nan`.
+#[derive(Default)]
+struct Number(Option<u64>);
+
+impl<'de> serde::Deserialize<'de> for Number {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        deserializer.deserialize_any(AnyField).map(Self)
+    }
+}
+
+/// Takes a field of any type, so that none fails the record it is in.
+struct AnyField;
+
+impl<'de> serde::de::Visitor<'de> for AnyField {
+    type Value = Option<u64>;
+
+    fn expecting(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("any value")
+    }
+    fn visit_u64<E>(self, n: u64) -> Result<Self::Value, E> {
+        Ok(Some(n))
+    }
+    fn visit_u128<E>(self, n: u128) -> Result<Self::Value, E> {
+        Ok(Some(u64::try_from(n).unwrap_or(u64::MAX)))
+    }
+    fn visit_i64<E>(self, n: i64) -> Result<Self::Value, E> {
+        Ok(u64::try_from(n).ok())
+    }
+    fn visit_i128<E>(self, n: i128) -> Result<Self::Value, E> {
+        Ok((n >= 0).then(|| u64::try_from(n).unwrap_or(u64::MAX)))
+    }
+    fn visit_f64<E>(self, n: f64) -> Result<Self::Value, E> {
+        // The cast stops at `u64::MAX`.
+        Ok((n >= 0.0).then(|| n.ceil() as u64))
+    }
+    fn visit_bool<E>(self, _: bool) -> Result<Self::Value, E> {
+        Ok(None)
+    }
+    fn visit_str<E>(self, _: &str) -> Result<Self::Value, E> {
+        Ok(None)
+    }
+    fn visit_bytes<E>(self, _: &[u8]) -> Result<Self::Value, E> {
+        Ok(None)
+    }
+    fn visit_unit<E>(self) -> Result<Self::Value, E> {
+        Ok(None)
+    }
+    fn visit_none<E>(self) -> Result<Self::Value, E> {
+        Ok(None)
+    }
+    fn visit_some<D: serde::Deserializer<'de>>(self, held: D) -> Result<Self::Value, D::Error> {
+        held.deserialize_any(self)
+    }
+    fn visit_seq<A: serde::de::SeqAccess<'de>>(self, held: A) -> Result<Self::Value, A::Error> {
+        IgnoredAny.visit_seq(held).map(|_| None)
+    }
+    fn visit_map<A: serde::de::MapAccess<'de>>(self, held: A) -> Result<Self::Value, A::Error> {
+        IgnoredAny.visit_map(held).map(|_| None)
+    }
+    fn visit_enum<A: serde::de::EnumAccess<'de>>(self, held: A) -> Result<Self::Value, A::Error> {
+        IgnoredAny.visit_enum(held).map(|_| None)
+    }
 }
 
 /// Read `text` as YAML. `file` names it in an answer, and `reads` is the format this binary has.
@@ -182,7 +255,7 @@ fn answer<T>(
     stated: Option<Stated>,
     parse: impl FnOnce() -> anyhow::Result<T>,
 ) -> Answer<T> {
-    let found = stated.and_then(|s| s.format_version.or(s.format));
+    let found = stated.and_then(|s| s.format_version.0.or(s.format.0));
     match found {
         Some(found) if found > u64::from(reads) => Answer::Newer(Newer {
             file: file.to_string(),
@@ -257,6 +330,61 @@ mod tests {
         );
     }
 
+    /// #3336: a later format may give the other name to a field of any type.
+    #[test]
+    fn a_name_that_holds_no_number_does_not_hide_the_other() {
+        let newer = |a| matches!(a, Answer::Newer(n) if n.found == 3);
+        for (other_yaml, other_json) in [
+            ("pdf", r#""pdf""#),
+            ("'9'", r#""9""#),
+            ("true", "true"),
+            ("~", "null"),
+            ("[1, 2]", "[1,2]"),
+            ("{of: 1}", r#"{"of":1}"#),
+            ("-9", "-9"),
+        ] {
+            for (number, other) in [("format_version", "format"), ("format", "format_version")] {
+                both(
+                    &format!("{number}: 3\n{other}: {other_yaml}\n"),
+                    &format!(r#"{{"{number}":3,"{other}":{other_json}}}"#),
+                    newer,
+                );
+            }
+        }
+        for other in ["!of 1", "!of pdf", ".nan", "-.inf"] {
+            let read: Answer<Record> =
+                yaml("r", &format!("format: {other}\nformat_version: 3\n"), 2);
+            assert!(newer(read), "{other}");
+        }
+        both(
+            "format_version: 2\nformat: pdf\nname: a\n",
+            r#"{"format_version":2,"format":"pdf","name":"a"}"#,
+            |a| matches!(a, Answer::Current(_)),
+        );
+    }
+
+    /// No yidam writes one of these. Read as an earlier record or a damaged one, it would be
+    /// written over.
+    #[test]
+    fn a_number_above_the_format_read_is_newer_whatever_its_form() {
+        for (number, stated) in [
+            ("2.5", 3),
+            ("3.0", 3),
+            ("18446744073709551615", u64::MAX),
+            ("18446744073709551616", u64::MAX),
+            ("99999999999999999999999999999999999999999999", u64::MAX),
+            ("1.0e+300", u64::MAX),
+        ] {
+            both(
+                &format!("format_version: {number}\n"),
+                &format!(r#"{{"format_version":{number}}}"#),
+                |a| matches!(a, Answer::Newer(n) if n.found == stated),
+            );
+        }
+        let endless: Answer<Record> = yaml("r", "format: .inf\n", 2);
+        assert!(matches!(endless, Answer::Newer(_)));
+    }
+
     #[test]
     fn a_record_with_no_number_or_that_does_not_parse_is_unreadable() {
         let unreadable = |a| matches!(a, Answer::Unreadable(_));
@@ -265,6 +393,16 @@ mod tests {
         both(
             "format_version: later\nname: a\n",
             r#"{"format_version":"later","name":"a"}"#,
+            unreadable,
+        );
+        both(
+            "format_version: later\nformat: pdf\nname: a\n",
+            r#"{"format_version":"later","format":"pdf","name":"a"}"#,
+            unreadable,
+        );
+        both(
+            "format_version: -3\nname: a\n",
+            r#"{"format_version":-3,"name":"a"}"#,
             unreadable,
         );
         both("[: no", "{no", unreadable);

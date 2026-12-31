@@ -215,6 +215,7 @@ mod vault;
 mod vault_materialize_root;
 mod vault_s3;
 mod vault_web_identity;
+mod vendor_lists;
 mod vendor_status;
 mod vocabulary_check;
 mod walkthrough_transcripts;

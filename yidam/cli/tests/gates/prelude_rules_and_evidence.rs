@@ -159,16 +159,16 @@ const MIN_EVIDENCE_WORDS: usize = 25;
 /// Two occasions moving by the same delta is the sign of a shared section; one moving alone is
 /// the sign of a section on its list only.
 const READ_CEILING: &[(&str, &str, usize, usize)] = &[
-    ("AGENTS.md", "Before you write or revise a node", 400, 8_000),
-    ("AGENTS.md", "Before you run a phase", 250, 5_000),
+    ("AGENTS.md", "Before you write or revise a node", 400, 8_400),
+    ("AGENTS.md", "Before you run a phase", 250, 5_500),
     (
         "AGENTS.md",
         "Before a claim crosses a corpus boundary",
         250,
-        5_250,
+        5_500,
     ),
-    ("AGENTS.md", "Before you change a class", 300, 6_300),
-    ("AGENTS.md", "Before you retrieve", 175, 3_325),
+    ("AGENTS.md", "Before you change a class", 300, 6_600),
+    ("AGENTS.md", "Before you retrieve", 175, 3_675),
     (
         "sadhana/root/AGENTS.md",
         "Before you write or revise a node",
@@ -221,7 +221,7 @@ const BOOTSTRAP_STEP: usize = 250;
 /// figure would describe a read nobody performs. The evidence halves are not on this path. They
 /// are reached by a `[why]` link, never by a step, and [`PAIR_FLOOR`] is what keeps the moved
 /// reasoning from thinning.
-const BOOTSTRAP_CEILING: usize = 22_750;
+const BOOTSTRAP_CEILING: usize = 23_000;
 
 /// The two files a fresh clone opens before anything under `yidam/prelude/`.
 ///

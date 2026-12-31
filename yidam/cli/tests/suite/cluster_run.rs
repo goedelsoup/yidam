@@ -2403,7 +2403,7 @@ fn the_documented_workflow_is_what_the_generator_writes() {
         "--remote",
         "git@github.com:goedelsoup/streamflow.git",
         "--image",
-        "ghcr.io/rigpai/yidam-cluster:latest",
+        common::CLUSTER_IMAGE,
         "--vault-url",
         "file:///var/yidam/vault",
     ];

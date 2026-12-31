@@ -25,7 +25,9 @@ fn open(session: Session) -> Ledger {
     }
 }
 
-const LATER: &str = r#"{"format":2,"started_at":0,"rounds":2,"budget":{"rounds":3},"by":"x"}"#;
+/// A later yidam's. Its `format_version` is some other field's name there (#3336).
+const LATER: &str =
+    r#"{"format":2,"started_at":0,"rounds":2,"budget":{"rounds":3},"format_version":"x"}"#;
 
 fn write_ledger(root: &Path, text: &str) {
     std::fs::create_dir_all(root.join(LOOP_DIR)).unwrap();

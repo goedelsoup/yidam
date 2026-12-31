@@ -173,7 +173,7 @@ The protocol version is a `const` in the harness crate:
 
 ```rust
 // yidam/tests/harness/yidam-harness/src/lib.rs
-pub const PROTOCOL_VERSION: &str = "0.4.0";
+pub const PROTOCOL_VERSION: &str = "0.6.0";
 ```
 
 Every result snapshot records the protocol version its verdicts are valid for. Regression
@@ -213,6 +213,14 @@ taken:
 | Patch | Rubric clarification; new optional scenario field |
 | Minor | New structural check (S-check) added; existing passing repos still pass |
 | Major | Existing S-check removed or changed; genesis commit requirements changed; snapshot format changed |
+
+**0.5.0 → 0.6.0.** A snapshot can now record the owner's acceptance of a Codex run
+whose CLI reported only the requested model. This format change is a major bump.
+The structural checks, rubric and requirement for a resolved Claude model are unchanged.
+
+**0.4.0 → 0.5.0.** The snapshot now records the bootstrap runner and can include its
+CLI version and token counts. This format change is a major bump. Older run records
+default to Claude. The structural checks and quality rubric are unchanged.
 
 **0.3.0 → 0.4.0.** S4 changed meaning: it accepts the verbs step 8's commit-sequence block
 actually names — `establish:` and `implement:` from step 7, `regen:` from step 8.5 — where it
@@ -694,7 +702,10 @@ makes the bump to place in the table.
 1. **Decide which layers are affected** by the changeset. The tooling layer is the one an RFC
    header means when it writes "tooling (`yidam` CLI)". A template change is a `cli` release.
 2. **Update the relevant manifests** (`Cargo.toml` version, `package.json`, `pyproject.toml`,
-   or the `PROTOCOL_VERSION` const).
+   or the `PROTOCOL_VERSION` const). For a `cli` release, then run
+   `UPDATE_GOLDENS=1 cargo test --manifest-path yidam/cli/Cargo.toml --test gates cluster_image::`.
+   It moves the image tag in the manifests under `yidam/cluster/` to the new version. The same
+   test without the variable fails until they match.
 3. **Run `mise run ci`** — all tests must pass.
    For a `cli` release, also run `mise run fleet-check`. It compares the last released binary
    with this tree over the derived repositories listed in `.local/fleet.txt`, on the machine that

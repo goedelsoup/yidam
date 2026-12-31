@@ -24,6 +24,13 @@ pub fn compare(baseline: &Snapshot, candidate: &Snapshot) -> Result<Vec<String>>
         );
     }
 
+    if [baseline, candidate]
+        .iter()
+        .any(|s| s.run.as_ref().is_some_and(|r| r.interrupted()))
+    {
+        bail!("cannot compare an interrupted run");
+    }
+
     let mut regressions = Vec::new();
 
     for base_result in &baseline.structural.results {
@@ -121,6 +128,7 @@ mod tests {
         Snapshot {
             protocol_version: version.map(str::to_string),
             revalidated: None,
+            requested_model_acceptance: None,
             run: None,
             quality: None,
             structural: CheckReport {
