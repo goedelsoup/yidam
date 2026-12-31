@@ -1,4 +1,4 @@
-//! `harness run` end to end, against a stub `claude`.
+//! `harness run` end to end, against stub CLIs.
 //!
 //! No test ran the command until #2841, and no scenario had been able to run for four months.
 //! The stub stands in for the model: it records that it was called and writes one corpus file.
@@ -20,7 +20,7 @@ impl Stub {
         std::fs::write(
             &claude,
             "#!/bin/sh\n\
-             cat > /dev/null\n\
+             cat > \"$STUB_CALLS.prompt\"\n\
              echo called >> \"$STUB_CALLS\"\n\
              mkdir -p .yidam/corpus\n\
              echo 'id: first' > .yidam/corpus/first.yml\n\
@@ -113,4 +113,205 @@ fn a_run_into_an_empty_directory_is_accepted() {
         String::from_utf8_lossy(&run.stderr)
     );
     assert_eq!(stub.calls(), 1);
+}
+
+const CODEX: &[&str] = &["--runner", "codex", "--model", "requested"];
+const BASELINE: &str = "../../results/causal-inference/claude-sonnet-4-6/2026-08-21";
+
+fn command(dir: &Path) -> Command {
+    let mut cmd = Command::new(env!("CARGO_BIN_EXE_harness"));
+    cmd.env("CODEX_HOME", dir)
+        .env(
+            "PATH",
+            std::env::join_paths([dir, Path::new("/usr/bin"), Path::new("/bin")]).unwrap(),
+        )
+        .env("STUB_CALLS", dir.join("calls"))
+        .args([
+            "run",
+            "--scenario",
+            "../../scenarios/causal-inference.md",
+            "--output",
+        ])
+        .arg(dir.join("out"));
+    cmd
+}
+
+fn fixture(name: &str) -> Stub {
+    let stub = Stub::new();
+    let dir = stub.dir.path();
+    std::fs::write(dir.join("auth.json"), "").unwrap();
+    std::fs::copy(format!("tests/fixtures/{name}.jsonl"), dir.join("events")).unwrap();
+    let path = dir.join("codex");
+    std::fs::write(
+        &path,
+        r#"#!/bin/sh
+set -eu
+test -z "${STUB_CALLS:-}"
+test "$HOME" = "$CODEX_HOME"
+if [ "$1" = --version ]; then echo 'codex-cli fixture'; exit; fi
+dir=$(dirname "$0")
+test "$HOME" != "$dir"
+test -L "$HOME/auth.json"
+grep -q 'default_permissions = "bootstrap"' "$HOME/config.toml"
+if [ "$1" = sandbox ]; then
+    test ! -e "$dir/exposed"
+    grep -q '":slash_tmp" = "deny"' "$HOME/config.toml"
+    grep -Fq "TMPDIR = \"$TMPDIR\"" "$HOME/config.toml"
+    test ! -e "$dir/missing-tool" || exit 15
+    echo blocked
+    exit
+fi
+test "$1" = exec
+test "$2" = --json
+echo "$@" > "$dir/args"
+cat > "$dir/prompt"
+mkdir -p .yidam/corpus
+echo 'id: first' > .yidam/corpus/first.yml
+cat "$dir/events"
+"#,
+    )
+    .unwrap();
+    std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o755)).unwrap();
+    stub
+}
+
+#[test]
+fn codex_and_default_claude_share_the_prompt_capture_and_checks() {
+    let stub = fixture("success");
+    let dir = stub.dir.path();
+    let run = command(dir).args(CODEX).output().unwrap();
+    assert!(
+        run.status.success(),
+        "{}",
+        String::from_utf8_lossy(&run.stderr)
+    );
+    let out = dir.join("out");
+    assert!(out.join(".yidam/corpus/first.yml").is_file());
+    assert!(std::fs::read_to_string(dir.join("args"))
+        .unwrap()
+        .contains("--model requested"));
+    let snap = yidam_harness::snapshot::load(&out).unwrap();
+    let record = snap.run.unwrap();
+    assert_eq!(record.runner, yidam_harness::Runner::Codex);
+    assert_eq!(record.runner_version.as_deref(), Some("codex-cli fixture"));
+    assert_eq!(record.usage.unwrap().input_tokens, Some(17042));
+
+    let claude = dir.join("claude-out");
+    assert!(stub.run(&claude).status.success());
+    assert_eq!(
+        std::fs::read(dir.join("calls.prompt")).unwrap(),
+        std::fs::read(dir.join("prompt")).unwrap()
+    );
+    let old = yidam_harness::snapshot::load(&claude).unwrap();
+    let record = old.run.unwrap();
+    assert_eq!(record.runner, yidam_harness::Runner::Claude);
+    assert_eq!(record.model_requested, "claude-sonnet-4-6");
+    assert_eq!(record.turns_before_first_write, Some(0));
+    assert_eq!(
+        serde_json::to_value(old.structural).unwrap(),
+        serde_json::to_value(snap.structural).unwrap()
+    );
+    let diff = Command::new(env!("CARGO_BIN_EXE_harness"))
+        .args(["diff", "--baseline"])
+        .arg(claude)
+        .arg("--candidate")
+        .arg(out)
+        .output()
+        .unwrap();
+    assert!(
+        diff.status.success(),
+        "{}",
+        String::from_utf8_lossy(&diff.stderr)
+    );
+    assert!(String::from_utf8_lossy(&diff.stdout).contains("different runners (claude vs codex)"));
+}
+
+#[test]
+fn codex_denial_warns_reader_and_claude_judge() {
+    let stub = fixture("denial");
+    let dir = stub.dir.path();
+    std::fs::write(dir.join("claude"),format!("#!/bin/sh\nset -e\ntest \"$3\" = claude-opus-5\ncat > \"$(dirname \"$0\")/brief\"\ncat {BASELINE}/quality.json\n")).unwrap();
+    let run = command(dir).args(CODEX).arg("--judge").output().unwrap();
+    assert!(
+        run.status.success(),
+        "{}",
+        String::from_utf8_lossy(&run.stderr)
+    );
+    assert!(String::from_utf8_lossy(&run.stdout).contains("prevented from acting"));
+    let brief = std::fs::read_to_string(dir.join("brief")).unwrap();
+    assert!(brief.contains("prevented from acting"));
+    assert!(brief.contains("command_execution, apply_patch"));
+    assert!(dir.join("out/quality.json").exists());
+}
+
+#[test]
+fn interruption_preserves_the_capture_without_buying_a_verdict() {
+    let stub = fixture("interrupted");
+    let dir = stub.dir.path();
+    let run = command(dir).args(CODEX).arg("--judge").output().unwrap();
+    assert!(!run.status.success());
+    assert!(String::from_utf8_lossy(&run.stderr).contains("interrupted"));
+    let snap = yidam_harness::snapshot::load(&dir.join("out")).unwrap();
+    assert!(snap.run.unwrap().interrupted());
+    assert!(snap.quality.is_none());
+    assert!(dir.join("out/.yidam/corpus/first.yml").exists());
+}
+
+#[test]
+fn codex_requires_a_model_and_an_installed_cli() {
+    let stub = Stub::new();
+    let dir = stub.dir.path();
+    let run = command(dir).args(["--runner", "codex"]).output().unwrap();
+    assert!(!run.status.success());
+    assert!(String::from_utf8_lossy(&run.stderr).contains("--model"));
+    let run = command(dir).args(CODEX).output().unwrap();
+    assert!(!run.status.success());
+    assert!(String::from_utf8_lossy(&run.stderr).contains("codex --version"));
+}
+
+#[test]
+fn an_unverified_sandbox_stops_before_exec() {
+    let stub = fixture("success");
+    let dir = stub.dir.path();
+    std::fs::write(dir.join("exposed"), "").unwrap();
+    let run = command(dir).args(CODEX).output().unwrap();
+    assert!(!run.status.success());
+    assert!(String::from_utf8_lossy(&run.stderr).contains("sign-in isolation"));
+    assert!(!dir.join("prompt").exists());
+}
+
+#[test]
+fn a_missing_sandbox_tool_stops_before_exec() {
+    let stub = fixture("success");
+    let dir = stub.dir.path();
+    std::fs::write(dir.join("missing-tool"), "").unwrap();
+    let run = command(dir).args(CODEX).output().unwrap();
+    assert!(!run.status.success());
+    assert!(String::from_utf8_lossy(&run.stderr).contains("yidam --version"));
+    assert!(!dir.join("prompt").exists());
+}
+
+#[test]
+fn judge_recognizes_an_interrupted_codex_stream_without_a_snapshot() {
+    let stub = fixture("interrupted");
+    let dir = stub.dir.path();
+    std::fs::copy(dir.join("events"), dir.join("transcript.jsonl")).unwrap();
+    for corrupt in [false, true] {
+        if corrupt {
+            std::fs::write(dir.join("structural.json"), "{").unwrap();
+        }
+        let run = Command::new(env!("CARGO_BIN_EXE_harness"))
+            .env("PATH", dir)
+            .args([
+                "judge",
+                "--scenario",
+                "../../scenarios/causal-inference.md",
+                "--result",
+            ])
+            .arg(dir)
+            .output()
+            .unwrap();
+        assert!(!run.status.success());
+        assert!(String::from_utf8_lossy(&run.stderr).contains("interrupted"));
+    }
 }
