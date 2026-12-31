@@ -3,8 +3,9 @@
 //! Every other fixture is rewritten when the format moves, so it shows the current format. Each
 //! directory `tests/fixtures/corpus-from-v<release>/` is the other kind: a small corpus with
 //! nodes, edges, a lint baseline, finding records and receipts, written by a released binary and
-//! never rewritten. `recipe.sh` in it is how it was written, and `provenance.toml` says by which
-//! release. This test runs no old binary. It reads what one left behind.
+//! never rewritten. Each but the first also holds a phase record, both lock files and a landed
+//! `intersect` record (#3285). `recipe.sh` in it is how it was written, and `provenance.toml`
+//! says by which release. This test runs no old binary. It reads what one left behind.
 //!
 //! ## What is asserted is a floor
 //!
@@ -15,12 +16,14 @@
 //!
 //! What the release wrote beside the nodes is held the same way. An entry its baseline forgave
 //! is still forgiven, a finding record is still read as one, and a receipt still answers for
-//! the step it names.
+//! the step it names. So for the phase record, the locks and the landed record: each is asked for
+//! something only it holds, because a file that is ignored must not pass for one that is read.
 //!
 //! ## When this fails
 //!
 //! A finding that stopped, or fell, is one an upgrade would silently drop from somebody's gate.
-//! If the check was removed on purpose, it is excused in [`removed_checks`] and nowhere else.
+//! If the check was removed on purpose, its line in the ledger of removed names excuses it here
+//! ([`removed_checks`]), and nothing else does.
 //! Do not regenerate the fixture to make this pass: the release's own binary writes the same
 //! bytes again.
 //!
@@ -45,13 +48,45 @@ type Key = (String, String, String);
 /// Findings by [`Key`], each at the highest severity it was reported at.
 type Findings = BTreeMap<Key, String>;
 
-/// **The one place a recorded check id is excused**, because the check was removed.
+/// The ledger of names that left the surface (RFC-0099, D2, #2589).
+const LEDGER: &str = "yidam/cli/surface/removals.toml";
+
+/// The first kept corpus. Its recipe wrote none of the records in [`RECORDS`].
+const FIRST: &str = "cli/v0.36.0";
+
+/// The committed records each later corpus holds, as `<rev>:<path>` in a clone of it. The phase
+/// record is on its phase's own branch, which is where `yidam phases` reads it.
+const RECORDS: [&str; 4] = [
+    "origin/phase/low-flow-survey:.yidam/phases/low-flow-survey.yml",
+    "HEAD:.yidam/tonpa/tonpa.lock",
+    "HEAD:.yidam/index.lock",
+    "HEAD:.yidam/runs/intersect/controls/record.json",
+];
+
+/// **The one place a recorded finding is excused**, because its check was removed: the names in
+/// the `checks` lines of the ledger, as the roster writes them, `lint:orphan-in`.
 ///
-/// Empty, so nothing is excused. The ledger of removed surface names (RFC-0099, D2, #2589) is
-/// to supply this set, and a check it does not list still has to report. Do not write ids here
-/// by hand: a list kept beside the test could excuse a check that was only broken.
-fn removed_checks() -> BTreeSet<String> {
-    BTreeSet::new()
+/// Do not write names here by hand: a list kept beside the test could excuse a check that was
+/// only broken. `surface_roster` holds the ledger to what left the roster.
+///
+/// `root` is the tree whose ledger to read, so that a test can bring one with lines of its own.
+fn removed_checks(root: &Path) -> BTreeSet<String> {
+    let text = std::fs::read_to_string(root.join(LEDGER))
+        .unwrap_or_else(|e| panic!("reading {LEDGER}: {e}"));
+    let ledger: toml::Value =
+        toml::from_str(&text).unwrap_or_else(|e| panic!("parsing {LEDGER}: {e}"));
+    ledger["removed"]
+        .as_array()
+        .expect("the ledger's `removed` is a list")
+        .iter()
+        .filter(|line| line["surface"].as_str() == Some("checks"))
+        .map(|line| line["name"].as_str().expect("a line's `name`").to_string())
+        .collect()
+}
+
+/// Whether the ledger has a line for `command`'s check `id`.
+fn excused(removed: &BTreeSet<String>, command: &str, id: &str) -> bool {
+    removed.contains(&format!("{command}:{id}"))
 }
 
 /// One kept corpus: its directory's name, and what its two records say.
@@ -72,20 +107,45 @@ impl Kept {
             .unwrap_or_else(|| panic!("{}/provenance.toml records `{key}`", self.name))
     }
 
+    fn bundle(&self) -> String {
+        self.path().join("corpus.bundle").display().to_string()
+    }
+
+    /// What `provenance.toml` says each ref of the bundle is at. The first corpus has `main` alone.
+    fn refs(&self) -> BTreeMap<String, String> {
+        let beside = self.provenance.get("refs").and_then(|r| r.as_table());
+        let mut refs: BTreeMap<String, String> = beside
+            .into_iter()
+            .flatten()
+            .map(|(name, at)| (name.clone(), at.as_str().expect("a commit").to_string()))
+            .collect();
+        refs.insert("refs/heads/main".into(), self.provenance("head").into());
+        refs
+    }
+
     /// A journey over a clone of the corpus, checked to be the one `provenance.toml` names.
-    ///
-    /// The bundle carries `main` and no `HEAD`, so the branch is spelled.
     fn open(&self) -> Journey {
         let mut j = Journey::over(Scratch::empty(), &format!("{FIXTURES}/{}", self.name));
-        let bundle = self.path().join("corpus.bundle").display().to_string();
-        j.git(&["clone", "-q", "-b", "main", &bundle, "."]);
-        let head = j.git(&["rev-parse", "HEAD"]).stdout.trim().to_string();
-        let recorded = self.provenance("head");
-        j.expect(
-            head == recorded,
-            &format!("corpus.bundle's main is {head}, and provenance.toml records {recorded}"),
-        );
+        self.clone_into(&mut j, ".");
         j
+    }
+
+    /// Clone the corpus into `dir` below the journey's root.
+    ///
+    /// The bundle carries `main` and no `HEAD`, so the branch is spelled.
+    fn clone_into(&self, j: &mut Journey, dir: &str) {
+        let held = j.git(&["ls-remote", &self.bundle()]).stdout;
+        let held: BTreeMap<String, String> = held
+            .lines()
+            .filter_map(|line| line.split_once('\t'))
+            .map(|(at, name)| (name.to_string(), at.to_string()))
+            .collect();
+        let recorded = self.refs();
+        j.expect(
+            held == recorded,
+            &format!("corpus.bundle holds {held:?}, and provenance.toml records {recorded:?}"),
+        );
+        j.git(&["clone", "-q", "-b", "main", &self.bundle(), dir]);
     }
 }
 
@@ -183,7 +243,7 @@ fn recorded(rows: &[Value]) -> Findings {
 fn below_floor(floor: &Findings, now: &Findings, removed: &BTreeSet<String>) -> Vec<String> {
     floor
         .iter()
-        .filter(|((_, check, _), _)| !removed.contains(check))
+        .filter(|((command, check, _), _)| !excused(removed, command, check))
         .filter_map(|(key, was)| {
             let (command, check, node) = key;
             match now.get(key) {
@@ -201,6 +261,7 @@ fn below_floor(floor: &Findings, now: &Findings, removed: &BTreeSet<String>) -> 
 
 #[test]
 fn journey_smoke_a_corpus_an_older_release_wrote_keeps_every_finding() {
+    let removed = removed_checks(&repo_root());
     for corpus in kept() {
         let mut j = corpus.open();
         let release = corpus.provenance("tag").to_string();
@@ -209,7 +270,7 @@ fn journey_smoke_a_corpus_an_older_release_wrote_keeps_every_finding() {
         let lint = j.yidam(&["lint", "--format", "json"]).json();
         let graph = j.yidam(&["graph-check", "--format", "json"]).json();
         let now = reported(&lint, &graph);
-        let lost = below_floor(&recorded(&corpus.recorded), &now, &removed_checks());
+        let lost = below_floor(&recorded(&corpus.recorded), &now, &removed);
         j.expect(
             lost.is_empty(),
             &format!(
@@ -224,7 +285,7 @@ fn journey_smoke_a_corpus_an_older_release_wrote_keeps_every_finding() {
             .recorded
             .iter()
             .filter(|r| r["in_baseline"] == true)
-            .filter(|r| !removed_checks().contains(&text(r, "check")))
+            .filter(|r| !excused(&removed, &text(r, "command"), &text(r, "check")))
             .filter(|r| {
                 !lint["checks"].as_array().unwrap().iter().any(|c| {
                     c["id"] == r["check"]
@@ -249,7 +310,7 @@ fn journey_smoke_a_corpus_an_older_release_wrote_keeps_every_finding() {
             .iter()
             .filter(|r| r["command"] == "lint" && r["severity"] == "error")
             .filter(|r| r["in_baseline"] == false)
-            .filter(|r| !removed_checks().contains(&text(r, "check")))
+            .filter(|r| !excused(&removed, &text(r, "command"), &text(r, "check")))
             .collect();
         let drafts = j.ok(&["propose", "--dry-run", "--format", "json"]).json();
         let again: Vec<&Value> = drafts["proposals"]
@@ -292,7 +353,117 @@ fn journey_smoke_a_corpus_an_older_release_wrote_keeps_every_finding() {
     }
 }
 
-/// A corpus that held nothing would pass the test above, so what each one holds is checked too.
+/// The records a corpus keeps beside its nodes (#3285): a phase's, what it depends on, what it
+/// stored, and what a rule corpus said of it. Each is asked for something it alone holds.
+///
+/// The clone sits beside the corpus it depends on, since `tonpa.lock` pins `../fleet-controls`.
+#[test]
+fn journey_smoke_every_record_an_older_release_committed_is_still_read() {
+    for corpus in kept() {
+        let release = corpus.provenance("tag").to_string();
+        if release == FIRST {
+            continue;
+        }
+        let over = format!("{FIXTURES}/{}", corpus.name);
+        let mut j = Journey::over(Scratch::empty(), &over);
+        corpus.clone_into(&mut j, "corpus");
+        let at = j.root().join("corpus");
+        let committed = |j: &mut Journey, rev: &str| j.git_in(&at, &["show", rev]).stdout;
+
+        // The phase record. A ref alone says `active` too, so what is asked for is the type and
+        // that the record was the evidence. Then the plan: every step in it is one that ran.
+        let phases = j.yidam_in(&at, &["phases", "--format", "json"]).json();
+        let row = &phases["phases"][0];
+        j.expect(
+            row["ref_name"] == "origin/phase/low-flow-survey"
+                && row["source"] == "record"
+                && row["type"] == "survey"
+                && row["state"] == "active",
+            &format!("{release}'s phase record is not read: {row}"),
+        );
+        j.git_in(&at, &["switch", "-q", "phase/low-flow-survey"]);
+        let args = ["phase", "run", "--dry-run", "--format", "json"];
+        let rest = j.yidam_in(&at, &args).json();
+        let plan = rest["plan"].as_array().map_or(0, Vec::len);
+        j.expect(
+            plan == 4 && rest["resumed"] == plan && rest["remaining"] == serde_json::json!([]),
+            &format!("{release}'s phase record holds a plan of 4 steps, all done: {rest}"),
+        );
+        j.git_in(&at, &["switch", "-q", "main"]);
+
+        // `tonpa.lock`, before anything is installed: `list` prints what only the lock holds, and
+        // `doctor` takes the dependency for a pinned one that is not here yet.
+        let packages = |text: &str| -> toml::Value {
+            let lock: toml::Value = toml::from_str(text).expect("tonpa.lock is TOML");
+            lock["package"].clone()
+        };
+        let lock = packages(&committed(&mut j, "HEAD:.yidam/tonpa/tonpa.lock"));
+        let (nodes, genesis) = (&lock[0]["nodes"], lock[0]["genesis"].as_str().unwrap());
+        // Read from the lock and not spelled: the coverage matrix takes a test that spells an
+        // example's name for one that runs over the example, and this runs over the kept corpus.
+        let peer = lock[0]["name"].as_str().unwrap();
+        let listed = j.yidam_in(&at, &["tonpa", "list"]).stdout;
+        let line = listed.lines().find(|l| l.starts_with(peer));
+        let cells: Vec<&str> = line.unwrap_or("").split_whitespace().collect();
+        j.expect(
+            cells.get(1) == Some(&&*nodes.to_string()) && cells.last() == Some(&genesis),
+            &format!("{release}'s tonpa.lock is not read: {listed}"),
+        );
+        let doctor = ["doctor", "--only", "corpora", "--format", "json"];
+        let row = j.yidam_in(&at, &doctor).json()["checks"][0].clone();
+        j.expect(
+            text(&row, "detail") == format!("not installed: {peer}"),
+            &format!("{release}'s tonpa.lock is not read as a pin: {row}"),
+        );
+
+        // The landed record. Its rows rest on the pin, so without the copy each one is stale.
+        let landed: Value = serde_json::from_str(&committed(&mut j, RECORDS[3])).unwrap();
+        let rows = landed["rows"].as_array().unwrap().len();
+        let derive = ["derive", "check", "--format", "json"];
+        let without = j.yidam_in(&at, &derive);
+        let stale = without.json()["derivations"].as_array().map(|rows| {
+            let failing = |d: &&Value| d["findings"][0]["severity"] == "error";
+            rows.iter().filter(failing).count()
+        });
+        j.expect(
+            rows > 0 && without.code == 1 && stale == Some(rows),
+            &format!("{release}'s landed record is not read: {stale:?} of {rows} row(s) stale"),
+        );
+
+        // With the copy at the locked pin, every row still holds. Installing keeps what the lock
+        // said: this build computes the digest the older one wrote.
+        let beside = j.root().join(peer);
+        j.git(&["init", "-q", peer]);
+        let kept = format!("refs/kept/{peer}");
+        j.git_in(&beside, &["fetch", "-q", &corpus.bundle(), &kept]);
+        let installed = j.yidam_in(&at, &["tonpa", "install"]);
+        j.expect(installed.code == 0, "the locked dependency installs");
+        let after = std::fs::read_to_string(at.join(".yidam/tonpa/tonpa.lock")).unwrap();
+        j.expect(
+            packages(&after) == lock,
+            &format!("installing changed what {release}'s tonpa.lock pins:\n{after}"),
+        );
+        let with = j.yidam_in(&at, &derive);
+        j.expect(
+            with.code == 0 && with.json()["records"] == rows,
+            &format!("{release}'s landed record no longer holds: {}", with.stdout),
+        );
+
+        // `index.lock`: a pull finds the bytes by the digest it holds, in the store it names, and
+        // into a cache of its own, since another test may have left them in the suite's.
+        let cache = j.root().join("cache");
+        let env = [("YIDAM_CACHE_DIR", cache.as_path())];
+        let node = at.join(".yidam/embeddings/gage/canyon-outlet.json");
+        let before = node.exists();
+        let pulled = j.yidam_env_in(&at, &env, &["vault", "pull", "--embeddings"]);
+        j.expect(
+            pulled.code == 0 && !before && node.is_file(),
+            &format!("{release}'s index.lock is not read: {}", pulled.stderr),
+        );
+    }
+}
+
+/// A corpus that held nothing would pass the tests above, so what each one holds is checked too.
 #[test]
 fn journey_smoke_a_kept_corpus_holds_something_to_keep() {
     for corpus in kept() {
@@ -306,6 +477,11 @@ fn journey_smoke_a_kept_corpus_holds_something_to_keep() {
             "it holds a baseline",
         );
         j.git(&["grep", "-q", "-e", "opened_at:", "--", ".yidam/corpus"]);
+        if corpus.provenance("tag") != FIRST {
+            for record in RECORDS {
+                j.git(&["cat-file", "-e", record]);
+            }
+        }
 
         // The pin is the one that release writes. cli/v0.36.0 was the last to share its commit
         // with a template tag and to write the field (#2593), so a later corpus that has one
@@ -315,7 +491,7 @@ fn journey_smoke_a_kept_corpus_holds_something_to_keep() {
         let release = corpus.provenance("tag");
         let template = pin["yidam"].get("template").and_then(|t| t.as_str());
         j.expect(
-            template == (release == "cli/v0.36.0").then_some("v0.26.0"),
+            template == (release == FIRST).then_some("v0.26.0"),
             &format!("{release}'s pin has the `template` it wrote, or none: {template:?}"),
         );
         j.expect(
@@ -468,6 +644,38 @@ fn the_floor_holds_what_was_said_and_passes_what_is_new() {
         below_floor(&floor, &gone, &none),
         ["lint [dangling-edge] a.yml: was error, not reported"]
     );
-    let excused = BTreeSet::from(["dangling-edge".to_string()]);
-    assert!(below_floor(&floor, &gone, &excused).is_empty(), "excused");
+}
+
+/// A removal is excused by its line in the ledger and by nothing else (#3285). The real ledger has
+/// no `checks` line yet, so this writes one of its own.
+#[test]
+fn a_check_the_ledger_records_as_removed_is_excused_and_another_is_not() {
+    let tree = tempfile::tempdir().unwrap();
+    let path = tree.path().join(LEDGER);
+    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+    // The last two share an id with a check that is lost here, and neither line is about it.
+    let ledger = r#"
+removed = [
+    { surface = "checks", name = "lint:dangling-edge", release = "cli/v0.41.0", reason = "r" },
+    { surface = "checks", name = "cycle:orphan-in", release = "cli/v0.41.0", reason = "r" },
+    { surface = "commands", name = "lint:orphan-out", release = "cli/v0.41.0", reason = "r" },
+]
+"#;
+    std::fs::write(&path, ledger).unwrap();
+    let removed = removed_checks(tree.path());
+
+    let floor: Findings = ["dangling-edge", "orphan-in", "orphan-out"]
+        .iter()
+        .map(|id| {
+            let key = ("lint".into(), (*id).into(), "a.yml".into());
+            (key, "error".to_string())
+        })
+        .collect();
+    assert_eq!(
+        below_floor(&floor, &Findings::new(), &removed),
+        [
+            "lint [orphan-in] a.yml: was error, not reported",
+            "lint [orphan-out] a.yml: was error, not reported",
+        ]
+    );
 }

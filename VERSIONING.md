@@ -743,7 +743,9 @@ Other fixtures are rewritten when a format moves. A directory
 `yidam/cli/tests/fixtures/corpus-from-v<release>/` is not. It holds a small corpus as that
 release's binary wrote it, and what that release's `lint` and `graph-check` said of it. The
 suite test `kept_corpus` loads each one on every build. It fails if a recorded finding is no
-longer reported, or is reported at a lower severity. A new finding passes.
+longer reported, or is reported at a lower severity. A new finding passes. It also fails if a
+record beside the nodes is no longer read: a receipt, a phase record, a lock file or a landed
+`intersect` record.
 
 Add one for `cli/v1.0.0`, for each later major, and for each release that ships a migration. The
 released binary writes it, so do it in a pull request after the release is published:
@@ -755,7 +757,7 @@ dl=$(mktemp -d)
 gh release download "cli/v$release" --repo rigpai/yidam --dir "$dl" \
   --pattern "yidam-$release-aarch64-apple-darwin.tar.gz*"   # or your host's target
 mkdir "$new"
-cp yidam/cli/tests/fixtures/corpus-from-v0.36.0/recipe.sh "$new/"
+cp yidam/cli/tests/fixtures/corpus-from-v0.39.0/recipe.sh "$new/"
 "$new/recipe.sh" "$dl/yidam-$release-aarch64-apple-darwin.tar.gz"
 ```
 
