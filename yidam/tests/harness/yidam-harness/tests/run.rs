@@ -315,3 +315,100 @@ fn judge_recognizes_an_interrupted_codex_stream_without_a_snapshot() {
         assert!(String::from_utf8_lossy(&run.stderr).contains("interrupted"));
     }
 }
+
+#[test]
+fn owner_acceptance_preserves_evidence_and_diff_warns_on_either_side() {
+    use yidam_harness::snapshot;
+    let stub = fixture("success");
+    let dir = stub.dir.path();
+    let out = dir.join("out");
+    let run = command(dir).args(CODEX).output().unwrap();
+    assert!(
+        run.status.success(),
+        "{}",
+        String::from_utf8_lossy(&run.stderr)
+    );
+    let before = snapshot::load(&out).unwrap();
+    assert!(before.validate_baseline_provenance().is_err());
+    let accept = |owner: &str, reason: &str| {
+        Command::new(env!("CARGO_BIN_EXE_harness"))
+            .args(["accept-requested-model", "--result"])
+            .arg(&out)
+            .args(["--owner", owner, "--reason", reason])
+            .output()
+            .unwrap()
+    };
+    let file = out.join("structural.json");
+    let original = std::fs::read(&file).unwrap();
+    for (owner, reason) in [(" ", "sample"), ("owner", "   ")] {
+        assert!(!accept(owner, reason).status.success());
+        assert_eq!(std::fs::read(&file).unwrap(), original);
+    }
+    let accepted = accept("owner", "sample only");
+    assert!(
+        accepted.status.success(),
+        "{}",
+        String::from_utf8_lossy(&accepted.stderr)
+    );
+    let after = snapshot::load(&out).unwrap();
+    after.validate_baseline_provenance().unwrap();
+    assert_eq!(after.run, before.run);
+    assert!(after.run.unwrap().model_resolved.is_none());
+    let decision = after.requested_model_acceptance.unwrap();
+    assert_eq!(decision.owner, "owner");
+    assert_eq!(decision.reason, "sample only");
+    assert_eq!(decision.model_requested, "requested");
+    assert_eq!(decision.runner_version, "codex-cli fixture");
+
+    // A resolved control with the same verdicts keeps this a provenance-only diff.
+    let control = dir.join("control");
+    std::fs::create_dir(&control).unwrap();
+    let mut resolved = before;
+    resolved.run.as_mut().unwrap().model_resolved = Some("actual".into());
+    snapshot::save(&control, &resolved).unwrap();
+    for (base, candidate, side) in [(&out, &control, "baseline"), (&control, &out, "candidate")] {
+        let diff = Command::new(env!("CARGO_BIN_EXE_harness"))
+            .args(["diff", "--baseline"])
+            .arg(base)
+            .arg("--candidate")
+            .arg(candidate)
+            .output()
+            .unwrap();
+        assert!(diff.status.success());
+        let stdout = String::from_utf8_lossy(&diff.stdout);
+        assert!(
+            stdout.contains(&format!("{side} has an unverified model identity")),
+            "{stdout}"
+        );
+        assert_eq!(stdout.matches("unverified model identity").count(), 1);
+    }
+
+    // Re-scoring updates the bands without dropping the owner's decision.
+    std::fs::write(
+        dir.join("claude"),
+        format!("#!/bin/sh\ncat >/dev/null\ncat {BASELINE}/quality.json\n"),
+    )
+    .unwrap();
+    let judge = Command::new(env!("CARGO_BIN_EXE_harness"))
+        .env(
+            "PATH",
+            std::env::join_paths([dir, Path::new("/usr/bin"), Path::new("/bin")]).unwrap(),
+        )
+        .args([
+            "judge",
+            "--scenario",
+            "../../scenarios/causal-inference.md",
+            "--result",
+        ])
+        .arg(&out)
+        .output()
+        .unwrap();
+    assert!(
+        judge.status.success(),
+        "{}",
+        String::from_utf8_lossy(&judge.stderr)
+    );
+    let scored = snapshot::load(&out).unwrap();
+    assert!(scored.quality.is_some());
+    assert_eq!(scored.requested_model_acceptance, Some(decision));
+}

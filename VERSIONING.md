@@ -173,7 +173,7 @@ The protocol version is a `const` in the harness crate:
 
 ```rust
 // yidam/tests/harness/yidam-harness/src/lib.rs
-pub const PROTOCOL_VERSION: &str = "0.5.0";
+pub const PROTOCOL_VERSION: &str = "0.6.0";
 ```
 
 Every result snapshot records the protocol version its verdicts are valid for. Regression
@@ -213,6 +213,10 @@ taken:
 | Patch | Rubric clarification; new optional scenario field |
 | Minor | New structural check (S-check) added; existing passing repos still pass |
 | Major | Existing S-check removed or changed; genesis commit requirements changed; snapshot format changed |
+
+**0.5.0 → 0.6.0.** A snapshot can now record the owner's acceptance of a Codex run
+whose CLI reported only the requested model. This format change is a major bump.
+The structural checks, rubric and requirement for a resolved Claude model are unchanged.
 
 **0.4.0 → 0.5.0.** The snapshot now records the bootstrap runner and can include its
 CLI version and token counts. This format change is a major bump. Older run records

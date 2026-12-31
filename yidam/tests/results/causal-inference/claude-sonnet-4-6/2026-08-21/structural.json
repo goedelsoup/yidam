@@ -1,9 +1,9 @@
 {
-  "protocol_version": "0.5.0",
+  "protocol_version": "0.6.0",
   "revalidated": {
-    "from": "0.4.0",
-    "to": "0.5.0",
-    "reason": "Protocol 0.5.0 only adds runner provenance and optional token counts. The 0.4.0 structural checks, Q1–Q8 rubric and captured Claude evidence are unchanged. This carry preserves the earlier S4 revalidation and does not make the old worktree comparable to a new one."
+    "from": "0.5.0",
+    "to": "0.6.0",
+    "reason": "Protocol 0.6.0 adds an optional owner decision for Codex runs without a resolved model. This Claude run already records its resolved model. The structural checks, Q1–Q8 rubric and recorded evidence are unchanged, and the original worktree limitation still applies."
   },
   "run": {
     "runner": "claude",
