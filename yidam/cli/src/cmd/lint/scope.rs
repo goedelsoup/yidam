@@ -176,7 +176,7 @@ impl ScopeAudit {
 /// an open question*; it cannot say *and this record is why that was allowed*, because it is
 /// written by the same commit it would be licensing. Reading it here would let a resolution
 /// except itself by titling a node well. So [`crate::claims::is_question_node`] is not
-/// consulted, and this function is unchanged.
+/// consulted.
 ///
 /// # The exception has never fired
 ///
@@ -187,12 +187,22 @@ impl ScopeAudit {
 /// the 4 introduced nodes are named there — and it is why the marker could not be built *for*
 /// this check. A gate whose licensing clause has no subject has nothing to be tuned against.
 ///
-/// Matched on the node id and on the bare stem, generously and on purpose. This can only ever
-/// withdraw an error, and at the severity that gates, a finding suppressed by a record that
-/// mentions the node is cheaper than one raised against a record that meant to except it.
+/// Match a complete node id or corpus path. A stem can be ordinary prose or
+/// name nodes in different classes. Keep dots and slashes inside tokens
+/// so a longer filename or a path outside the corpus cannot license the node.
 fn excepted(remains_open: &str, node: &str) -> bool {
-    let stem = node.rsplit('/').next().unwrap_or(node);
-    remains_open.contains(node) || remains_open.contains(stem)
+    remains_open
+        .split(|c: char| c.is_whitespace() || "`*[](){}<>,:;!?\"'“”‘’—|".contains(c))
+        .any(|token| {
+            let path = token.trim_end_matches('.');
+            let path = path.strip_prefix("./").unwrap_or(path);
+            // A Markdown link from .yidam/sangha/resolutions/ to the corpus.
+            let id = path
+                .strip_prefix("../../corpus/")
+                .or_else(|| path.strip_prefix(".yidam/corpus/"))
+                .unwrap_or(path);
+            id == node || id.strip_suffix(".yml") == Some(node)
+        })
 }
 
 pub const RESOLUTION_SCOPE_UNHELD: CheckSpec = CheckSpec {
@@ -343,15 +353,13 @@ fn links_of(path: &str, text: &str) -> BTreeSet<(String, String)> {
 
 /// The `## What remains open` section of a resolution record, verbatim.
 fn remains_open(text: &str) -> String {
-    let Some(at) = text.find("\n## What remains open") else {
+    let mut lines = text.split_inclusive('\n');
+    if !lines.any(|line| line.trim_end() == "## What remains open") {
         return String::new();
-    };
-    let rest = &text[at + 1..];
-    let body = rest.split_once('\n').map(|(_, b)| b).unwrap_or("");
-    match body.find("\n## ") {
-        Some(end) => body[..end].to_string(),
-        None => body.to_string(),
     }
+    lines
+        .take_while(|line| !matches!(line.split_whitespace().next(), Some("#" | "##")))
+        .collect()
 }
 
 /// Stdout, or why git did not answer (#2703).
@@ -993,6 +1001,57 @@ mod tests {
     }
 
     #[test]
+    fn prose_and_bare_stems_do_not_identify_a_question() {
+        assert!(!excepted("Still unclear.", "concept/c"));
+        assert!(!excepted("See `why`.", "concept/why"));
+    }
+
+    #[test]
+    fn a_question_reference_must_match_the_whole_id() {
+        for other in [
+            "other/why",
+            "preconcept/why",
+            "concept/why-now",
+            "concept/why_2",
+            "concept/why2",
+            "concept/whyé",
+            "concept/why.yml.bak",
+            "concept/why/more",
+            ".yidam/decisions/concept/why.yml",
+            "https://example.org/concept/why",
+        ] {
+            assert!(!excepted(other, "concept/why"), "{other}");
+        }
+    }
+
+    #[test]
+    fn exact_question_references_survive_markdown_and_punctuation() {
+        for reference in [
+            "concept/why",
+            "See concept/why.",
+            "See concept/why.yml.",
+            "(`concept/why`),",
+            "See .yidam/corpus/concept/why.yml.",
+            "[why](../../corpus/concept/why.yml)",
+            "concept/why-now, then concept/why!",
+        ] {
+            assert!(excepted(reference, "concept/why"), "{reference}");
+        }
+    }
+
+    #[test]
+    fn a_heading_prefix_or_the_next_section_cannot_license_a_question() {
+        for record in [
+            "\n## What remains open elsewhere\nconcept/why",
+            "\n## What remains open\n##\tNotes\nconcept/why",
+            "\n## What remains open\n## Notes\nconcept/why",
+            "\n## What remains open\nNothing.\n# Appendix\nconcept/why",
+        ] {
+            assert!(!excepted(&remains_open(record), "concept/why"), "{record}");
+        }
+    }
+
+    #[test]
     fn the_exception_reads_only_what_remains_open() {
         let mut a = audit(vec![seated("question/who-appoints", false)]);
         // Named under the wrong heading: `What was resolved` describes a settled past, and a
@@ -1576,6 +1635,45 @@ mod tests {
             "{}",
             unverifiable.violations[0].detail
         );
+    }
+
+    #[test]
+    fn a_settlement_licenses_only_the_question_it_names() {
+        let (tmp, tip) = repo();
+        let root = tmp.path();
+        for id in [
+            "concept/c",
+            "concept/why",
+            "question/why",
+            "concept/why-now",
+        ] {
+            write(
+                root,
+                &format!(".yidam/corpus/{id}.yml"),
+                "label: \"? Why\"\n",
+            );
+        }
+        write(
+            root,
+            ".yidam/sangha/resolutions/e.md",
+            &record(
+                &[format!("ma/one@{tip}")],
+                "Unclear. See `question/why` and `concept/why-now`.",
+            ),
+        );
+        commit(root, "resolve: e");
+        let checks = run(root);
+        assert!(checks.resolution_scope_unverifiable.passed());
+        let findings = checks.resolution_scope_unheld.violations;
+        assert_eq!(findings.len(), 2, "{findings:?}");
+        for id in ["concept/c", "concept/why"] {
+            assert!(
+                findings
+                    .iter()
+                    .any(|v| v.detail.contains(&format!("`{id}`"))),
+                "{findings:?}"
+            );
+        }
     }
 
     /// A node the record itself leaves open, through the whole pipeline.
