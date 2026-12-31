@@ -228,12 +228,28 @@ The runtime is not chosen here. Open question 1 says how it is to be chosen.
 A question such as "which gages measure a reach above the dam" is a typed path, and
 `retrieve` answers it badly. The router has the model write a `query`.
 
+- The model is shown the ontology and the hits `retrieve` returns for the question. The
+  ontology is the class names, their properties and their edges. A hit is a node's id, class
+  and label.
 - The model's output is held to the query grammar.
 - The shipped parser reads it. A query that does not parse, or names a class or edge the
   ontology lacks, is dropped.
 - `estimate` bounds it. A query that matches nothing, or more than the budget holds, is
   dropped.
 - A dropped query falls back to `retrieve`, and `route` says which was used and why.
+
+**Why the hits are shown** (added 2026-12-30). The ontology says which paths are legal. It does
+not say what the nodes are called, so a query written from it alone can be well formed and match
+nothing. [One study](https://towardsdatascience.com/llm-written-prolog-knowledge-bases-beat-rag-0968-f1-to-0861/)
+had a model write Prolog queries under three conditions. Mean F1 was 0.462 when it saw only the
+predicate declarations, 0.633 when it could search the facts, and 0.666 when it saw all of them.
+That was a frontier model and another query language. The figures are read from the author's
+article and were not checked against the paper. They are a reason to test the choice here, and
+they do not settle it.
+
+Phase 4 therefore runs the router twice on the same questions, with the hits and without them.
+If the hits do not raise the share of questions whose query reaches the cited nodes, they are
+removed and the model is shown the ontology alone.
 
 The router is the stage a small model is least likely to do well. It is a separate phase so
 that it can be left unbuilt.
@@ -312,6 +328,15 @@ throwaway build of §1 and §2 to run B and C, and it is not merged.
 The measures are the unsupported-sentence rate, the rate of correct abstention on
 unanswerable questions, the rate of open claims stated without their standing, and exact
 match on numeric questions.
+
+**A fifth measure, added 2026-12-30:** the rate of abstention on answerable questions. Each
+measure above is reported beside it, with the number of questions the arm answered. An arm that
+always abstains scores perfectly on the unanswerable questions and states nothing unsupported, so
+those two measures cannot be read alone. Arm C's refusals are counted apart from its abstentions.
+
+This measure was added after the arms had run once, and because of what that run showed. In
+[#2638](https://github.com/rigpai/yidam/issues/2638), arm B abstained on all 9 unanswerable
+questions and on 36 of the 59 answerable ones. It is reported, and no falsifier below reads it.
 
 ## Falsifier
 
