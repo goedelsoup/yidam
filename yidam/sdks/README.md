@@ -46,7 +46,8 @@ yidam/sdks/
     links.dfy             ← lexical link resolution and acyclic orders
     graph.dfy             ← marker and commit models, update_regen correctness
     sangha.dfy            ← resolution soundness (Articles III and V)
-    Core.lean             ← type-theoretic corpus + resolution model
+    Core.lean             ← corpus structure and admissible resolution events
+    Resolution.lean       ← collective resolution and checked examples
     lakefile.lean         ← the Lake package `lake build Yidam` compiles
     lean-toolchain        ← elan's pin, and the only one
   parity/                 ← cross-language fixtures
@@ -407,13 +408,48 @@ covers a claim held by only one of two positions with no conflict judgement.
 The model does not check question links or history preservation.
 No SDK implements the sangha types.
 
-### Lean 4 (`spec/Core.lean`)
+### Lean 4 (`spec/Core.lean`, `spec/Resolution.lean`)
 
-- **Resolution.** `ConstitutionBase` covers tip citations under Article III and
-  exact claim membership (including the tag) under Article V.
-  `union_satisfies_article_iii` and `union_satisfies_article_v` prove these
-  properties for the union. Lean does not model questions or Articles I, II, IV or VI.
-  `PositionLE` orders positions by inclusion of their claim sets.
+`Core.lean` imports [Resolution.lean](spec/Resolution.lean). Each event in
+`ConstitutionBase` pairs an evolution with its own review and must satisfy
+`Admissible` for the participating tips. A review supplies human judgements.
+The reviewer assigns the same meaning key to equivalent statements, lists
+pairs of conflicting meanings and judges which syntheses reconcile them.
+Every tension needs distinct meanings witnessed by different electors.
+A settlement must record an approved replacement present in the evolution
+and retain neither side. Silence and a one-sided choice cannot settle it.
+
+- **Article II.** `admissible_permutation` and `admissible_renaming` prove
+  equivalence in both directions under reordering and injective renaming.
+  The branch follows its elector. Tip hashes, content and human judgements
+  stay fixed. This tests the rule's symmetry. Lean cannot assess human bias.
+- **Article III.** The cited hashes must be exactly the participating tips.
+  `unresolved_question_linked` requires a question node and a reference to it
+  from the resolution commit for each unresolved pair. A commit reference
+  is separate from a corpus edge.
+- **Article V.** `introduced_node_is_question` limits new nodes to those linked
+  questions. Each question has a fresh identity given by its pair.
+  `edge_witnessed` finds the exact subject, relationship and object at one tip
+  with both endpoints. `standing_bounded` proves that a matching standing
+  exists and that the output cannot exceed the highest match. The order is
+  open, inference, verified. The historical `Implicit` tag has no role here.
+- **Article VI.** Only claims can be disputed in this model. All held nodes
+  and edges survive. Each uncontested assertion keeps its node, wording and
+  standing, even on a disputed tip. `uncontested_position_survives` proves
+  this for the whole content of a position with no conflicts.
+
+`union_admissible` proves that union with grounded input can keep every claim
+and link every tension as a question. `TrailExample.valid_resolution` takes
+a different route. Three electors settle a fee disagreement with a held
+claim and leave trail access open. The example lowers the standing of a
+paraphrase. The rejection proofs test promotion, invention, omission and
+misuse of the question exception.
+
+The model compares committed snapshots by membership. It does not model
+Articles I or IV, changes to git history, or later branch divergence.
+
+#### Corpus laws and extensions
+
 - **Structure.** `corpus_id` and `corpus_comp` give identity and composition for
   unrestricted `Reachable`. `StructuralLaws` groups total commit classification
   (`classification_is_total`) with acyclicity. `dag_no_nontrivial_cycle` excludes

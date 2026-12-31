@@ -1,7 +1,11 @@
+import Resolution
+
 -- Yidam core: type-theoretic corpus and resolution model.
 --
--- Modelled here: Article III (tip citations only) and Article V (membership
--- of exact claims only). Articles I, II, IV and VI are not modelled.
+-- Resolution.lean models elector symmetry (II), tip and question links
+-- (III), scope and standing (V), and unchanged uncontested material (VI).
+-- Articles I and IV, history rewriting and later branch divergence are
+-- outside this snapshot model. Reviewers supply meanings and conflicts.
 -- Classification and acyclicity within declared orders are structural laws.
 -- We prove reachability composes, claim sets order positions, and additive
 -- extensions preserve claims and paths under the obligations below.
@@ -109,80 +113,6 @@ theorem dag_no_nontrivial_cycle {g : CorpusGraph} {orders : List LinkOrder}
   subst b
   exact hdag order declared a path
 
--- ── Sangha positions as a partial order ──────────────────────────────────────
---
--- A position P is weaker than Q (P ≤ Q) when every claim P holds is also held
--- by Q. Semantically: Q "knows at least as much" as P on every axis where P
--- has taken a stance.
-
-structure SanghaPosition where
-  elector : String
-  branch  : String
-  tip     : String
-  claims  : List Claim
-  deriving Repr
-
-def PositionLE (p q : SanghaPosition) : Prop :=
-  ∀ c, c ∈ p.claims → c ∈ q.claims
-
--- Reflexivity.
-theorem pos_le_refl (p : SanghaPosition) : PositionLE p p :=
-  fun _ h => h
-
--- Transitivity.
-theorem pos_le_trans (p q r : SanghaPosition)
-    (hpq : PositionLE p q) (hqr : PositionLE q r) : PositionLE p r :=
-  fun c h => hqr c (hpq c h)
-
--- Antisymmetry (of the claim-set relation): if p ≤ q and q ≤ p, the positions
--- hold exactly the same claims (though they may differ in elector or hash).
-theorem pos_le_antisymm_claims (p q : SanghaPosition)
-    (hpq : PositionLE p q) (hqp : PositionLE q p) :
-    ∀ c, c ∈ p.claims ↔ c ∈ q.claims :=
-  fun c => ⟨hpq c, hqp c⟩
-
--- ── Rigpa synthesis as join ────────────────────────────────────────────────────
---
--- The join of a set of positions is the smallest evolution that dominates all
--- of them under PositionLE. The union synthesis is the canonical such join.
-
-structure SanghaEvolution where
-  name    : String
-  claims  : List Claim
-  sources : List String   -- contributing elector tip hashes
-  deriving Repr
-
--- Article V: scope fidelity — every claim in the evolution was held by
--- at least one elector. (Resolution is synthesis, not generation.)
-def ArticleV (positions : List SanghaPosition) (evo : SanghaEvolution) : Prop :=
-  ∀ c, c ∈ evo.claims → ∃ p ∈ positions, c ∈ p.claims
-
--- Article III: provenance — every elector's tip hash is cited.
-def ArticleIII (positions : List SanghaPosition) (evo : SanghaEvolution) : Prop :=
-  ∀ p ∈ positions, p.tip ∈ evo.sources
-
--- The union synthesis: all claims from all positions.
-def unionSynthesis (name : String) (positions : List SanghaPosition) : SanghaEvolution :=
-  { name    := name
-  , claims  := positions.bind (·.claims)
-  , sources := positions.map (·.tip)
-  }
-
--- Union synthesis carries only held claims (Article V).
-theorem union_satisfies_article_v (name : String) (positions : List SanghaPosition) :
-    ArticleV positions (unionSynthesis name positions) := by
-  intro c hc
-  simp [unionSynthesis, List.mem_bind] at hc
-  obtain ⟨p, hp, hcp⟩ := hc
-  exact ⟨p, hp, hcp⟩
-
--- Union synthesis cites every participating tip (Article III).
-theorem union_satisfies_article_iii (name : String) (positions : List SanghaPosition) :
-    ArticleIII positions (unionSynthesis name positions) := by
-  intro p hp
-  simp [unionSynthesis, List.mem_map]
-  exact ⟨p, hp, rfl⟩
-
 -- ── Structural laws and modelled articles ──────────────────────────────────
 
 -- The verb sets themselves are in `graph.dfy`, which all three SDKs cite as their source; a
@@ -206,10 +136,15 @@ structure StructuralLaws (g : CorpusGraph) (orders : List LinkOrder)
   classificationTotal : ClassificationTotal classify
   ordersAcyclic : IsDAG g orders
 
+-- Keep the independent human judgements with each event. Adding a
+-- resolution does not reinterpret an earlier one with a new review.
+structure ReviewedEvolution where
+  review : Review
+  evolution : SanghaEvolution
+
 structure ConstitutionBase (positions : List SanghaPosition)
-    (evolutions : List SanghaEvolution) : Prop where
-  tipsCited : ∀ evo ∈ evolutions, ArticleIII positions evo
-  claimsHeld : ∀ evo ∈ evolutions, ArticleV positions evo
+    (events : List ReviewedEvolution) : Prop where
+  admissible : ∀ event ∈ events, Admissible event.review positions event.evolution
 
 -- ── Purely additive extensions ──────────────────────────────────────────────
 
@@ -318,20 +253,20 @@ theorem additivity_does_not_preserve_acyclicity :
 -- ── The theorem ──────────────────────────────────────────────────────────────
 
 -- Recheck each declared order on the enlarged graph. Only the new
--- evolutions owe fresh proofs of the modelled parts of Articles III and V.
+-- resolutions owe a fresh proof of admissibility.
 structure AugmentationObligations (g' : CorpusGraph) (orders : List LinkOrder)
-    (positions : List SanghaPosition) (added : List SanghaEvolution) : Prop where
+    (positions : List SanghaPosition) (added : List ReviewedEvolution) : Prop where
   ordersAcyclic : IsDAG g' orders
   articles : ConstitutionBase positions added
 
 def AugmentationConsistent (g : CorpusGraph) (orders : List LinkOrder)
-    (positions : List SanghaPosition) (evolutions : List SanghaEvolution)
+    (positions : List SanghaPosition) (evolutions : List ReviewedEvolution)
     (classify : String → CommitKind) : Prop :=
   StructuralLaws g orders classify ∧ ConstitutionBase positions evolutions
 
 theorem additive_augmentations_do_not_contradict
     {g g' : CorpusGraph} {positions : List SanghaPosition}
-    {evolutions added : List SanghaEvolution} {classify : String → CommitKind}
+    {evolutions added : List ReviewedEvolution} {classify : String → CommitKind}
     {orders : List LinkOrder}
     (base : AugmentationConsistent g orders positions evolutions classify)
     (hgraph : AugmentsGraph g g')
@@ -340,21 +275,17 @@ theorem additive_augmentations_do_not_contradict
     ∧ (∀ path node, lookupNode g path = some node →
         ∃ node', lookupNode g' path = some node' ∧ node'.claims = node.claims)
     ∧ (∀ a b, Reachable g a b → Reachable g' a b) := by
-  refine ⟨⟨⟨base.1.classificationTotal, obligations.ordersAcyclic⟩, ⟨?_, ?_⟩⟩, ?_, ?_⟩
-  · intro evo hevo
-    rcases List.mem_append.mp hevo with h | h
-    · exact base.2.tipsCited evo h
-    · exact obligations.articles.tipsCited evo h
-  · intro evo hevo
-    rcases List.mem_append.mp hevo with h | h
-    · exact base.2.claimsHeld evo h
-    · exact obligations.articles.claimsHeld evo h
+  refine ⟨⟨⟨base.1.classificationTotal, obligations.ordersAcyclic⟩, ⟨?_⟩⟩, ?_, ?_⟩
+  · intro event he
+    rcases List.mem_append.mp he with h | h
+    · exact base.2.admissible event h
+    · exact obligations.articles.admissible event h
   · exact augmentation_retracts_no_claim hgraph
   · exact augmentation_preserves_morphisms hgraph
 
 theorem additive_augmentations_are_consistent
     {g g' : CorpusGraph} {positions : List SanghaPosition}
-    {evolutions added : List SanghaEvolution} {classify : String → CommitKind}
+    {evolutions added : List ReviewedEvolution} {classify : String → CommitKind}
     {orders : List LinkOrder}
     (base : AugmentationConsistent g orders positions evolutions classify)
     (hgraph : AugmentsGraph g g')
