@@ -273,11 +273,11 @@ is the whole citation mechanism — nothing else has to be configured.
 /// A repository `init` wrote has no `.yidam/.vendor/prelude/`, so a path into it is a
 /// pointer at nothing (#2280). The template repository is public and its prelude is the
 /// document every vendored copy is a copy of.
-pub const PRELUDE_URL: &str = "https://github.com/goedelsoup/yidam/tree/main/yidam/prelude";
+pub const PRELUDE_URL: &str = "https://github.com/rigpai/yidam/tree/main/yidam/prelude";
 
 /// *The class contract* in the public prelude, for the same reason as [`PRELUDE_URL`].
 pub const CLASS_CONTRACT_URL: &str =
-    "https://github.com/goedelsoup/yidam/blob/main/yidam/prelude/GRAPH.md#the-class-contract";
+    "https://github.com/rigpai/yidam/blob/main/yidam/prelude/GRAPH.md#the-class-contract";
 
 /// The agent file `init` writes beside the corpus — #2280.
 ///

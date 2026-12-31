@@ -299,7 +299,10 @@ fn an_overlay_over_a_generated_pin_leaves_what_a_re_vendor_does() {
     assert!(!target.join("yidam").exists(), "something was copied");
 }
 
-const DEFAULT_ORIGIN: &str = "git@github.com:goedelsoup/yidam.git";
+/// Where a pin that records no `origin` is taken from.
+const DEFAULT_ORIGIN: &str = "git@github.com:rigpai/yidam.git";
+/// The same repository under the name it had (#3248).
+const FORMER_ORIGIN: &str = "git@github.com:goedelsoup/yidam.git";
 
 /// A re-vendor of a pin at `origin`, on a machine where each address in `answering` is the
 /// directory beside it and no other address on GitHub answers. What it said, and its new pin.
@@ -332,7 +335,7 @@ fn after_at(up: &Upstream, origin: &str) -> String {
 fn a_re_vendor_moves_a_former_origin_to_the_templates_new_address() {
     let up = Upstream::new();
     for (was, now) in [
-        (DEFAULT_ORIGIN, "git@github.com:rigpai/yidam.git"),
+        (FORMER_ORIGIN, DEFAULT_ORIGIN),
         (
             "ssh://git@github.com/goedelsoup/yidam.git",
             "ssh://git@github.com/rigpai/yidam.git",
@@ -353,8 +356,8 @@ fn a_re_vendor_moves_a_former_origin_to_the_templates_new_address() {
     }
 }
 
-/// Before the transfer there is nothing at the new name, or nothing yet released from it. The
-/// old address still answers, so the re-vendor goes ahead from there.
+/// Where nothing answers at the new name, or nothing has been released from it, the old address
+/// may still answer, so the re-vendor goes ahead from there.
 #[test]
 fn a_former_origin_stays_until_the_new_address_has_a_release() {
     let up = Upstream::new();
@@ -362,16 +365,16 @@ fn a_former_origin_stays_until_the_new_address_has_a_release() {
     std::fs::create_dir(&bare).unwrap();
     git::out(&bare, &["init", "--quiet", "--bare"]);
     let unreleased = bare.display().to_string().replace('\\', "/");
-    let now = "git@github.com:rigpai/yidam.git";
+    let now = DEFAULT_ORIGIN;
     for (what, answering) in [
-        ("no repository", vec![(DEFAULT_ORIGIN, up.url.as_str())]),
+        ("no repository", vec![(FORMER_ORIGIN, up.url.as_str())]),
         (
             "no release",
-            vec![(DEFAULT_ORIGIN, up.url.as_str()), (now, &unreleased)],
+            vec![(FORMER_ORIGIN, up.url.as_str()), (now, &unreleased)],
         ),
     ] {
-        let (run, pin) = re_vendor_at(&up, DEFAULT_ORIGIN, &answering);
-        assert_eq!(pin, after_at(&up, DEFAULT_ORIGIN), "{what}");
+        let (run, pin) = re_vendor_at(&up, FORMER_ORIGIN, &answering);
+        assert_eq!(pin, after_at(&up, FORMER_ORIGIN), "{what}");
         assert!(!run.stdout.contains("has moved"), "{what}: {}", run.stdout);
     }
 }
@@ -395,7 +398,7 @@ fn a_re_vendor_leaves_a_forks_origin_alone() {
         let answering = [
             (origin, up.url.as_str()),
             (careless.as_str(), &up.url),
-            ("git@github.com:rigpai/yidam.git", &up.url),
+            (DEFAULT_ORIGIN, &up.url),
         ];
         let (run, pin) = re_vendor_at(&up, origin, &answering);
         assert_eq!(pin, after_at(&up, origin));
@@ -576,7 +579,7 @@ fn a_re_vendor_withholds_a_release_that_lacks_a_feature_however_it_is_spelled() 
             "{what}: {}",
             run.stdout
         );
-        assert!(!tools.contains("github:goedelsoup"), "{what}: {tools}");
+        assert!(!tools.contains("github:rigpai"), "{what}: {tools}");
         // The build tasks read what this does, so there is nothing to warn about (#3132).
         assert!(!run.stderr.contains("WARNING"), "{what}: {}", run.stderr);
     }

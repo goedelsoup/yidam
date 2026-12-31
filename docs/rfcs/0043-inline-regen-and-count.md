@@ -111,7 +111,7 @@ writer.
 
 The model has that second locator and does not have the first. `RegenSpan` computes a block's
 four offsets by byte search, and
-[`RegenSpanFindsEveryBlock`](https://github.com/goedelsoup/yidam/blob/e814108b78b35a489c2e2549a2f0262ab9484575/yidam/sdks/spec/graph.dfy#L755-L756) proves it finds
+[`RegenSpanFindsEveryBlock`](https://github.com/rigpai/yidam/blob/e814108b78b35a489c2e2549a2f0262ab9484575/yidam/sdks/spec/graph.dfy#L755-L756) proves it finds
 every block that exists:
 
 ```dafny
@@ -129,12 +129,12 @@ over `RegenScan`, so the lemma above says that the selection misses no block the
 
 ### `count` cannot be registered the way the other fourteen are
 
-Every generator in [`GENERATORS`](https://github.com/goedelsoup/yidam/blob/e814108b78b35a489c2e2549a2f0262ab9484575/yidam/cli/src/cmd/regen.rs#L78) writes a block at a path
+Every generator in [`GENERATORS`](https://github.com/rigpai/yidam/blob/e814108b78b35a489c2e2549a2f0262ab9484575/yidam/cli/src/cmd/regen.rs#L78) writes a block at a path
 it knows, under a command it spells as a literal. `count` cannot: its blocks are wherever a
 document put them, and its command carries the query, so the set of `(file, command)` pairs is a
 property of the tree and not of the source. Three things assume otherwise.
 
-- [`every_generator_in_the_crate_is_listed`](https://github.com/goedelsoup/yidam/blob/e814108b78b35a489c2e2549a2f0262ab9484575/yidam/cli/src/cmd/regen.rs#L1512-L1541) requires
+- [`every_generator_in_the_crate_is_listed`](https://github.com/rigpai/yidam/blob/e814108b78b35a489c2e2549a2f0262ab9484575/yidam/cli/src/cmd/regen.rs#L1512-L1541) requires
   every `update_file_regen` call site to name its generator with a `"yidam …"` literal, so that
   the guard can see which block each one writes. A computed command has no literal.
 - `update_regen` matches its open tag by **prefix**, so `yidam count district` finds and
@@ -191,7 +191,7 @@ hand-authored empty block looks like. `<!-- REGEN: a -->\n<!-- /REGEN -->` — t
 `update_regen` writes when it clears a section — has the body `"\n"` and keeps the block form,
 so the `empty-new-content` fixture is unchanged and so is `ClearingASectionLeavesNoBlankLine`.
 In the model this is two conditions in
-[`RegenBody`](https://github.com/goedelsoup/yidam/blob/e814108b78b35a489c2e2549a2f0262ab9484575/yidam/sdks/spec/graph.dfy#L781-L785), which takes the block's form
+[`RegenBody`](https://github.com/rigpai/yidam/blob/e814108b78b35a489c2e2549a2f0262ab9484575/yidam/sdks/spec/graph.dfy#L781-L785), which takes the block's form
 as a second argument and returns the content unwrapped only when the block was inline *and* the
 content will fit there.
 
@@ -208,7 +208,7 @@ written only where the block has its line to itself. An inline block inside a se
 value with a newline, fits neither form and is left as it is. Written in block form anyway, its
 open tag would become prose, or its close tag would not stand alone and the next run would read
 on to a later block's close tag. In the model this is
-[`Holds`](https://github.com/goedelsoup/yidam/blob/e814108b78b35a489c2e2549a2f0262ab9484575/yidam/sdks/spec/graph.dfy#L823-L825).
+[`Holds`](https://github.com/rigpai/yidam/blob/e814108b78b35a489c2e2549a2f0262ab9484575/yidam/sdks/spec/graph.dfy#L823-L825).
 
 The rule has the property that matters for a document people edit: the author decides, once, by
 writing the block, and no later regeneration second-guesses them.
@@ -244,7 +244,7 @@ prefix search of its own that stopped at the first hit. On a document holding a 
 the model, asked for `a`, answered with that block where `update_regen` answers with nothing.
 #1097 closed that. `RegenSpan` is now `FirstWithCommand` over a modelled `RegenScan`, compared
 by equality. `UpdateRegen` rewrites every block the scan names.
-[`TheLocatorComparesTheWholeCommand`](https://github.com/goedelsoup/yidam/blob/e814108b78b35a489c2e2549a2f0262ab9484575/yidam/sdks/spec/graph.dfy#L2537-L2541)
+[`TheLocatorComparesTheWholeCommand`](https://github.com/rigpai/yidam/blob/e814108b78b35a489c2e2549a2f0262ab9484575/yidam/sdks/spec/graph.dfy#L2537-L2541)
 is the same document, proved with the code's answer. The cost was `UpdateRegenSpec`'s re-scan
 clause, as predicted. Its induction, `ReadBack`, shows that each rewritten block reads back
 where it was written. The count clause the axiom lost also returned, stated over the scan:
@@ -255,10 +255,10 @@ start its line and the close tag to stand alone on its own line; the model did n
 witness stated the smallest document where the two disagreed. #1137 closed that. `RegenScan`
 now reads a line at a time, following `scan_markers`' block-form branch, and the witness became
 an agreement:
-[`ACloseTagMustStandAlone`](https://github.com/goedelsoup/yidam/blob/e814108b78b35a489c2e2549a2f0262ab9484575/yidam/sdks/spec/graph.dfy#L2720-L2723) is the same
+[`ACloseTagMustStandAlone`](https://github.com/rigpai/yidam/blob/e814108b78b35a489c2e2549a2f0262ab9484575/yidam/sdks/spec/graph.dfy#L2720-L2723) is the same
 document, and both sides now read no block in it. `markers.rs` pins the code's answer, so a
 change to either side reddens one of them. A second witness,
-[`AnOpenTagMidSentenceIsProse`](https://github.com/goedelsoup/yidam/blob/e814108b78b35a489c2e2549a2f0262ab9484575/yidam/sdks/spec/graph.dfy#L2832-L2835), covers the
+[`AnOpenTagMidSentenceIsProse`](https://github.com/rigpai/yidam/blob/e814108b78b35a489c2e2549a2f0262ab9484575/yidam/sdks/spec/graph.dfy#L2832-L2835), covers the
 other half of the rule: an open tag mid-sentence with no close tag beside it is prose, and the
 scan reads the block on the next line.
 
@@ -283,11 +283,11 @@ two documents, run. What #1097 bought is a model that says so. It did not buy sa
 ### `count` is pull-shaped, and the guard says so
 
 `count` reads the tracked markdown set — `tracked::list`, for the reason
-[`unclaimed_blocks`](https://github.com/goedelsoup/yidam/blob/e814108b78b35a489c2e2549a2f0262ab9484575/yidam/cli/src/cmd/regen.rs#L396) already gives at length — collects
+[`unclaimed_blocks`](https://github.com/rigpai/yidam/blob/e814108b78b35a489c2e2549a2f0262ab9484575/yidam/cli/src/cmd/regen.rs#L396) already gives at length — collects
 every block whose command begins `yidam count `, runs each distinct query once, and writes each
 block through the single write point.
 
-[`every_generator_in_the_crate_is_listed`](https://github.com/goedelsoup/yidam/blob/e814108b78b35a489c2e2549a2f0262ab9484575/yidam/cli/src/cmd/regen.rs#L1512-L1541) is
+[`every_generator_in_the_crate_is_listed`](https://github.com/rigpai/yidam/blob/e814108b78b35a489c2e2549a2f0262ab9484575/yidam/cli/src/cmd/regen.rs#L1512-L1541) is
 amended, not exempted. Its `named == call_sites` clause exists so that the guard can see which
 block each call site writes; a call site whose command is computed is one the guard genuinely
 cannot read, and the honest amendment is to require that such a site name its generator's
@@ -297,7 +297,7 @@ that names neither still fails. The floor clause is unchanged.
 **Revised on implementation.** The prefix a call site can spell is not `"yidam count "` but
 `format!("yidam count {}", argument)` — the command has to be built to be passed, and a site
 that spelled the bare prefix beside a computed command would be naming a string it does not
-use. So [`generator_named_by`](https://github.com/goedelsoup/yidam/blob/e814108b78b35a489c2e2549a2f0262ab9484575/yidam/cli/src/cmd/regen.rs#L1443-L1449) reads a `"yidam …"`
+use. So [`generator_named_by`](https://github.com/rigpai/yidam/blob/e814108b78b35a489c2e2549a2f0262ab9484575/yidam/cli/src/cmd/regen.rs#L1443-L1449) reads a `"yidam …"`
 literal containing a `{` as a prefix and truncates at the brace: `"yidam count {}"` names
 `count`. The clause the RFC asked for is unchanged in effect — the site names its generator, and
 the guard can attribute the block — and the literal it reads is now one the code actually
@@ -307,13 +307,13 @@ evaluates rather than one kept beside it to be read.
 
 `<!-- REGEN: yidam count -->` names no query. No run can ever write it, and it is not `count`'s
 to guess at — but registering `count` in `GENERATORS` would have made
-[`unclaimed_in`](https://github.com/goedelsoup/yidam/blob/e814108b78b35a489c2e2549a2f0262ab9484575/yidam/cli/src/regen.rs#L87-L101) match it whole and call it **claimed**.
+[`unclaimed_in`](https://github.com/rigpai/yidam/blob/e814108b78b35a489c2e2549a2f0262ab9484575/yidam/cli/src/regen.rs#L87-L101) match it whole and call it **claimed**.
 The block would then have gone from correctly reported by #1062's gate to silently accepted,
 which is the exact defect that gate exists to close, introduced by closing this one.
 
 So a generator carrying an argument is claimed a second way and not the first.
-[`PARAMETERISED`](https://github.com/goedelsoup/yidam/blob/e814108b78b35a489c2e2549a2f0262ab9484575/yidam/cli/src/cmd/regen.rs#L155) lists `count` with its usage, and
-[`claimable`](https://github.com/goedelsoup/yidam/blob/e814108b78b35a489c2e2549a2f0262ab9484575/yidam/cli/src/cmd/regen.rs#L152-L164) partitions the fifteen: fourteen are
+[`PARAMETERISED`](https://github.com/rigpai/yidam/blob/e814108b78b35a489c2e2549a2f0262ab9484575/yidam/cli/src/cmd/regen.rs#L155) lists `count` with its usage, and
+[`claimable`](https://github.com/rigpai/yidam/blob/e814108b78b35a489c2e2549a2f0262ab9484575/yidam/cli/src/cmd/regen.rs#L152-L164) partitions the fifteen: fourteen are
 matched whole, `count` is matched only as its name followed by a space and an argument. **The
 separator is the rule.** Without it `yidam counterexamples` would be claimed by `count`, which is
 #1058's collision wearing a different hat.
@@ -391,7 +391,7 @@ precedent for a major in `0.x`.
 
 **The two `update_regen` behaviour changes.** Exact-command matching can only stop a write that
 was landing on the wrong block, and no generator name in this repository is a prefix of another —
-checked over [`generator_names`](https://github.com/goedelsoup/yidam/blob/e814108b78b35a489c2e2549a2f0262ab9484575/yidam/cli/src/cmd/regen.rs#L197), the fifteen are pairwise
+checked over [`generator_names`](https://github.com/rigpai/yidam/blob/e814108b78b35a489c2e2549a2f0262ab9484575/yidam/cli/src/cmd/regen.rs#L197), the fifteen are pairwise
 non-prefixing. Writing every match instead of the first can only write a block that was stale.
 Both are covered by new parity fixtures, and both are stated as postconditions in the model.
 

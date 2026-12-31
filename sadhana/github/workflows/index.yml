@@ -88,7 +88,7 @@ jobs:
           origin=$(sed -n 's/^ *origin *= *"\([^"]*\)".*/\1/p' .yidam.toml)
           [ -n "$commit" ] || { echo "::error::.yidam.toml records no commit."; exit 1; }
           echo "commit=$commit" >> "$GITHUB_OUTPUT"
-          echo "origin=${origin:-https://github.com/goedelsoup/yidam}" >> "$GITHUB_OUTPUT"
+          echo "origin=${origin:-https://github.com/rigpai/yidam}" >> "$GITHUB_OUTPUT"
 
       # The one scaffolded job that always compiles (#1308). Every other job that
       # installs yidam downloads a release first; this one needs `--features index`,

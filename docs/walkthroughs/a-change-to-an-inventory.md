@@ -15,7 +15,7 @@ With nothing installed, you can browse [the inventory](https://yidam.rigp.ai/doc
 <details>
 <summary>Runnable example · Set up cloud-inventory locally</summary>
 
-[Install the CLI](../installation.md). Start at the root of a clean [template checkout](https://github.com/goedelsoup/yidam).
+[Install the CLI](../installation.md). Start at the root of a clean [template checkout](https://github.com/rigpai/yidam).
 Use a temporary directory because the exercise replaces the dependency file and deletes an account.
 
 ```sh

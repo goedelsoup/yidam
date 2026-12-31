@@ -30,11 +30,11 @@
 use std::path::Path;
 
 /// The repository `directories.md` tells a derived repository to file against.
-pub const DEFAULT_SLUG: &str = "goedelsoup/yidam";
+pub const DEFAULT_SLUG: &str = "rigpai/yidam";
 
 /// The names of the template's one repository, the older first (#3274).
 ///
-/// It moves from the first to the second (#3248). A corpus keeps the `origin` it was derived
+/// It moved from the first to the second (#3248). A corpus keeps the `origin` it was derived
 /// with, and GitHub answers at both, so the two share one tracker and an issue has one number
 /// under either. `yidam-vendor-update` moves an `origin` from the first to the second.
 pub const TEMPLATE_SLUGS: [&str; 2] = ["goedelsoup/yidam", "rigpai/yidam"];
@@ -271,18 +271,13 @@ mod tests {
             "mirror/b.ont.yml".to_string(),
             "corpora.toml".to_string(),
         ];
-        let d = draft(
-            "goedelsoup/yidam",
-            Some("6ca345d"),
-            "sibling-reads",
-            &unlaid,
-        );
+        let d = draft("rigpai/yidam", Some("6ca345d"), "sibling-reads", &unlaid);
         assert!(d.contains("commit = \"6ca345d\""), "{d}");
         assert!(d.contains("- `mirror/` (2 file(s))"), "{d}");
         assert!(d.contains("- `corpora.toml` (1 file(s))"), "{d}");
         assert!(d.contains("phase `sibling-reads`"), "{d}");
         assert!(d.contains("## What it cost here\n\n<"), "{d}");
-        assert!(d.contains("goedelsoup/yidam#<n>"), "{d}");
+        assert!(d.contains("rigpai/yidam#<n>"), "{d}");
         // Every heading directories.md asks an actionable report for is present.
         for h in [
             "What is wrong",
@@ -292,7 +287,7 @@ mod tests {
         ] {
             assert!(d.contains(&format!("## {h}")), "missing {h}");
         }
-        let unpinned = draft("goedelsoup/yidam", None, "p", &unlaid);
+        let unpinned = draft("rigpai/yidam", None, "p", &unlaid);
         assert!(unpinned.contains("records no commit"), "{unpinned}");
     }
 

@@ -5,7 +5,7 @@ description: Initialize yidam in a repository — empty, near-empty, or an exist
 
 # Skill: bootstrap
 
-Invoked when an agent enters a yidam repository with [BOOTSTRAP.md](https://github.com/goedelsoup/yidam/blob/main/BOOTSTRAP.md)
+Invoked when an agent enters a yidam repository with [BOOTSTRAP.md](https://github.com/rigpai/yidam/blob/main/BOOTSTRAP.md)
 as its entry prompt. Produces a fully scaffolded, ontology-grounded, corpus-seeded repository
 with a legible genesis commit. Works in two modes:
 
@@ -979,7 +979,7 @@ against the wrong baseline.
 
 ```toml
 [yidam]
-origin    = "git@github.com:goedelsoup/yidam.git"
+origin    = "git@github.com:rigpai/yidam.git"
 commit    = "<40-char sha, or unknown>"
 committed = "<YYYY-MM-DD — the date of that commit>"
 release   = "unreleased"

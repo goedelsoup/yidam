@@ -29,7 +29,7 @@
 //! and a position that was named under `holds` may not quietly stop being named at all.
 //!
 //! What is deliberately not checked is whether a withdrawal *engaged* the argument it reverses.
-//! That is the same judgement under a different name, and [#294](https://github.com/goedelsoup/yidam/issues/294)
+//! That is the same judgement under a different name, and [#294](https://github.com/rigpai/yidam/issues/294)
 //! asked for it. A seat can withdraw a ground in one contentless line and nothing here will say
 //! so. What the checks guarantee is the narrower part that can be guaranteed: the reversal is on
 //! the record, in the seat's own hand, next to the ground it replaced.

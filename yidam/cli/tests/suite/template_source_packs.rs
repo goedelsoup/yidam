@@ -80,7 +80,7 @@ fn vendor_and_pin(root: &Path, packs: &[(String, Vec<String>)]) {
             at.join("pack.toml"),
             format!(
                 "{manifest}\n[vendored]\npin = \"{pin}\"\n\
-                 from = \"https://github.com/goedelsoup/yidam\"\ncommit = \"{SHA}\"\n"
+                 from = \"https://github.com/rigpai/yidam\"\ncommit = \"{SHA}\"\n"
             ),
         )
         .unwrap();

@@ -33,6 +33,7 @@ shown_by = [
     "cli/tests/suite/capability_run.rs::a_receipt_in_a_later_format_stops_the_run_and_is_left_as_it_is",
     "cli/tests/suite/gather.rs::a_later_receipt_stops_the_gather_and_is_left_as_it_is",
     "cli/tests/suite/dispatch.rs::a_later_receipt_refuses_the_seat_and_not_the_dispatch",
+    "cli/tests/suite/cluster_run.rs::a_later_receipt_stops_the_lander_on_either_route",
     "cli/src/cmd/lint/elector_receipt.rs::a_later_receipt_is_said_to_be_uncompared",
 ]
 

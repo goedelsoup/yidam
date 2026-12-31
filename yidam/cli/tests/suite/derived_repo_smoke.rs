@@ -72,7 +72,7 @@ impl Derived {
         std::fs::write(
             target.join(".yidam.toml"),
             format!(
-                "[yidam]\norigin = \"git@github.com:goedelsoup/yidam.git\"\n\
+                "[yidam]\norigin = \"git@github.com:rigpai/yidam.git\"\n\
                  commit = \"{}\"\ncommitted = \"2026-01-01\"\nrelease = \"unreleased\"\n",
                 commit.trim()
             ),
@@ -1327,7 +1327,7 @@ fn the_corpus_is_checked_before_genesis_beside_the_template() {
     }
     std::fs::write(
         target.join(".yidam.toml"),
-        "[yidam]\norigin = \"git@github.com:goedelsoup/yidam.git\"\ncommit = \"unknown\"\n",
+        "[yidam]\norigin = \"git@github.com:rigpai/yidam.git\"\ncommit = \"unknown\"\n",
     )
     .unwrap();
     git(target, &["init", "-q", "-b", "main"]);

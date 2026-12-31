@@ -25,7 +25,7 @@ use std::collections::BTreeSet;
 use crate::common::{repo_root, tracked_under};
 
 /// The repository's address on its host, which every link here starts with.
-const HOST: &str = "github.com/goedelsoup/yidam";
+const HOST: &str = "github.com/rigpai/yidam";
 
 /// What a link's path may be made of. It is the class the issue scanned with, and it is what
 /// ends the path at a `#` fragment, a `?` query, a `)`, a quote or a space.
