@@ -15,7 +15,7 @@
   /* ── Text ────────────────────────────────────────────────────────── */
   --text-primary:    var(--ink-900);
   --text-secondary:  var(--ink-600);
-  --text-tertiary:   var(--ink-400);
+  --text-tertiary:   #706658;
   --text-disabled:   var(--ink-300);
   --text-inverse:    var(--ink-50);
   --text-accent:     var(--gold-700);
@@ -25,7 +25,7 @@
   /* ── Borders and fields ─────────────────────────────────────────────────────── */
   --border-ui:         var(--ink-200);
   --control-border:    var(--ink-200);
-  --field-error-text:  var(--vermilion-500);
+  --field-error-text:  oklch(54% 0.19 28.5);
   --border-ui-strong:  var(--ink-300);
   --border-ui-subtle:  var(--ink-100);
   --border-focus:      var(--gold-400);
@@ -79,16 +79,14 @@
      This one is an affordance: a control that will destroy something if
      pressed. Validation and error notices have separate roles.
 
-     `--danger-text` carries the same primitive as `--danger-bg` because the
-     colour is used both as a fill and as ink; the roles differ even where the
-     value does not, and a component asking for the right one is what lets
-     either move later. */
+     Keep the hover fill dark enough for white text. Danger text needs a
+     slightly deeper red than the resting fill on kal’s tinted overlay. */
   --danger-bg:        var(--vermilion-500);
-  --danger-bg-hover:  var(--vermilion-400);
+  --danger-bg-hover:  oklch(58% 0.18 28.5);
   --danger-bg-active: var(--vermilion-600);
   --danger-fg:        #ffffff;
   --danger-accent:    var(--vermilion-200);
-  --danger-text:      var(--vermilion-500);
+  --danger-text:      oklch(54% 0.19 28.5);
 
   --run-passed-bg:     var(--jade-50);
   --run-passed-fg:     var(--jade-800);
@@ -178,9 +176,9 @@
   --text-link-hover:        var(--jade-800);
   --border-focus:           var(--jade-400);
   --border-accent:          var(--jade-300);
-  --action-bg:              var(--jade-500);
-  --action-bg-hover:        var(--jade-400);
-  --action-bg-active:       var(--jade-600);
+  --action-bg:              var(--jade-600);
+  --action-bg-hover:        oklch(53% 0.12 152);
+  --action-bg-active:       var(--jade-700);
   --action-fg:              #ffffff;
   --phase-investigation-bg: var(--jade-50);
   --phase-investigation-fg: var(--jade-800);
@@ -224,9 +222,9 @@
   --text-link-hover:        var(--saffron-800);
   --border-focus:           var(--saffron-400);
   --border-accent:          var(--saffron-300);
-  --action-bg:              var(--saffron-500);
-  --action-bg-hover:        var(--saffron-400);
-  --action-bg-active:       var(--saffron-600);
+  --action-bg:              var(--saffron-400);
+  --action-bg-hover:        var(--saffron-300);
+  --action-bg-active:       oklch(61% 0.16 50);
   --action-fg:              var(--ink-950);
   --phase-investigation-bg: var(--saffron-50);
   --phase-investigation-fg: var(--saffron-800);

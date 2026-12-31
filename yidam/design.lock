@@ -1,6 +1,6 @@
 # The files copied from https://github.com/rigpai/design. Written by
 # `mise run design-update <version>`. Do not edit it, or a file it names.
-version 0.5.0
+version 0.5.1
 ab8c3b460dc0f2c6dfa4e4719d60c634c6daaba4e1a103c2b527afff3524f960  yidam/design/SKILL.md
 2329b65f06001a22f00eb87a8f8e00c226845795e84d1c2dff1b5f856a6c8b96  yidam/design/_adherence.oxlintrc.json
 9f53aa865cc9845a4e023d3d3bb141955d224b8c56d0b57a85e14c64e564952a  yidam/design/assets/favicon.svg
@@ -91,7 +91,7 @@ a429e036d977678cf925f48b212ecf369beb7bcb8886fadfeb82669f142bdef6  yidam/design/g
 c86de0b7b061d894a235265ef6772fe578c5d3b334003e53456987bf0114e03d  yidam/design/guidelines/motion.card.html
 dcd0fb520a2cd67d0f7724cf3646587aab3e5645241e77bc54f9443637f5c68a  yidam/design/guidelines/shadows.card.html
 c99e7c87ad0e76d2ef18821ee0b7816a76aa8f71950d1e4fd6101b452ae080f6  yidam/design/guidelines/spacing.card.html
-2b70cf6a4460c9c7f45aea9e583a2d4ae40d4fa9d2486ff435d99865104dab36  yidam/design/guidelines/themes.card.html
+4f70de0e2168435aabd84bb312a7fd1ee79f8e7fb25f267f1381735c71b03e01  yidam/design/guidelines/themes.card.html
 e1931565ad627bd3f1d43c7e693731cba635fefc52f54f11f7effbf872b61d55  yidam/design/guidelines/type-display.card.html
 542e102519b43644de4fa6e8ba64edcb7313d3f179d0095ec4dbe602fdd67c19  yidam/design/guidelines/type-mono.card.html
 a32e2508056af1e9ae45eded181d832559e266ee7c30e1feda4e792754e42e2c  yidam/design/guidelines/type-scale.card.html
@@ -100,7 +100,7 @@ a32e2508056af1e9ae45eded181d832559e266ee7c30e1feda4e792754e42e2c  yidam/design/g
 549c3bc76074c02c1da1631abb8243ddaf6f49122f51d40678c45e666e3930f3  yidam/design/readme.md
 5c8a4e0d04f0829dcd60dcfbfc23a1513e57ecf12fed1be0ea4934c40d1f6916  yidam/design/styles.css
 b2ed37b4b4983cea19cb8e908c0f5acbb1331a7e3cf3115c55f3ed15e302797c  yidam/design/tokens.css
-9e151b4f62fe58801e8ba1a683632be9663ea7cf6f9f810ad8d420d1046576ad  yidam/design/tokens.json
+91befb0e7c5611e584b281173b38f56f7b044b149ec00c12c2fed71a01501c3a  yidam/design/tokens.json
 ef5427232fbb87d62f0b35e63644b5e0dac3910fb3948367962708313b938a90  yidam/design/tokens/borders.css
 6eb7b45c73426d4ab073716db2c89ca29801a770d71727c0cf69f9b942484f3c  yidam/design/tokens/colors.css
 36b7521205e8db67aabdf11666a655afadc7c0a521fc4af1c65b7765137878b0  yidam/design/tokens/fonts.css
@@ -153,7 +153,7 @@ fc4b2566ccd9714a72c2137f822311cb0131296c83c8ee93848ae6f887969e85  yidam/design/t
 8dc6df3cc7d8da3083c846424fa57c8c0039bc0a68d3654025539541c73c5621  yidam/design/tokens/fonts/spectral/spectral-latin-ext-500-italic.woff2
 747fb031bc07d1d88891efbab9d64ec5106407499fe8eb227c9bc47b3e5f77cd  yidam/design/tokens/fonts/spectral/spectral-latin-ext-500-normal.woff2
 f08f7ab21f127bba7247ac5e0351d03cba1d28514d26f32e772346bdba4520f9  yidam/design/tokens/motion.css
-5adb67aeb8a0c1b443a23d80bdb7d767f8933e74a7d7f5b8b6447388e4a72786  yidam/design/tokens/semantic.css
+25215cf7aa2e3e4d52113368fa7925203d1d78ac014df0cf97e3516e2e9ce929  yidam/design/tokens/semantic.css
 bee0a74d0ef8190941ff27d9e8435e522ec5aa58c791a153a565cd5d89d0255c  yidam/design/tokens/shadows.css
 e57fefc60a6549c8676af377ffc18503e280ea4ed3717b1e64b5df107f5ac508  yidam/design/tokens/spacing.css
 4b4a8de31f937cbd0dabca52d700ac6181650c08485ca83187e09fdebcc97524  yidam/design/tokens/typography.css
