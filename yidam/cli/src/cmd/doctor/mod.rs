@@ -1947,9 +1947,10 @@ mod tests {
         let (read, opened) = answered_from(&tmp);
         assert_eq!(opened, 1, "one corpus for every check");
         let said = |id: &str| read.iter().find(|c| c.id == id).unwrap().detail.clone();
-        // Each of them did read it: these are statements about the files. `regen` is held
-        // only to having answered, because its check mode is one flag for the whole test
-        // process and another test's run can end it.
+        // Each of them did read it: these are statements about the files.
+        let regen = said("regen");
+        assert!(regen.starts_with("1 block(s) stale: "), "{regen}");
+        assert!(regen.ends_with("README.md (status)"), "{regen}");
         assert!(
             said(Check::CATALOG).starts_with("1 of 1"),
             "{}",
@@ -1984,7 +1985,12 @@ mod tests {
         let tmp = repo_read_by_five_checks(
             "Holds <!-- REGEN: yidam count gage -->0<!-- /REGEN --> gage(s).\n",
         );
-        let (_, opened) = answered_from(&tmp);
+        let (read, opened) = answered_from(&tmp);
         assert_eq!(opened, 2, "the run's corpus, and the one `count` consumes");
+        let regen = read.iter().find(|c| c.id == "regen").unwrap();
+        assert_eq!(regen.verdict, Verdict::Fail);
+        let said = &regen.detail;
+        assert!(said.starts_with("1 block(s) stale: "), "{said}");
+        assert!(said.ends_with("README.md (count gage)"), "{said}");
     }
 }

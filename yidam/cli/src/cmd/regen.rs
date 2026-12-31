@@ -276,8 +276,8 @@ pub(crate) fn render_regen_check(r: &RegenReport) -> String {
 /// list. A second list there would be the third list this command exists to have
 /// prevented — see the note above.
 ///
-/// [`crate::regen::begin_check`] is process-global, so this is not reentrant. Nothing calls
-/// it concurrently: both callers are a single command's single pass.
+/// The check is this thread's own, so callers on other threads do not disturb it (#3235). It is
+/// not reentrant on one thread, and nothing calls it so: a generator starts no check.
 ///
 /// `carrier` is the commit the blocks are asked about (RFC-0054 §2.4): `--check` and
 /// `doctor` ask about the one in the checkout, a writer about the commit it is about to make.
@@ -1640,9 +1640,69 @@ fn regen_and_lint_open_one_corpus_each() {
         .unwrap();
     crate::git::Git::new(root).args(["add", "."]).run().unwrap();
     OPENS.set(0);
-    stale_blocks(Some(root), crate::regen::Carrier::Next).unwrap();
+    let stale = stale_blocks(Some(root), crate::regen::Carrier::Next).unwrap();
     assert_eq!(OPENS.get(), 1, "regen");
+    // One node of `example`, and `other` has none, so its `0` is current.
+    let named: Vec<&str> = stale.iter().map(|s| s.generator.as_str()).collect();
+    assert_eq!(named, ["count example"]);
     OPENS.set(0);
     super::lint::run_checks(root, &Default::default());
     assert_eq!(OPENS.get(), 1, "lint");
+}
+
+/// What a stale check found, and what it wrote, is the caller's own while other threads check and
+/// write too (#3235).
+///
+/// The check mode was one flag for the process. The first check to end ended it for every other,
+/// and a generator still to run there wrote its file and recorded nothing.
+#[cfg(test)]
+#[test]
+fn a_check_and_a_refresh_on_other_threads_leave_each_other_alone() {
+    const CHECKS: usize = 5;
+    const ROUNDS: usize = 12;
+    const STALE: &str = "<!-- REGEN: yidam status -->\nstale\n<!-- /REGEN -->\n\
+                         <!-- REGEN: yidam open-questions -->\nstale\n<!-- /REGEN -->\n";
+    let fixture = || {
+        let tmp = tempfile::tempdir().unwrap();
+        crate::git::fixture::init(tmp.path());
+        for (rel, text) in [
+            (".yidam/corpus/example.ont.yml", "class: example\n"),
+            (
+                ".yidam/corpus/example/one.yml",
+                "class: example\nlabel: One\n",
+            ),
+            ("README.md", STALE),
+        ] {
+            crate::git::fixture::write(tmp.path(), rel, text);
+        }
+        tmp
+    };
+    let start = std::sync::Barrier::new(CHECKS + 1);
+    std::thread::scope(|threads| {
+        for _ in 0..CHECKS {
+            threads.spawn(|| {
+                let tmp = fixture();
+                start.wait();
+                for round in 0..ROUNDS {
+                    let found =
+                        stale_blocks(Some(tmp.path()), crate::regen::Carrier::Next).unwrap();
+                    let named: Vec<&str> = found.iter().map(|s| s.generator.as_str()).collect();
+                    assert_eq!(named, ["status", "open-questions"], "round {round}");
+                    let readme = std::fs::read_to_string(tmp.path().join("README.md")).unwrap();
+                    assert_eq!(readme, STALE, "round {round}: a check wrote");
+                }
+            });
+        }
+        threads.spawn(|| {
+            let tmp = fixture();
+            let readme = tmp.path().join("README.md");
+            start.wait();
+            for round in 0..ROUNDS {
+                std::fs::write(&readme, STALE).unwrap();
+                refresh_quietly(tmp.path()).unwrap();
+                let written = std::fs::read_to_string(&readme).unwrap();
+                assert!(!written.contains("stale"), "round {round}: {written}");
+            }
+        });
+    });
 }

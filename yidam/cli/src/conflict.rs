@@ -4,9 +4,10 @@
 //! baseline's two sides come to is [`crate::cmd::lint`]'s. This says which paths are unmerged and
 //! where the hunks are, and it keeps a generator from writing into one nobody has decided (#2538).
 
+use std::cell::RefCell;
+use std::marker::PhantomData;
 use std::ops::Range;
 use std::path::{Path, PathBuf};
-use std::sync::{Mutex, PoisonError};
 
 use anyhow::Context as _;
 
@@ -193,43 +194,42 @@ pub(crate) enum Hold {
     Whole,
 }
 
-/// The files held, by canonical path. A process-global for the reason
-/// [`crate::regen::begin_check`]'s is: `update_file_regen` is the one write point.
-static HELD: Mutex<Vec<(PathBuf, Hold)>> = Mutex::new(Vec::new());
-
-fn held() -> std::sync::MutexGuard<'static, Vec<(PathBuf, Hold)>> {
-    HELD.lock().unwrap_or_else(PoisonError::into_inner)
+thread_local! {
+    /// The files held, by canonical path. Ambient and this thread's own, as `regen`'s check mode
+    /// is: `update_file_regen` is the one write point, and it runs on the caller's thread.
+    static HELD: RefCell<Vec<(PathBuf, Hold)>> = const { RefCell::new(Vec::new()) };
 }
 
-/// Hold `files` until the returned guard is dropped.
+/// Hold `files` on this thread until the returned guard is dropped.
 pub(crate) fn hold(files: Vec<(PathBuf, Hold)>) -> Held {
-    *held() = files
-        .into_iter()
-        .map(|(path, hold)| (path.canonicalize().unwrap_or(path), hold))
-        .collect();
-    Held
+    HELD.set(
+        files
+            .into_iter()
+            .map(|(path, hold)| (path.canonicalize().unwrap_or(path), hold))
+            .collect(),
+    );
+    Held(PhantomData)
 }
 
 #[must_use = "the files are held until this is dropped"]
-pub(crate) struct Held;
+pub(crate) struct Held(PhantomData<*const ()>);
 
 impl Drop for Held {
     fn drop(&mut self) {
-        held().clear();
+        HELD.set(Vec::new());
     }
 }
 
 /// `write` applied to the text of `path`, leaving alone whatever is held there.
 pub(crate) fn respecting(path: &Path, text: &str, write: impl FnOnce(&str) -> String) -> String {
-    let hold = {
-        let held = held();
+    let hold = HELD.with_borrow(|held| {
         if held.is_empty() {
             None
         } else {
             let path = path.canonicalize().unwrap_or_else(|_| path.to_path_buf());
             held.iter().find(|(p, _)| *p == path).map(|(_, h)| *h)
         }
-    };
+    });
     match hold {
         None => write(text),
         Some(Hold::Hunks) => around(text, write),
