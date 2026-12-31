@@ -338,6 +338,7 @@ fn detail_needle(detail: &str) -> Option<&str> {
 /// because which entry a finding took is not asked, only whether it took one.
 fn baselined_flags(check: &Check, held: &Baseline) -> Vec<bool> {
     baseline::pair(check, held.entries(check.id), &[])
+        .found
         .into_iter()
         .map(|(_, taken)| taken.is_some())
         .collect()

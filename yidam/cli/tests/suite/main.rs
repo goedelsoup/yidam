@@ -158,6 +158,7 @@ mod projection;
 mod propose;
 mod query_goldens;
 mod query_history;
+mod quotation_undecided;
 // Runs the re-vendor task, a POSIX shell script, over a stub `yidam`.
 #[cfg(unix)]
 mod re_vendor_pin;

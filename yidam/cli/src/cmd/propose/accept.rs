@@ -393,7 +393,7 @@ struct Moved {
 fn judged(checks: &[Check], baseline: &baseline::Baseline, commits: &[String]) -> Vec<Said> {
     let mut out = Vec::new();
     for c in checks {
-        for (v, taken) in baseline::pair(c, baseline.entries(c.id), commits) {
+        for (v, taken) in baseline::pair(c, baseline.entries(c.id), commits).found {
             let stands = match taken.map(|(_, e)| e.clone()) {
                 Some(e) if baseline.out_of_time(&e, commits).is_some() => Stands::Expired(e),
                 Some(e) => Stands::Held(e),

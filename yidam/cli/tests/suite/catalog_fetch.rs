@@ -1913,3 +1913,46 @@ fn what_cannot_be_read_supersedes() {
     Refetched::new("text/xml", "", b"<a><b>x</a>", b"<a><b >x</a>").supersedes();
     Refetched::new("text/csv", "", b"a,b\n1,2\n", b"a,b\r\n1,2\r\n").supersedes();
 }
+
+impl Refetched {
+    /// What lint says of `quoting`'s one quotation of the entry, which pins no artifact.
+    fn unpinned(&self, span: &str) -> Vec<String> {
+        let corpus = self.s.root().join(".yidam/corpus");
+        std::fs::create_dir_all(corpus.join("excerpt")).unwrap();
+        std::fs::write(
+            corpus.join("excerpt.ont.yml"),
+            "class: excerpt\nlabel: Excerpt\ndescription: Words of a page.\nproperties:\n  \
+             - name: words\n    type: quotation\n    description: As the page has them.\n",
+        )
+        .unwrap();
+        std::fs::write(
+            corpus.join("excerpt/hydrants.yml"),
+            format!(
+                "class: excerpt\nlabel: Hydrants\ndescription: What it counts.\nproperties:\n  \
+                 words:\n    of: loopback-paper\n    span: {span}\n"
+            ),
+        )
+        .unwrap();
+        let r = self.s.run(&["lint", "--format", "json"]);
+        let report: serde_json::Value = serde_json::from_str(&r.stdout).unwrap();
+        let checks = report["checks"].as_array().unwrap().iter();
+        checks
+            .filter(|c| c["id"].as_str().unwrap().starts_with("quotation-"))
+            .filter(|c| !c["violations"].as_array().unwrap().is_empty())
+            .map(|c| c["id"].as_str().unwrap().to_string())
+            .collect()
+    }
+}
+
+/// A re-fetch that changed a nonce left one edition, so the quotation still says which it means.
+/// One that changed a sentence left two (#3354).
+#[test]
+fn an_unpinned_quotation_outlives_a_re_fetch_that_reads_the_same() {
+    let (a, b) = (page("n1", "Four hydrants."), page("n2", "Four hydrants."));
+    let r = Refetched::new("text/html", "", &a, &b);
+    assert!(r.unpinned("Four hydrants").is_empty());
+    assert_eq!(r.unpinned("Five hydrants"), ["quotation-span-drift"]);
+
+    let r = Refetched::new("text/html", "", &a, &page("n2", "Five hydrants."));
+    assert_eq!(r.unpinned("Four hydrants"), ["quotation-unresolved"]);
+}

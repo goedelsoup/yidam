@@ -13,6 +13,10 @@
 //! **A violation neither side recorded is not written.** The run that follows reports it as
 //! introduced, as it would on any other commit.
 //!
+//! **An entry this machine cannot decide is kept** while what it is about is still there. The
+//! merge may run where the vault cache is empty, and no run there can say whether a baselined
+//! drift still occurs (#3354).
+//!
 //! **What a person wrote is not chosen between.** Two notes are both kept. Where the sides
 //! differ on `expire_after`, `expire_record` or the argument block, only that stays in
 //! conflict, over entries already merged.
@@ -24,7 +28,7 @@ use std::path::Path;
 use anyhow::{bail, Context, Result};
 
 use super::baseline::{self, Baseline, Entry, RELATIVE};
-use super::model::Check;
+use super::model::{Check, Undecided};
 use crate::conflict;
 use crate::git::Git;
 
@@ -135,10 +139,12 @@ impl Pair {
     }
 
     fn says(&self, detail: &str) -> bool {
-        [&self.ours, &self.theirs]
-            .into_iter()
-            .flatten()
-            .any(|e| e.detail == detail)
+        self.words().any(|w| w == detail)
+    }
+
+    fn words(&self) -> impl Iterator<Item = &str> {
+        let sides = [&self.ours, &self.theirs].into_iter().flatten();
+        sides.map(|e| e.detail.as_str())
     }
 
     /// Take the other side from `other`, where this one lacks it.
@@ -296,7 +302,8 @@ pub(super) fn merge(
             .collect();
 
         let mut waiting = pairs(ours, theirs, false);
-        let mut kept: Vec<(Pair, &str)> = Vec::new();
+        // With the message its violation has now, or none where it was not decided.
+        let mut kept: Vec<(Pair, Option<&str>)> = Vec::new();
         let mut unmatched: Vec<(&str, &str)> = Vec::new();
         for v in checks
             .iter()
@@ -307,9 +314,26 @@ pub(super) fn merge(
                 .iter()
                 .position(|p| p.node() == v.node && p.says(&v.detail))
             {
-                Some(i) => kept.push((waiting.remove(i), &v.detail)),
+                Some(i) => kept.push((waiting.remove(i), Some(&v.detail))),
                 None => unmatched.push((&v.node, &v.detail)),
             }
+        }
+        // In [`baseline::pair`]'s order, and for its reasons.
+        let ran = checks.iter().filter(|c| c.id == id);
+        let mut undecided: Vec<&Undecided> = ran.flat_map(|c| &c.undecided).collect();
+        let mut keep = |waiting: &mut Vec<Pair>,
+                        kept: &mut Vec<(Pair, Option<&str>)>,
+                        is: &dyn Fn(&Undecided, &Pair) -> bool| {
+            undecided.retain(|u| {
+                let at = waiting.iter().position(|p| p.node() == u.node && is(u, p));
+                kept.extend(at.map(|i| (waiting.remove(i), None)));
+                at.is_none()
+            });
+        };
+        for phrase in 0..Undecided::PHRASES {
+            keep(&mut waiting, &mut kept, &|u, p| {
+                p.words().any(|w| u.is_about(w, phrase))
+            });
         }
         for (node, detail) in unmatched {
             let have = kept.iter().filter(|(p, _)| p.node() == node).count();
@@ -317,9 +341,27 @@ pub(super) fn merge(
                 continue;
             }
             if let Some(i) = waiting.iter().position(|p| p.node() == node) {
-                kept.push((waiting.remove(i), detail));
+                kept.push((waiting.remove(i), Some(detail)));
             }
         }
+        keep(&mut waiting, &mut kept, &|_, p| {
+            p.words().all(|w| w.trim().is_empty())
+        });
+        // A side that removed the entry of one that is undecided here could decide it, so it
+        // stays removed, as in [`carry`].
+        let mut base = sides.base.as_ref().map(|b| b.entries(id).to_vec());
+        kept.retain(|(pair, detail)| {
+            let one_sided = pair.ours.is_none() || pair.theirs.is_none();
+            let mut was_there = || {
+                let base = pair.either().zip(base.as_mut());
+                base.is_some_and(|(e, base)| take(base, e, false).is_some())
+            };
+            let removed = detail.is_none() && one_sided && was_there();
+            if removed {
+                out.drop_entry(id, pair);
+            }
+            !removed
+        });
         // One violation the sides word differently: the other side's entry is still about it.
         for mut left in waiting {
             let absorbed = kept
@@ -330,7 +372,7 @@ pub(super) fn merge(
             }
         }
         for (pair, detail) in &kept {
-            out.keep(id, pair, pair.merged(Some(detail), &older));
+            out.keep(id, pair, pair.merged(*detail, &older));
         }
     }
     for entries in out.violations.values_mut() {

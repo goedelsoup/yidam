@@ -183,3 +183,20 @@ Since [RFC-0091](0091-a-verified-claim-rests-on-a-decision-record.md), `verified
 reads one thing more. A node that links or names a decision record this corpus holds is not
 reported. The record is not added to the count, so the other three readers are unchanged. A
 quotation's `of:` names a catalog entry and never a decision record.
+
+## Amendment — an unchecked quotation keeps its baseline entry, and one edition needs no pin (2026-12-31)
+
+*Three checks, one partition* reports a quotation whose bytes are not here as
+`quotation-unchecked`. The lint baseline read the same run as saying that a baselined
+`quotation-span-drift` was gone. So one committed baseline could not pass both where the bytes
+are and on a runner without them, and `yidam lint --bless` on the runner deleted the entry.
+
+Since #3354 the check says which quotations it could not decide, and the baseline keeps an entry
+about one of them. `propose` retires no question about one. An entry is matched to its quotation
+by the words it quotes. An entry whose words the node no longer quotes is stale on every machine.
+
+*The pin is required exactly where there is a choice* says that `sha256:` is required when the
+entry holds more than one artifact. [RFC-0048](0048-source-packs.md) later let a re-fetch record
+bytes that changed with text that did not, in `same_text_as:`. Such a record is no second
+revision. An entry whose later records each read the same as the one before needs no pin, and
+lint reads its first artifact.

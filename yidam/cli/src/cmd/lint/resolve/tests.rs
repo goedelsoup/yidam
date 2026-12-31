@@ -165,6 +165,45 @@ fn an_unasked_check_keeps_what_neither_side_removed() {
     );
 }
 
+/// The check ran and could not decide one subject, so its entry is kept from whichever side
+/// recorded it. With the ancestor to show that a side removed it, it stays removed (#3354).
+#[test]
+fn an_undecided_entry_is_kept_unless_a_side_removed_it() {
+    let words = |span: &str| format!("quoting `memo`: \"{span}\" is not in artifact 0604…");
+    let own = entry("n", &words("x"), "1", "why");
+    let fixed = entry("n", &words("y"), "2", "");
+    let undecided = Undecided {
+        node: "n".into(),
+        says: [
+            "quoting `memo`: \"x\" is not in".into(),
+            "\"x\" is not in".into(),
+        ],
+    };
+    let run = |s: &Sides, found: &[(&str, &str)]| {
+        let ran = check("c", found).leaving(vec![undecided.clone()]);
+        let mut m = merge(s, &[ran], &[], |a, b| a < b);
+        (m.violations.remove("c").unwrap_or_default(), m.dropped)
+    };
+    let gone = || vec![("c".to_string(), "n".to_string())];
+
+    let mut s = sides(std::slice::from_ref(&own), &[]);
+    assert_eq!(run(&s, &[]), (vec![own.clone()], vec![]));
+    s.base = Some(baseline("c", std::slice::from_ref(&own)));
+    assert_eq!(run(&s, &[]), (vec![], gone()));
+
+    // Both sides hold it, and one a finding that is fixed.
+    let s = sides(&[own.clone(), fixed.clone()], &[own.clone(), fixed]);
+    assert_eq!(run(&s, &[]), (vec![own.clone()], gone()));
+
+    // A finding neither side recorded does not take it.
+    let s = sides(std::slice::from_ref(&own), &[]);
+    assert_eq!(run(&s, &[("n", "introduced")]).0, [own]);
+
+    let silent = entry("n", "", "1", "by hand");
+    let s = sides(std::slice::from_ref(&silent), &[]);
+    assert_eq!(run(&s, &[]).0, [silent]);
+}
+
 /// Both keys are quoted as the parser reads them, and a record named like a number survives.
 #[test]
 fn a_clock_in_conflict_reads_back_from_either_side() {

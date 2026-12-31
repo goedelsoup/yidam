@@ -47,6 +47,16 @@
 //! question no build asks any more, its entries really are stale, and they still gate.
 //! The caller draws the line by passing only ids it knows and did not ask; `diff` never
 //! guesses which of the two an unfamiliar id is.
+//!
+//! # Nor is a finding this machine could not decide
+//!
+//! `quotation-span-drift` runs everywhere and can decide a quotation only where the document's
+//! bytes are in the vault cache. A check says which subjects it left undecided
+//! ([`Check::undecided`]), and an entry about one of them is **kept**, by the gate and by a
+//! blessing alike (#3354). By the entry and not by the check: beside it, on the same node, a
+//! finding that was fixed is still stale and a new one still fails. That takes the entry's words,
+//! since a node can hold a quotation that was checked and one that was not. An entry whose words
+//! are about neither is stale.
 
 use std::cmp::Reverse;
 use std::collections::BTreeMap;
@@ -55,7 +65,7 @@ use std::path::{Path, PathBuf};
 use anyhow::{Context, Result};
 use serde::{Deserialize, Serialize};
 
-use super::model::{Check, Violation};
+use super::model::{Check, Undecided, Violation};
 
 const HEADER: &str = "\
 # Known error-severity lint violations — this corpus's inherited debt.
@@ -381,7 +391,8 @@ impl Baseline {
     /// Findings are paired with `previous`'s entries by [`pair`], as the gate pairs them, so a
     /// blessing cannot move a clock or a note between two findings on a node, nor keep a newer
     /// entry in place of one that ran out (#2846). A node's entries stay in the order the file
-    /// had them, and a new one goes after them.
+    /// had them, and a new one goes after them. One about something a check left undecided stays
+    /// as it stands, for the reason an unasked check's does (#3354).
     pub fn blessed(
         checks: &[Check],
         previous: &Self,
@@ -402,7 +413,10 @@ impl Baseline {
             // them — or, for a check whose base severity is Error, all of them.
             //
             let held = previous.entries(check.id);
-            let mut entries: Vec<(usize, Entry)> = pair(check, held, corpus_commits)
+            let pairs = pair(check, held, corpus_commits);
+            let kept = pairs.kept.into_iter().map(|(at, e)| (at, e.clone()));
+            let mut entries: Vec<(usize, Entry)> = pairs
+                .found
                 .into_iter()
                 .filter(|(v, _)| check.gates(v))
                 .map(|(v, carried)| {
@@ -418,6 +432,7 @@ impl Baseline {
                     };
                     (at, entry)
                 })
+                .chain(kept)
                 .collect();
             if entries.is_empty() {
                 continue;
@@ -463,46 +478,80 @@ impl Baseline {
     }
 }
 
-/// Each of `check`'s findings, and the entry of `held` it is paired with, by its place there.
-/// One that does not gate has none.
+/// What became of one check's baseline entries, each by its place in the file.
+#[derive(Debug)]
+pub struct Pairs<'a> {
+    /// Each of the check's findings, and the entry it is paired with. One that does not gate has
+    /// none.
+    pub found: Vec<(&'a Violation, Option<(usize, &'a Entry)>)>,
+    /// The entries about something the check could not decide on this machine.
+    pub kept: Vec<(usize, &'a Entry)>,
+}
+
+/// The entries no finding has taken yet, by node and oldest first.
+type Left<'a> = BTreeMap<&'a str, Vec<(usize, &'a Entry)>>;
+
+/// Take the first entry of `node` that `is` holds of.
+fn take<'a>(
+    left: &mut Left<'a>,
+    node: &str,
+    is: impl Fn(&Entry) -> bool,
+) -> Option<(usize, &'a Entry)> {
+    let entries = left.get_mut(node)?;
+    let at = entries.iter().position(|(_, e)| is(e))?;
+    Some(entries.remove(at))
+}
+
+/// Pair `check`'s findings with the entries of `held`.
 ///
 /// The one rule for which entry is a finding's own, read by the gate, a blessing and the
 /// reports. Per node:
 ///
 /// 1. A finding takes an entry that quotes its message.
-/// 2. A finding still without one takes the oldest entry left, whatever it quotes.
+/// 2. Something the check could not decide keeps an entry that is about it. One each, as a
+///    finding takes one.
+/// 3. A finding still without one takes the oldest entry left, whatever it quotes.
 ///
 /// The first keeps two findings on a node apart, so repairing the one whose entry ran out
-/// leaves the other its own clock. The second is what makes a reworded message no change, and
-/// it takes the oldest so that a newer entry cannot hide that an older one ran out (#2846).
-/// How many findings are paired never depends on the messages, only on the counts.
-pub fn pair<'a>(
-    check: &'a Check,
-    held: &'a [Entry],
-    corpus_commits: &[String],
-) -> Vec<(&'a Violation, Option<(usize, &'a Entry)>)> {
-    let mut left: BTreeMap<&str, Vec<(usize, &Entry)>> = BTreeMap::new();
+/// leaves the other its own clock. The second comes before the third, or a new finding would be
+/// forgiven by the entry of one nobody could look at (#3354). An entry with no words can be about
+/// anything on its node, so what is undecided keeps it only once no finding is left to take it.
+/// The third is what makes a reworded message no change, and it takes the oldest so that a newer
+/// entry cannot hide that an older one ran out (#2846).
+/// Where a check decided everything, how many findings are paired depends on the counts alone
+/// and never on the messages.
+pub fn pair<'a>(check: &'a Check, held: &'a [Entry], corpus_commits: &[String]) -> Pairs<'a> {
+    let mut left = Left::new();
     for (at, e) in held.iter().enumerate() {
         left.entry(&e.node).or_default().push((at, e));
     }
     for entries in left.values_mut() {
         entries.sort_by_cached_key(|(_, e)| Reverse(age(e, corpus_commits)));
     }
-    let mut out: Vec<_> = check.violations.iter().map(|v| (v, None)).collect();
-    for quoted in [true, false] {
-        for (v, taken) in out.iter_mut().filter(|(v, _)| check.gates(v)) {
-            let Some(entries) = left.get_mut(v.node.as_str()) else {
-                continue;
-            };
-            if taken.is_none() {
-                *taken = entries
-                    .iter()
-                    .position(|(_, e)| !quoted || e.detail == v.detail)
-                    .map(|i| entries.remove(i));
-            }
+    let mut found: Vec<_> = check.violations.iter().map(|v| (v, None)).collect();
+    let mut kept = Vec::new();
+    let mut undecided: Vec<&Undecided> = check.undecided.iter().collect();
+    let mut keep = |left: &mut Left<'a>, is: &dyn Fn(&Undecided, &Entry) -> bool| {
+        undecided.retain(|u| {
+            let taken = take(left, &u.node, |e| is(u, e));
+            kept.extend(taken);
+            taken.is_none()
+        });
+    };
+    let gating = |(v, _): &&mut (&Violation, _)| check.gates(v);
+    for (v, taken) in found.iter_mut().filter(gating) {
+        *taken = take(&mut left, &v.node, |e| e.detail == v.detail);
+    }
+    for phrase in 0..Undecided::PHRASES {
+        keep(&mut left, &|u, e| u.is_about(&e.detail, phrase));
+    }
+    for (v, taken) in found.iter_mut().filter(gating) {
+        if taken.is_none() {
+            *taken = take(&mut left, &v.node, |_| true);
         }
     }
-    out
+    keep(&mut left, &|_, e| e.detail.trim().is_empty());
+    Pairs { found, kept }
 }
 
 /// How many corpus-touching commits `entry` has stood for. `None` where its clock cannot be
@@ -545,6 +594,9 @@ pub struct Diff {
     /// Listed so a report can say which entries it did not compare, and which check would
     /// have to be asked to compare them (#1114).
     pub carried: Vec<(String, String)>,
+    /// Baseline entries about something a check ran and could not decide here, left as they
+    /// stand for the same reason (#3354).
+    pub undecided: Vec<(String, String)>,
     /// Entries that have outlived the declared expiry and no longer forgive.
     ///
     /// Reported separately from [`Self::introduced`] rather than folded into it, though
@@ -775,6 +827,9 @@ pub(super) fn diff(
 /// the question, not because the answer changed (#1114). Pass only ids the roster knows —
 /// an id it no longer has is not on the list, and its entries resolve as stale.
 ///
+/// An entry about something a check that ran could not decide is [`Diff::undecided`], and is not
+/// aged: nothing here says that its finding still occurs.
+///
 /// The argument is left [`Argument::Unset`]: reading it needs the repository, which
 /// [`gate`] has.
 fn compare(
@@ -796,7 +851,14 @@ fn compare(
 
     for check in checks {
         let pairs = pair(check, baseline.entries(check.id), corpus_commits);
-        for (v, taken) in pairs.into_iter().filter(|(v, _)| check.gates(v)) {
+        for (at, entry) in pairs.kept {
+            out.undecided
+                .push((check.id.to_string(), entry.node.clone()));
+            if let Some(entries) = remaining.get_mut(check.id) {
+                entries[at] = None;
+            }
+        }
+        for (v, taken) in pairs.found.into_iter().filter(|(v, _)| check.gates(v)) {
             let Some((at, entry)) = taken else {
                 out.introduced.push(Introduced {
                     check: check.id.to_string(),
@@ -841,6 +903,7 @@ fn compare(
         .sort_by(|a, b| (&a.check, &a.node).cmp(&(&b.check, &b.node)));
     out.resolved.sort();
     out.carried.sort();
+    out.undecided.sort();
     out.expired
         .sort_by(|a, b| (&a.check, &a.node).cmp(&(&b.check, &b.node)));
     out
@@ -920,6 +983,110 @@ mod tests {
         );
         assert_eq!(d.resolved, vec![("dangling-edge".into(), "a.yml".into())]);
         assert!(!d.is_clean(), "a stale baseline must not pass");
+    }
+
+    fn undecided(node: &str, of: &str, span: &str) -> Undecided {
+        Undecided {
+            node: node.into(),
+            says: [
+                format!("quoting `{of}`: \"{span}\" is not in"),
+                format!("\"{span}\" is not in"),
+            ],
+        }
+    }
+
+    fn quoted(of: &str, span: &str) -> String {
+        format!("`anchors` quoting `{of}`: \"{span}\" is not in artifact 0604f8c42fed…")
+    }
+
+    fn worded(details: &[&str]) -> Baseline {
+        let entry = |d: &&str| Entry {
+            node: "n".into(),
+            detail: d.to_string(),
+            ..Entry::default()
+        };
+        Baseline {
+            violations: BTreeMap::from([("c".into(), details.iter().map(entry).collect())]),
+            ..Baseline::default()
+        }
+    }
+
+    /// `(introduced, resolved, undecided)` by count, and the words a blessing leaves.
+    fn outcome(check: Check, held: &Baseline) -> ((usize, usize, usize), Vec<String>) {
+        let checks = [check];
+        let d = diff(&checks, held, &[], &[]);
+        let b = Baseline::from_checks(&checks, held, "", &[]);
+        let left = b.entries("c").iter().map(|e| e.detail.clone()).collect();
+        let counts = (d.introduced.len(), d.resolved.len(), d.undecided.len());
+        (counts, left)
+    }
+
+    /// An entry is kept by what it is about, whatever measured part of its words has moved on:
+    /// the digest it names, or the name its catalog entry had (#3354).
+    #[test]
+    fn an_undecided_subject_keeps_the_entry_that_is_about_it() {
+        let check = || err_check("c", &[]).leaving(vec![undecided("n", "memo", "x")]);
+        for (words, kept) in [
+            (quoted("memo", "x"), true),
+            (quoted("renamed", "x"), true),
+            (quoted("memo", "y"), false),
+            // Written by hand, with nothing to say which finding it is.
+            (String::new(), true),
+        ] {
+            let (counts, left) = outcome(check(), &worded(&[&words]));
+            assert_eq!(
+                counts,
+                (0, usize::from(!kept), usize::from(kept)),
+                "{words}"
+            );
+            assert_eq!(left.len(), usize::from(kept), "{words}");
+        }
+        let elsewhere = err_check("c", &[]).leaving(vec![undecided("m", "memo", "x")]);
+        let held = worded(&[&quoted("memo", "x")]);
+        assert_eq!(outcome(elsewhere, &held).0, (0, 1, 0), "another node");
+    }
+
+    /// One each, as a finding takes one. The entry naming the same document goes first.
+    #[test]
+    fn an_undecided_subject_keeps_one_entry() {
+        let (a, b) = (quoted("other", "x"), quoted("memo", "x"));
+        let check = err_check("c", &[]).leaving(vec![undecided("n", "memo", "x")]);
+        assert_eq!(outcome(check, &worded(&[&a, &b])), ((0, 1, 1), vec![b]));
+    }
+
+    /// A finding takes the entry with its words, then what is undecided keeps its own, and only
+    /// then does a finding in new words take what is left.
+    #[test]
+    fn a_finding_does_not_take_the_entry_of_an_undecided_subject() {
+        let found = |words: &str| {
+            let v = vec![Violation::new("n", words)];
+            Check::unregistered("c", "t", Severity::Error, "r", v)
+                .leaving(vec![undecided("n", "memo", "x")])
+        };
+        let own = quoted("memo", "x");
+        let (counts, left) = outcome(found("new"), &worded(&[&own]));
+        assert_eq!(counts, (1, 0, 1));
+        assert_eq!(left, [own.clone(), "new".into()]);
+
+        let (counts, left) = outcome(found("new"), &worded(&["reworded", &own]));
+        assert_eq!(counts, (0, 0, 1));
+        assert_eq!(left, ["new".to_string(), own]);
+
+        // One entry with no words, and a finding that is there to be about.
+        assert_eq!(outcome(found("new"), &worded(&[""])).0, (0, 0, 0));
+    }
+
+    /// Past its time, and nothing here says that its finding still occurs.
+    #[test]
+    fn an_undecided_entry_is_not_aged() {
+        let mut held = worded(&[&quoted("memo", "x")]);
+        held.expire_after = Some(1);
+        held.violations.get_mut("c").unwrap()[0].since = Some("c1".into());
+        let commits: Vec<String> = ["c1", "c2", "c3"].map(String::from).to_vec();
+        let check = err_check("c", &[]).leaving(vec![undecided("n", "memo", "x")]);
+        let d = diff(&[check], &held, &commits, &[]);
+        assert!(d.is_clean(), "{d:?}");
+        assert_eq!(d.undecided.len(), 1);
     }
 
     /// A check nobody asked has no news about its entries. They are carried — listed, so the

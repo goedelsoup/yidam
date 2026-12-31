@@ -1291,21 +1291,34 @@ fn clean_line(all: &[Check]) -> String {
     }
 }
 
-/// One line naming the baseline entries this run did not compare, or nothing.
+/// One line naming the baseline entries under a check this run did not ask, where there are any.
 ///
 /// A gate that stays green over entries it never looked at owes the reader the list, and the
 /// check to ask for — `--commits`, or a build with the feature — is the id in brackets.
-fn carried_line(d: &baseline::Diff) -> Option<String> {
-    if d.carried.is_empty() {
-        return None;
-    }
-    let mut ids: Vec<&str> = d.carried.iter().map(|(id, _)| id.as_str()).collect();
-    ids.dedup();
-    Some(format!(
-        "lint: {} baseline entry(ies) carried, not compared — this run did not ask: {}",
-        d.carried.len(),
-        ids.join(", ")
-    ))
+///
+/// Beside it, the ones it asked about and could not decide on this machine. The findings of
+/// `quotation-unchecked` say why, one quotation at a time (#3354).
+fn carried_lines(d: &baseline::Diff) -> Vec<String> {
+    let line = |entries: &[(String, String)], said: &str| {
+        let mut ids: Vec<&str> = entries.iter().map(|(id, _)| id.as_str()).collect();
+        ids.dedup();
+        (!ids.is_empty()).then(|| {
+            format!(
+                "lint: {} baseline entry(ies) {said}: {}",
+                entries.len(),
+                ids.join(", ")
+            )
+        })
+    };
+    let lines = [
+        line(&d.carried, "carried, not compared — this run did not ask"),
+        line(
+            &d.undecided,
+            "kept, not compared — this machine cannot decide them, and quotation-unchecked \
+             says why",
+        ),
+    ];
+    lines.into_iter().flatten().collect()
 }
 
 /// Refuse the four files [`run_checks`] reads as empty when they do not load.
@@ -1429,6 +1442,16 @@ pub fn lint(root: Option<&std::path::Path>, opts: Options) -> Result<()> {
                 "{carried} of them carried from the previous baseline, under checks this run did not ask"
             );
         }
+        let kept: usize = all
+            .iter()
+            .map(|c| baseline::pair(c, b.entries(c.id), &[]).kept.len())
+            .sum();
+        if kept > 0 {
+            println!(
+                "{kept} of them kept from the previous baseline, because this machine cannot \
+                 decide them — quotation-unchecked says why"
+            );
+        }
         println!(
             "this records the corpus's current state as its inherited debt — it does not fix it"
         );
@@ -1457,7 +1480,7 @@ pub fn lint(root: Option<&std::path::Path>, opts: Options) -> Result<()> {
 
     if d.is_clean() {
         println!("{}", clean_line(&all));
-        if let Some(line) = carried_line(&d) {
+        for line in carried_lines(&d) {
             println!("{line}");
         }
         if let Some(line) = d.argument.line() {
@@ -1465,7 +1488,7 @@ pub fn lint(root: Option<&std::path::Path>, opts: Options) -> Result<()> {
         }
         return Ok(());
     }
-    if let Some(line) = carried_line(&d) {
+    for line in carried_lines(&d) {
         crate::stderr::log_line!("\n{line}");
     }
     if let Some(line) = d.argument.line() {
