@@ -327,7 +327,7 @@ fn evolution_or_stem(declared: String, path: &Path) -> String {
 /// would silently drop the other, and dropping it here reads downstream as *no seat executed
 /// this* — which is the finding the field exists to make, so it must not be producible by a
 /// parser.
-fn parse_resolution(text: &str) -> RecordHead {
+pub(super) fn parse_resolution(text: &str) -> RecordHead {
     let Ok(Some(split)) = crate::parse::split_frontmatter(text.trim_start()) else {
         return RecordHead::default();
     };
