@@ -356,15 +356,22 @@ is short and transcribed so a reader can compare it to `markers.rs`.
   not as a raw substring.
 
 `sangha.dfy` models two parts of Article III and claim membership under Article V.
-The synthesizer supplies pairs of conflicting claims from participating positions.
-Silence alone creates no tension. Keeping exactly one side resolves a pair in this
-model. Keeping both or dropping both requires an open question for that pair.
+The synthesizer judges which claims conflict. `JudgementsGrounded` requires
+distinct claims held by different participating electors. Silence alone creates
+no tension.
+
+Each judged pair must have either an open question or a recorded settlement.
+Following [protocol step 5](../../sadhana/sangha/PROTOCOL.md), choosing one side
+still requires a question. This model represents a settlement by mapping the
+pair to a claim that replaces both sides in the evolution. Article V requires
+an elector to have held that claim. The synthesizer judges whether it reconciles
+the disagreement. Questions and settlements may refer only to judged pairs.
 
 `UnionSynthesis` keeps every claim and opens a question for every supplied pair.
 `UnionSynthesisArticleIII` proves both tip coverage and coverage of unresolved
 tensions. `UnionSynthesisArticleV` proves that an elector held each synthesized
 claim, comparing exact text. Questions are separate from claims.
-`UnionSynthesisIsSound` combines these checks. `QuestionlessUnionFails` shows
+`UnionSynthesisIsSound` combines these checks for grounded judgements. `QuestionlessUnionFails` shows
 why recording every tip alone is insufficient, and `SilenceNeedsNoQuestion`
 covers a claim held by only one of two positions with no conflict judgement.
 The model does not check question links or history preservation.
