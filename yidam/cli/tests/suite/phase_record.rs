@@ -2746,30 +2746,46 @@ fn a_committed_count_is_refreshed_once_the_untracked_file_is_gone() {
     f.ok(&["regen", "--check"]);
 }
 
-/// A node git ignores is counted like any other, and is named, in a block that is committed and in
-/// one that is not.
+/// A node git ignores is in no block, so it stands in the way of nothing (#3232).
 #[test]
-fn settle_names_an_ignored_node_that_a_block_counts() {
+fn settle_has_nothing_to_say_of_an_ignored_node() {
     const NODE: &str = ".yidam/corpus/concept/extra.yml";
     let f = with_current_block();
-    put(&f, ".git/info/exclude", &format!("{NODE}\n.yidam/tonpa/\n"));
+    put(&f, ".git/info/exclude", &format!("{NODE}\n"));
     put(&f, NODE, "class: concept\nname: extra\n");
-    put(&f, ".yidam/tonpa/dep/a.md", "Installed.\n");
-    for args in [&["phase", "settle"][..], &["regen", "--commit"]] {
-        let report = f.json(&["phase", "settle"]);
-        assert_eq!(reasons(&report), ["blocks-read-uncommitted"], "{report}");
-        assert_eq!(report["regen"]["dirty"], serde_json::json!([NODE]));
-        f.ok(args);
+    f.ok(&["regen", "--check"]);
+    let report = f.json(&["phase", "settle", "--merge"]);
+    assert_eq!(report["regen"]["dirty"], serde_json::json!([]), "{report}");
+    assert!(report["merged"].is_object(), "{report}");
+    holds_in_a_clone(&f, "main");
+}
+
+/// A commit may still hold a count of one, made before the rule was or by an older `yidam`. That
+/// block is stale here as it is in a clone, and `settle` refreshes it.
+#[test]
+fn settle_refreshes_a_committed_count_of_an_ignored_file() {
+    const NODE: &str = ".yidam/corpus/concept/extra.yml";
+    let f = with_current_block();
+    put(&f, NODE, "class: concept\nname: extra\n");
+    f.ok(&["regen", "--commit"]);
+    let g = with_a_package();
+    for (f, ignored, block) in [
+        (f, NODE, "README.md"),
+        (g, "packages/web/", "packages/README.md"),
+    ] {
+        put(&f, ".git/info/exclude", &format!("{ignored}\n"));
+        assert_eq!(git(&f.root(), &["status", "--porcelain"]).trim(), "");
+        let report = f.json(&["phase", "settle", "--merge"]);
+        assert_eq!(report["regen"]["staged"], serde_json::json!([block]));
+        f.ok(&["regen", "--check"]);
+        holds_in_a_clone(&f, "main");
     }
-    let report = f.json(&["phase", "settle"]);
-    assert_eq!(reasons(&report), ["blocks-read-uncommitted"], "{report}");
-    refuses_to_merge(&f, NODE);
 }
 
 /// A committed count is held to the commit, whatever lies in the checkout and however it is hidden:
-/// a manifest git ignores, one in an untracked repository, and one git quotes the name of. The
-/// first two are no file `settle` lists, so it says it cannot tell which. Nothing else is here to
-/// give the wrong count away (#2919).
+/// a manifest in an untracked repository, and one git quotes the name of. The first is no file
+/// `settle` lists, so it says it cannot tell which. Nothing else is here to give the wrong count
+/// away (#2919).
 #[test]
 fn settle_refuses_a_committed_count_whatever_hides_the_file() {
     const INDEX: &str = "packages/README.md";
@@ -2782,17 +2798,6 @@ fn settle_refuses_a_committed_count_whatever_hides_the_file() {
         assert!(text.contains("Not ready to settle"), "{text}");
         assert!(!text.contains("Ready.") && !text.contains("git merge"));
     };
-    let unexplained = |f: &Fixture| {
-        refuses(f, serde_json::json!([]));
-        let stderr = refuses_to_merge(f, INDEX);
-        assert!(stderr.contains("cannot tell which"), "{stderr}");
-    };
-
-    let f = with_a_package();
-    put(&f, ".git/info/exclude", "packages/web/\n");
-    assert_eq!(git(&f.root(), &["status", "--porcelain"]).trim(), "");
-    unexplained(&f);
-
     let f = with_a_package();
     let web = f.root().join("packages/web");
     common::git::init(&web, "t@yidam.test", "Tester");
@@ -2802,7 +2807,9 @@ fn settle_refuses_a_committed_count_whatever_hides_the_file() {
         git(&f.root(), &["status", "--porcelain"]).trim(),
         "?? packages/web/"
     );
-    unexplained(&f);
+    refuses(&f, serde_json::json!([]));
+    let stderr = refuses_to_merge(&f, INDEX);
+    assert!(stderr.contains("cannot tell which"), "{stderr}");
 
     // Windows allows no `"` in a file name.
     if cfg!(not(windows)) {

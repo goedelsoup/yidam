@@ -3,6 +3,9 @@ use serde::Deserialize;
 use std::collections::BTreeMap;
 use std::path::Path;
 
+/// The file, relative to the repository root.
+pub(crate) const FILE: &str = ".yidam/config.toml";
+
 /// `.yidam/config.toml`.
 ///
 /// **Every table refuses a key it does not know** (#2246). A misspelled key used to read as
@@ -1423,7 +1426,7 @@ impl Config {
 
     /// The one place precedence is decided: today, the file over the defaults.
     fn resolve(root: &Path) -> std::result::Result<YidamConfig, LoadError> {
-        let path = root.join(".yidam").join("config.toml");
+        let path = root.join(FILE);
         if !path.exists() {
             return Ok(YidamConfig::default());
         }

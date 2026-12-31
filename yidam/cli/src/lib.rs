@@ -89,6 +89,8 @@ pub mod gluon_arm;
 /// The grouped `--help`, and the one table of which group a command is in and whether it writes.
 #[doc(hidden)]
 pub mod help;
+/// The files a REGEN block leaves out, which are those git ignores (#3232).
+mod ignored;
 pub mod index_source;
 /// What a corpus declares its practice is aimed at (RFC-0028). Public so the guards over
 /// the shipped profiles can parse them the way the binary does, rather than a second way.

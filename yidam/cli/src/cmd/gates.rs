@@ -31,6 +31,8 @@ use std::path::Path;
 use clap::ValueEnum as _;
 
 use super::gates_run::{called_in, Gate, GatesRunArgs};
+use super::regen::say;
+use crate::ignored::Ignored;
 use crate::regen::update_file_regen;
 
 /// Where the workflow is read from, relative to the repository root.
@@ -45,19 +47,19 @@ struct Row {
     notes: Vec<String>,
 }
 
-pub fn gates(root: Option<&Path>) -> Result<()> {
+/// `yidam gates`, or with `left_out` the generator of its block: see [`say`].
+pub(super) fn gates(root: Option<&Path>, left_out: Option<&Ignored>) -> Result<()> {
     let root = crate::paths::resolve_root(root)?;
-    let content = render(&root)?;
-    crate::regen::emit(&content);
+    let content = say(&root, left_out, |out| render(&root, out))?;
     // A literal: `every_generator_in_the_crate_is_listed` reads call sites for the name they
     // write, and a constant is invisible to it.
     update_file_regen(&root.join("README.md"), "yidam gates", &content)
 }
 
 /// The block's content for this repository.
-fn render(root: &Path) -> Result<String> {
+fn render(root: &Path, left_out: &Ignored) -> Result<String> {
     let path = root.join(WORKFLOW);
-    if !path.exists() {
+    if !path.exists() || left_out.names(WORKFLOW) {
         return Ok(without_a_workflow());
     }
     let text = std::fs::read_to_string(&path).with_context(|| format!("reading {WORKFLOW}"))?;
@@ -296,7 +298,7 @@ impl GatesArgs {
         if let Some(GatesCommand::Run(args)) = self.sub {
             return args.run();
         }
-        crate::regen::reading(|| gates(self.root.as_deref()))
+        crate::regen::reading(|| gates(self.root.as_deref(), None))
     }
 }
 
@@ -477,7 +479,7 @@ jobs:
     #[test]
     fn a_repository_without_the_workflow_is_told_what_the_command_runs() {
         let dir = tempfile::tempdir().unwrap();
-        let text = render(dir.path()).unwrap();
+        let text = render(dir.path(), &Ignored::default()).unwrap();
         assert!(text.contains("No `.github/workflows/ci.yml`"), "{text}");
         assert!(!text.contains("nothing gates"), "{text}");
         let gates: Vec<&str> = text

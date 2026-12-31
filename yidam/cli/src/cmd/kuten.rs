@@ -24,6 +24,7 @@ use anyhow::Result;
 use clap::Subcommand;
 use std::fmt::Write as _;
 
+use crate::ignored::Ignored;
 use crate::kuten::block::{practice_sentence, render_block};
 use crate::kuten::{self, Report};
 use crate::report::Format;
@@ -57,7 +58,7 @@ pub enum KutenCommand {
 /// the block (#2445). `check` reads; `adopt` writes the decision record.
 pub fn run(root: Option<&std::path::Path>, sub: Option<KutenCommand>) -> Result<()> {
     match sub {
-        None => crate::regen::reading(|| block(root)),
+        None => crate::regen::reading(|| block(root, None)),
         Some(KutenCommand::Check { format }) => check(root, format),
         Some(KutenCommand::Adopt { name }) => adopt(root, &name),
     }
@@ -65,20 +66,25 @@ pub fn run(root: Option<&std::path::Path>, sub: Option<KutenCommand>) -> Result<
 
 // ── the AGENTS.md block ───────────────────────────────────────────────────────
 
-/// Write the `AGENTS.md` REGEN block. The generator `yidam regen` runs.
-pub fn block(root: Option<&std::path::Path>) -> Result<()> {
+/// `yidam kuten`, or with `left_out` the generator of the `AGENTS.md` block: see
+/// [`super::regen::say`].
+pub(super) fn block(root: Option<&std::path::Path>, left_out: Option<&Ignored>) -> Result<()> {
     let root = crate::paths::resolve_root(root)?;
-    let content = block_content(&root)?;
-    crate::regen::emit(&content);
+    let content = super::regen::say(&root, left_out, |out| block_content(&root, out))?;
     write_block(&root, &content)
 }
 
 /// The block's text for this repository, held or unheld.
-fn block_content(root: &std::path::Path) -> Result<String> {
-    let declaration = kuten::read_declaration(root)?;
+fn block_content(root: &std::path::Path, left_out: &Ignored) -> Result<String> {
+    let declaration = match left_out.names(kuten::DECISION_PATH) {
+        true => None,
+        false => kuten::read_declaration(root)?,
+    };
     let profile = match &declaration {
-        Some(d) => kuten::read_profile(root, &d.name)?,
-        None => None,
+        Some(d) if !left_out.holds(&kuten::profile_path(root, &d.name)) => {
+            kuten::read_profile(root, &d.name)?
+        }
+        _ => None,
     };
     Ok(render_block(declaration.as_ref(), profile.as_ref()))
 }
@@ -291,7 +297,10 @@ pub fn adopt(root: Option<&std::path::Path>, name: &str) -> Result<()> {
     // whose block still reads "Run `yidam kuten` to populate" is a repository that has
     // declared a practice its agent cannot see, and `regen --check` reports it stale — which
     // makes adoption something that breaks the gate until a second command is remembered.
-    write_block(&root, &block_content(&root)?)?;
+    write_block(
+        &root,
+        &block_content(&root, &super::regen::ignored(&root)?)?,
+    )?;
 
     println!();
     println!("The record carries no `rationale:`. Why this corpus adopts this practice is");

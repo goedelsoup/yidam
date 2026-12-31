@@ -34,6 +34,7 @@ use std::path::Path;
 use anyhow::Result;
 
 use crate::corpus::views::SkillStatus;
+use crate::ignored::Ignored;
 use crate::parse::parse_frontmatter;
 use crate::regen::{update_file_regen, write_generated};
 
@@ -192,10 +193,14 @@ fn offerable(stem: &str, text: &str) -> Result<String, String> {
     Ok(description)
 }
 
-fn plan(root: &Path) -> Result<Plan> {
+fn plan(root: &Path, left_out: &Ignored) -> Result<Plan> {
     let dir = root.join(DIR);
-    let native = native(&dir);
-    let private = crate::vault::read_private_paths(root)?;
+    let mut native = native(&dir);
+    native.retain(|(rel, ..)| !left_out.holds(&dir.join(rel).join(ENTRY)));
+    let private = match left_out.names(crate::vault::PRIVATE_PATHS) {
+        true => Vec::new(),
+        false => crate::vault::read_private_paths(root)?,
+    };
     let mut plan = Plan {
         rows: vec![],
         private: 0,
@@ -210,9 +215,11 @@ fn plan(root: &Path) -> Result<Plan> {
         .into_iter()
         .flatten()
         .filter_map(Result::ok)
+        .filter(|e| !left_out.holds(&e.path()))
         .map(|e| e.file_name().to_string_lossy().into_owned())
         .collect();
-    for path in crate::walk::walk_md_files(&crate::paths::yidam_skills_dir(root)) {
+    let skills = crate::walk::walk_md_files(&crate::paths::yidam_skills_dir(root));
+    for path in left_out.keep(skills) {
         let name = path
             .file_stem()
             .unwrap_or_default()
@@ -238,7 +245,8 @@ fn plan(root: &Path) -> Result<Plan> {
                 let ours = plan.generated.contains(&row.name) && *there == row.name;
                 let empty = dir.join(there).is_dir()
                     && !is_link(&dir.join(there))
-                    && std::fs::read_dir(dir.join(there)).is_ok_and(|mut d| d.next().is_none());
+                    && std::fs::read_dir(dir.join(there))
+                        .is_ok_and(|mut d| d.all(|e| e.is_ok_and(|e| left_out.holds(&e.path()))));
                 (!ours && !empty).then(|| format!("`{there}` here is not an entry this wrote"))
             });
         if let (true, Some(why)) = (row.offered.is_ok(), taken) {
@@ -291,9 +299,26 @@ fn render(plan: &Plan) -> String {
     out
 }
 
+/// Whether `folder` holds something this command did not write, though the plan passed over it
+/// because git ignores it.
+fn owned(folder: &Path, name: &str) -> bool {
+    let entry = folder.join(ENTRY);
+    let ours = || std::fs::read_to_string(&entry).is_ok_and(|t| is_generated(&t, name));
+    is_link(folder)
+        || is_link(&entry)
+        || (folder.exists() && !folder.is_dir())
+        || (entry.exists() && !ours())
+}
+
 /// Write an entry for each built skill, remove the entries whose skill is gone, and refresh the
 /// block that says so. Does nothing where [`README`] carries no such block.
-pub fn native_skills(root: Option<&Path>) -> Result<()> {
+///
+/// A corpus skill git ignores gets no entry, which would name a file no clone has. What git
+/// ignores in [`DIR`] is the owner's all the same: the block does not speak of it, and nothing is
+/// written over it.
+///
+/// `yidam native-skills`, or with `left_out` the generator: see [`super::regen::say`].
+pub(super) fn native_skills(root: Option<&Path>, left_out: Option<&Ignored>) -> Result<()> {
     let root = crate::paths::resolve_root(root)?;
     let readme = root.join(README);
     if !std::fs::read_to_string(&readme).is_ok_and(|t| enabled(&t)) {
@@ -305,12 +330,20 @@ pub fn native_skills(root: Option<&Path>) -> Result<()> {
         crate::regen::emit(&said);
         return Ok(());
     }
-    let plan = plan(&root)?;
+    let content = super::regen::say(&root, left_out, |out| Ok(render(&plan(&root, out)?)))?;
+    let left_out = match left_out {
+        Some(out) => out,
+        None => &super::regen::for_report(&root),
+    };
+    let plan = plan(&root, left_out)?;
     let dir = root.join(DIR);
     let mut gone = plan.generated.clone();
     for row in &plan.rows {
         if let Ok(description) = &row.offered {
             gone.remove(&row.name);
+            if owned(&dir.join(&row.name), &row.name) {
+                continue;
+            }
             let path = dir.join(&row.name).join(ENTRY);
             write_generated(&path, COMMAND, Some(&entry(&row.name, description)))?;
         }
@@ -318,8 +351,6 @@ pub fn native_skills(root: Option<&Path>) -> Result<()> {
     for name in gone {
         write_generated(&dir.join(name).join(ENTRY), COMMAND, None)?;
     }
-    let content = render(&plan);
-    crate::regen::emit(&content);
     update_file_regen(&readme, "yidam native-skills", &content)
 }
 
@@ -341,7 +372,7 @@ impl NativeSkillsArgs {
             );
             return Ok(());
         }
-        crate::regen::reading(|| native_skills(Some(&root)))
+        crate::regen::reading(|| native_skills(Some(&root), None))
     }
 }
 

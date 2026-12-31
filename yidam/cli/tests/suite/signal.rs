@@ -327,13 +327,25 @@ fn a_reader_of_node_prose_sees_the_value_and_not_the_tags() {
 /// it carried by the `compute:` commit that moved it (RFC-0058 §2.4).
 #[test]
 fn a_run_folds_a_block_whose_only_home_is_a_node() {
+    folds_a_node_block(&[]);
+}
+
+/// A run commits what it writes even where a rule matches it. The table is then in the commit, so
+/// the block that quotes it is not refused for a file git ignores (#3232).
+#[test]
+fn a_run_folds_a_block_that_quotes_a_table_a_rule_matches() {
+    folds_a_node_block(&[(".gitignore", ".yidam/computed/\n")]);
+}
+
+#[track_caller]
+fn folds_a_node_block(more: &[(&str, &str)]) {
     let original = std::fs::read_to_string(repo_root().join(EXAMPLE).join(NODE)).unwrap();
     let node = original.replacen(
         "description: |\n",
         "description: |\n  Travels as <!-- REGEN: yidam signal travels_as -->unknown<!-- /REGEN -->.\n\n",
         1,
     );
-    let dir = stage(&[(NODE, node.as_str())]);
+    let dir = stage(&[&[(NODE, node.as_str())], more].concat());
     let root = dir.path();
     let r = run(root, &["run", "travel-tier"]);
     assert_eq!(r.code, 0, "{}", r.said());

@@ -1,17 +1,30 @@
+use std::path::Path;
+
 use anyhow::Result;
 
+use super::regen::say;
 use crate::corpus::views::render_skills_index;
+use crate::ignored::Ignored;
 use crate::parse::parse_frontmatter;
 use crate::paths::yidam_skills_dir;
 use crate::regen::update_file_regen;
 use crate::walk::walk_md_files;
 
-pub fn agents_index(root: Option<&std::path::Path>) -> Result<()> {
+/// `yidam agents-index`, or with `left_out` the generator of its block: see [`say`].
+pub(super) fn agents_index(root: Option<&Path>, left_out: Option<&Ignored>) -> Result<()> {
     let root = crate::paths::resolve_root(root)?;
     let agents_dir = root.join("agents");
-    let agents = walk_md_files(&agents_dir);
+    let content = say(&root, left_out, |out| Ok(render_agents(&agents_dir, out)))?;
+    update_file_regen(
+        &agents_dir.join("README.md"),
+        "yidam agents-index",
+        &content,
+    )
+}
 
-    let content = if agents.is_empty() {
+fn render_agents(agents_dir: &Path, left_out: &Ignored) -> String {
+    let agents = left_out.keep(walk_md_files(agents_dir));
+    if agents.is_empty() {
         "_No domain-specific agents yet._".to_string()
     } else {
         let mut rows = vec![
@@ -32,21 +45,16 @@ pub fn agents_index(root: Option<&std::path::Path>) -> Result<()> {
             rows.push(format!("| [{name}]({filename}) | {desc} |"));
         }
         rows.join("\n")
-    };
-
-    crate::regen::emit(&content);
-    update_file_regen(
-        &agents_dir.join("README.md"),
-        "yidam agents-index",
-        &content,
-    )
+    }
 }
 
-pub fn skills_index(root: Option<&std::path::Path>) -> Result<()> {
+/// `yidam skills-index`, or with `left_out` the generator of its block: see [`say`].
+pub(super) fn skills_index(root: Option<&Path>, left_out: Option<&Ignored>) -> Result<()> {
     let root = crate::paths::resolve_root(root)?;
     let skills_dir = yidam_skills_dir(&root);
-    let content = render_skills_index(&skills_dir);
-    crate::regen::emit(&content);
+    let content = say(&root, left_out, |out| {
+        Ok(render_skills_index(&skills_dir, out))
+    })?;
     update_file_regen(
         &skills_dir.join("README.md"),
         "yidam skills-index",
@@ -64,7 +72,7 @@ pub struct AgentsIndexArgs {
 impl AgentsIndexArgs {
     /// Run `yidam agents-index` as these arguments ask.
     pub fn run(self) -> Result<()> {
-        crate::regen::reading(|| agents_index(self.root.as_deref()))
+        crate::regen::reading(|| agents_index(self.root.as_deref(), None))
     }
 }
 
@@ -78,7 +86,7 @@ pub struct SkillsIndexArgs {
 impl SkillsIndexArgs {
     /// Run `yidam skills-index` as these arguments ask.
     pub fn run(self) -> Result<()> {
-        crate::regen::reading(|| skills_index(self.root.as_deref()))
+        crate::regen::reading(|| skills_index(self.root.as_deref(), None))
     }
 }
 

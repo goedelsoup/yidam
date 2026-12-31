@@ -39,6 +39,7 @@ use anyhow::{bail, Result};
 use clap::Subcommand;
 
 use crate::config::Config;
+use crate::ignored::Ignored;
 use crate::vault::{self, Cache, ContentHash, Route, Vaults};
 
 mod derived;
@@ -528,24 +529,32 @@ enum Opened {
 /// stores. Until #2445 the hyphenated one also wrote the README, so it opened with a stderr
 /// line saying so. It reads now, like every other generator run directly, and `yidam regen`
 /// is what writes the block.
-pub fn vault_status(root: Option<&std::path::Path>) -> Result<()> {
+///
+/// With `left_out` it is the generator of the block: see [`super::regen::say`].
+pub(super) fn vault_status(root: Option<&Path>, left_out: Option<&Ignored>) -> Result<()> {
     let root = crate::paths::resolve_root(root)?;
-    let content = render_vault_status(&root)?;
-    crate::regen::emit(&content);
+    let content = super::regen::say(&root, left_out, |out| render_vault_status(&root, out))?;
     crate::regen::update_file_regen(&root.join("README.md"), "yidam vault-status", &content)
 }
 
-fn render_vault_status(root: &Path) -> Result<String> {
+fn render_vault_status(root: &Path, left_out: &Ignored) -> Result<String> {
     // Read strictly (#2318). This writes the README, and the defaults declare no vault, so a
     // typo anywhere in the file would write "no vault configured" over one that is.
     let config = Config::at(root);
-    let config = config.strict()?;
+    let config = match left_out.names(crate::config::FILE) {
+        true => &Default::default(),
+        false => config.strict()?,
+    };
     // The vault section's own resolution is read leniently. A malformed vault is reported by
     // `doctor` and by `vault list`; taking the README block down over it would replace a
     // specific diagnosis with a missing section.
     let vaults = vault::resolve(&config.vault, root).unwrap_or_default();
-    let named = vault::named_artifacts(root);
-    let lock = vault::load_lock(root)?;
+    let mut named = vault::named_artifacts(root);
+    named.retain(|a| !left_out.names(&a.rel));
+    let lock = match left_out.holds(&vault::lock_path(root)) {
+        true => Default::default(),
+        false => vault::load_lock(root)?,
+    };
 
     if vaults.is_empty() {
         return Ok(match named.len() {
@@ -642,7 +651,7 @@ pub struct VaultStatusArgs {
 impl VaultStatusArgs {
     /// Run `yidam vault-status` as these arguments ask.
     pub fn run(self) -> Result<()> {
-        crate::regen::reading(|| vault_status(self.root.as_deref()))
+        crate::regen::reading(|| vault_status(self.root.as_deref(), None))
     }
 }
 

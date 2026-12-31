@@ -1,7 +1,8 @@
 use anyhow::{Context, Result};
+use std::cell::{Cell, RefCell};
+use std::marker::PhantomData;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
-use std::sync::{Mutex, PoisonError};
+use std::thread::LocalKey;
 
 /// A REGEN block whose committed content is not what its generator produces.
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
@@ -255,18 +256,45 @@ pub fn update_inline_regen(text: &str, command: &str, new_content: &str) -> Stri
     yidam_core::markers::update_node_regen(text, command, new_content)
 }
 
-/// Check mode, and what it found.
-///
-/// A process-global rather than a parameter, and that is a deliberate trade. Every
-/// generator is a `fn() -> Result<()>` invoked from one list; threading a mode through ten
-/// of them would put an argument on ten public commands so that one of them could be asked
-/// a different question. `update_file_regen` is the single write point in this crate, and
-/// the flag is read there and nowhere else.
-///
-/// `None` is the normal mode: write. `Some(_)` is check mode: record and write nothing.
-static CHECK: Mutex<Option<Vec<Stale>>> = Mutex::new(None);
+/// What a mode that records found, or `None` outside that mode.
+type Recording = RefCell<Option<Vec<Stale>>>;
 
-/// Enter check mode until the returned guard is ended or dropped.
+/// Keeps a guard on the thread whose mode it holds: a raw pointer is not `Send`.
+type OnThisThread = PhantomData<*const ()>;
+
+thread_local! {
+    /// Check mode, and what it found. `None` is the normal mode: write. `Some(_)` is check mode:
+    /// record and write nothing.
+    ///
+    /// Ambient rather than a parameter, and that is a deliberate trade. Every generator is run
+    /// from one list, and threading a mode through each of them would put an argument on every
+    /// one so that one caller could ask a different question. [`update_file_regen`] and
+    /// [`write_generated`] are the only write points in this crate, and the mode is read there
+    /// and where a generator prints.
+    ///
+    /// **It belongs to the thread that entered it** (#3235). It was one flag for the process, so
+    /// the first of two checks to end ended both, and the generators the other had still to run
+    /// wrote their files and recorded nothing. A command makes one pass and could not meet that;
+    /// two unit tests in one process did. Kept per thread, a check answers for its own caller
+    /// whatever other threads do, and a test may assert what one found.
+    ///
+    /// **So a generator prints and writes on the thread that called it.** One handing either to a
+    /// thread of its own would write during a check. None does: the workers that some of them
+    /// start (`corpus::load::ordered_map`, the tally in `status`, the pipes of `git cat-file`)
+    /// read and count, and hand what they have back.
+    static CHECK: Recording = const { RefCell::new(None) };
+
+    /// Read mode: see [`reading`].
+    static READ: Recording = const { RefCell::new(None) };
+
+    /// Quiet mode: see [`begin_quiet`].
+    static QUIET: Cell<bool> = const { Cell::new(false) };
+
+    /// The carrier, [`Carrier::Next`] when nothing set it: see [`with_carrier`].
+    static CARRIER: Cell<Carrier> = const { Cell::new(Carrier::Next) };
+}
+
+/// Enter check mode on this thread until the returned guard is ended or dropped.
 pub fn begin_check() -> CheckMode {
     CheckMode::enter(&CHECK)
 }
@@ -275,37 +303,23 @@ pub fn begin_check() -> CheckMode {
 /// that — an `Err` propagated, or a panic unwinding — leaves check mode all the same, so the
 /// next caller does not inherit a write path that records instead of writes (#1644).
 #[must_use = "check mode ends when this is dropped"]
-pub struct CheckMode(&'static Mutex<Option<Vec<Stale>>>);
+pub struct CheckMode(&'static LocalKey<Recording>, OnThisThread);
 
 impl CheckMode {
-    #[expect(
-        clippy::expect_used,
-        reason = "the lock is held only to set, take or read an `Option`, so it is poisoned only if a holder already panicked; this returns a guard, not a `Result`"
-    )]
-    fn enter(cell: &'static Mutex<Option<Vec<Stale>>>) -> Self {
-        *cell.lock().expect("regen check lock") = Some(Vec::new());
-        Self(cell)
+    fn enter(cell: &'static LocalKey<Recording>) -> Self {
+        cell.set(Some(Vec::new()));
+        Self(cell, PhantomData)
     }
 
     /// Leave check mode, with what the generators found.
-    #[expect(
-        clippy::expect_used,
-        reason = "the lock is held only to set, take or read an `Option`, so it is poisoned only if a holder already panicked; the callers take `Vec<Stale>` and have no error to report"
-    )]
     pub fn end(self) -> Vec<Stale> {
-        self.0
-            .lock()
-            .expect("regen check lock")
-            .take()
-            .unwrap_or_default()
+        self.0.take().unwrap_or_default()
     }
 }
 
 impl Drop for CheckMode {
     fn drop(&mut self) {
-        // Not `expect`: this runs while unwinding, where a second panic aborts the process,
-        // and a lock poisoned by the first panic still holds a value to clear.
-        *self.0.lock().unwrap_or_else(PoisonError::into_inner) = None;
+        self.0.set(None);
     }
 }
 
@@ -313,50 +327,38 @@ impl Drop for CheckMode {
 ///
 /// In check mode it must not: the generators print their block to stdout, and thirty lines
 /// of corpus index in front of a JSON report is not a JSON report.
-#[expect(
-    clippy::expect_used,
-    reason = "the lock is held only to set, take or read an `Option`, so it is poisoned only if a holder already panicked; every generator calls this and none returns a `Result` for it"
-)]
 pub fn checking() -> bool {
-    CHECK.lock().expect("regen check lock").is_some()
+    CHECK.with_borrow(Option::is_some)
 }
 
 /// Write mode with nothing said: the generators write their blocks and print neither the
-/// content nor the *updated* line.
+/// content nor the *updated* line, on this thread, until the returned guard is dropped.
 ///
 /// For a command that refreshes the blocks on the way to its own report — `phase settle`
-/// (#1066) — whose `--format json` has to stay one JSON document. Same trade as [`CHECK`]
-/// and for the same reason: the alternative is a parameter on every generator so that one
-/// caller can ask them to be quiet.
-static QUIET: AtomicBool = AtomicBool::new(false);
-
-/// Run the generators silently until the returned guard is dropped.
+/// (#1066) — whose `--format json` has to stay one JSON document. Ambient and per thread as
+/// check mode is, and for the same reasons.
 pub fn begin_quiet() -> QuietMode {
-    QuietMode::enter(&QUIET)
+    QuietMode {
+        previous: QUIET.replace(true),
+        on: PhantomData,
+    }
 }
 
 /// Quiet mode, held. Dropping it restores the mode it replaced, on every exit (#1644).
 #[must_use = "quiet mode ends when this is dropped"]
 pub struct QuietMode {
-    cell: &'static AtomicBool,
     previous: bool,
-}
-
-impl QuietMode {
-    fn enter(cell: &'static AtomicBool) -> Self {
-        let previous = cell.swap(true, Ordering::SeqCst);
-        Self { cell, previous }
-    }
+    on: OnThisThread,
 }
 
 impl Drop for QuietMode {
     fn drop(&mut self) {
-        self.cell.store(self.previous, Ordering::SeqCst);
+        QUIET.set(self.previous);
     }
 }
 
 fn quiet() -> bool {
-    QUIET.load(Ordering::SeqCst)
+    QUIET.get()
 }
 
 /// Read mode: a generator run as the command a person typed (#2445).
@@ -374,12 +376,8 @@ fn quiet() -> bool {
 /// suite's `report_commands_read` gate catches, where a writer that forgot to *leave* a
 /// read-by-default mode would stop writing and say nothing.
 ///
-/// The same shape as [`CHECK`], and kept apart from it because the two differ on stdout:
-/// check mode suppresses the report, read mode is the report.
-static READ: Mutex<Option<Vec<Stale>>> = Mutex::new(None);
-
-/// Run `f` as a report command: print, write nothing, and name on stderr every block the run
-/// found stale.
+/// Kept apart from check mode because the two differ on stdout: check mode suppresses the
+/// report, and read mode is the report. Per thread, as that is.
 pub fn reading<T>(f: impl FnOnce() -> T) -> T {
     let read = CheckMode::enter(&READ);
     let out = f();
@@ -406,12 +404,8 @@ fn read_notes(stale: &[Stale]) -> Vec<String> {
         .collect()
 }
 
-#[expect(
-    clippy::expect_used,
-    reason = "the lock is held only to set, take or read an `Option`, so it is poisoned only if a holder already panicked; `update_file_regen` calls this and has no error to report for it"
-)]
 fn reading_now() -> bool {
-    READ.lock().expect("regen read lock").is_some()
+    READ.with_borrow(Option::is_some)
 }
 
 /// Which commit will carry the blocks being generated (RFC-0054 §2.4).
@@ -439,51 +433,26 @@ pub enum Carrier {
     Checked,
 }
 
-/// The carrier, as a process-global for the reason [`CHECK`] gives. [`Carrier::Next`] when
-/// nothing set it.
-static CARRIER: AtomicU8 = AtomicU8::new(0);
-
-fn carrier_code(c: Carrier) -> u8 {
-    match c {
-        Carrier::Next => 0,
-        Carrier::Head => 1,
-        Carrier::Checked => 2,
-    }
-}
-
 /// Run `f` with the generators told which commit carries their blocks, then restore the
 /// previous carrier — on an error or a panic as well, so the next caller does not inherit it.
+/// This thread's alone, as check mode is.
 pub fn with_carrier<T>(c: Carrier, f: impl FnOnce() -> T) -> T {
-    with_carrier_in(&CARRIER, c, f)
-}
-
-fn with_carrier_in<T>(cell: &'static AtomicU8, c: Carrier, f: impl FnOnce() -> T) -> T {
-    let _restore = RestoreCarrier {
-        cell,
-        previous: cell.swap(carrier_code(c), Ordering::SeqCst),
-    };
+    let _restore = RestoreCarrier(CARRIER.replace(c));
     f()
 }
 
 /// Puts the carrier back when [`with_carrier`] leaves, by any exit (#1644).
-struct RestoreCarrier {
-    cell: &'static AtomicU8,
-    previous: u8,
-}
+struct RestoreCarrier(Carrier);
 
 impl Drop for RestoreCarrier {
     fn drop(&mut self) {
-        self.cell.store(self.previous, Ordering::SeqCst);
+        CARRIER.set(self.0);
     }
 }
 
 /// The carrier the generators are writing for.
 pub fn carrier() -> Carrier {
-    match CARRIER.load(Ordering::SeqCst) {
-        1 => Carrier::Head,
-        2 => Carrier::Checked,
-        _ => Carrier::Next,
-    }
+    CARRIER.get()
 }
 
 /// Print a generator's rendered block, unless we are only checking — or refreshing quietly.
@@ -501,22 +470,18 @@ pub(crate) fn printing() -> bool {
     !checking() && !quiet()
 }
 
-fn record(cell: &Mutex<Option<Vec<Stale>>>, path: &Path, command: &str) {
-    #[expect(
-        clippy::expect_used,
-        reason = "the lock is held only to set, take or read an `Option`, so it is poisoned only if a holder already panicked; `record` runs inside generators that return `()`"
-    )]
-    let mut guard = cell.lock().expect("regen check lock");
-    let Some(found) = guard.as_mut() else { return };
+fn record(cell: &'static LocalKey<Recording>, path: &Path, command: &str) {
     let file = repo_relative(path);
     let generator = command
         .strip_prefix("yidam ")
         .unwrap_or(command)
         .to_string();
     let stale = Stale { file, generator };
-    if !found.contains(&stale) {
-        found.push(stale);
-    }
+    cell.with_borrow_mut(|found| {
+        if let Some(found) = found.as_mut().filter(|f| !f.contains(&stale)) {
+            found.push(stale);
+        }
+    });
 }
 
 /// `path` canonicalized, or its nearest existing ancestor canonicalized with the rest put back.
@@ -655,55 +620,49 @@ pub fn write_generated(path: &Path, command: &str, content: Option<&str>) -> Res
 mod tests {
     use super::*;
 
-    // The guards are tried on statics of the tests' own, not on `CHECK`, `QUIET` and `CARRIER`.
-    // Those are read by every generator, and generators run in other tests of this binary on
-    // other threads: setting the real ones here, however briefly, could turn a write in one of
-    // them into a record (#1644).
-
     #[test]
     fn a_panic_inside_with_carrier_restores_the_carrier() {
-        static CELL: AtomicU8 = AtomicU8::new(0);
         let out = std::panic::catch_unwind(|| {
-            with_carrier_in(&CELL, Carrier::Head, || {
-                assert_eq!(CELL.load(Ordering::SeqCst), carrier_code(Carrier::Head));
+            with_carrier(Carrier::Head, || {
+                assert_eq!(carrier(), Carrier::Head);
                 panic!("a generator panics");
             })
         });
         assert!(out.is_err());
-        assert_eq!(CELL.load(Ordering::SeqCst), carrier_code(Carrier::Next));
-        assert_eq!(with_carrier_in(&CELL, Carrier::Checked, || 7), 7);
-        assert_eq!(CELL.load(Ordering::SeqCst), carrier_code(Carrier::Next));
+        assert_eq!(carrier(), Carrier::Next);
+        assert_eq!(with_carrier(Carrier::Checked, || 7), 7);
+        assert_eq!(carrier(), Carrier::Next);
     }
 
     #[test]
     fn a_panic_in_check_mode_leaves_check_mode() {
-        static CELL: Mutex<Option<Vec<Stale>>> = Mutex::new(None);
         let out = std::panic::catch_unwind(|| {
-            let _check = CheckMode::enter(&CELL);
-            assert!(CELL.lock().expect("lock").is_some());
+            let _check = begin_check();
+            assert!(checking());
             panic!("a generator panics");
         });
         assert!(out.is_err());
-        assert!(CELL.lock().expect("lock").is_none());
-        let check = CheckMode::enter(&CELL);
-        assert_eq!(check.end(), Vec::new());
-        assert!(CELL.lock().expect("lock").is_none());
+        assert!(!checking());
+        let check = begin_check();
+        record(&CHECK, Path::new("README.md"), "yidam status");
+        record(&CHECK, Path::new("README.md"), "yidam status");
+        assert_eq!(check.end().len(), 1);
+        assert!(!checking());
     }
 
+    /// Every mode is the thread's that entered it (#3235). They were one of each for the process,
+    /// so a test in one of them changed what a generator did in another test.
     #[test]
-    fn a_poisoned_check_lock_is_still_cleared() {
-        static CELL: Mutex<Option<Vec<Stale>>> = Mutex::new(None);
-        let out = std::panic::catch_unwind(|| {
-            let _check = CheckMode::enter(&CELL);
-            let _held = CELL.lock();
-            panic!("a panic with the lock held");
+    fn a_mode_is_not_seen_by_another_thread() {
+        let _check = begin_check();
+        let _read = CheckMode::enter(&READ);
+        let _quiet = begin_quiet();
+        with_carrier(Carrier::Head, || {
+            let modes = || (checking(), reading_now(), quiet(), carrier());
+            assert_eq!(modes(), (true, true, true, Carrier::Head));
+            let elsewhere = std::thread::scope(|s| s.spawn(modes).join().unwrap());
+            assert_eq!(elsewhere, (false, false, false, Carrier::Next));
         });
-        assert!(out.is_err());
-        assert!(CELL.is_poisoned());
-        let left = CELL
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
-        assert!(left.is_none());
     }
 
     #[test]
@@ -730,14 +689,13 @@ mod tests {
 
     #[test]
     fn a_panic_while_quiet_restores_the_previous_mode() {
-        static CELL: AtomicBool = AtomicBool::new(false);
         let out = std::panic::catch_unwind(|| {
-            let _quiet = QuietMode::enter(&CELL);
-            assert!(CELL.load(Ordering::SeqCst));
+            let _quiet = begin_quiet();
+            assert!(quiet());
             panic!("a generator panics");
         });
         assert!(out.is_err());
-        assert!(!CELL.load(Ordering::SeqCst));
+        assert!(!quiet());
     }
 
     #[test]

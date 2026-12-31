@@ -18,6 +18,8 @@ use std::fmt::Write as _;
 use std::path::Path;
 
 use crate::cmd::query;
+use crate::corpus::Corpus;
+use crate::ignored::Ignored;
 
 /// The literal every `count` block's command begins with, argument excluded.
 ///
@@ -105,7 +107,10 @@ pub fn count(
     format: crate::report::Format,
 ) -> Result<()> {
     let Some(text) = query else {
-        return crate::regen::reading(|| block(root));
+        return crate::regen::reading(|| {
+            let root = crate::paths::resolve_root(root)?;
+            block_from(&root, None, &super::regen::ignored(&root)?)
+        });
     };
     let root = crate::paths::resolve_root(root)?;
     let report = run_one(&root, text)?;
@@ -219,19 +224,18 @@ fn in_document(text: &str, node_file: bool) -> Vec<(String, String)> {
 /// failure mode is to publish a plausible number is worse than no gate. The block keeps
 /// whatever it holds, and this says which block and why. Every block is visited before the
 /// failure, so one bad query does not hide the next.
-pub fn block(root: Option<&Path>) -> Result<()> {
-    block_from(root, None)
-}
-
-pub(crate) fn block_from(root: Option<&Path>, read: Option<crate::corpus::Corpus>) -> Result<()> {
-    let resolved = crate::paths::resolve_root(root)?;
-    let blocks = blocks(&resolved)?;
+///
+/// `read` is the corpus the other blocks were generated from, where the caller has done with it.
+/// Without one this opens its own, less the files in `left_out` as that one is.
+pub(crate) fn block_from(resolved: &Path, read: Option<Corpus>, left_out: &Ignored) -> Result<()> {
+    let blocks = blocks(resolved)?;
     if blocks.is_empty() {
         return Ok(());
     }
 
-    let graph =
-        query::Graph::from_corpus(read.unwrap_or_else(|| crate::corpus::Corpus::open(&resolved)));
+    let graph = query::Graph::from_corpus(
+        read.unwrap_or_else(|| Corpus::for_blocks(resolved, left_out.clone())),
+    );
     // Each distinct query once, however many blocks publish it. Two sentences citing the same
     // figure are the case this exists for — *"44 districts … of those 44 districts"* — and
     // running the traversal twice for them would make the generator's cost a function of how

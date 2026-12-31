@@ -19,6 +19,7 @@ use std::fmt::Write as _;
 use std::path::Path;
 
 use crate::computed::Signals;
+use crate::ignored::Ignored;
 
 /// The literal every `signal` block's command begins with, argument excluded.
 ///
@@ -234,7 +235,10 @@ fn resolve(
 /// `yidam signal [<node-ref> <name> [modifiers]]` — the value, or the refresh.
 pub fn signal(root: Option<&Path>, words: &[String]) -> Result<()> {
     if words.is_empty() {
-        return crate::regen::reading(|| block(root));
+        return crate::regen::reading(|| {
+            let root = crate::paths::resolve_root(root)?;
+            block(&root, &super::regen::ignored(&root)?)
+        });
     }
     let root = crate::paths::resolve_root(root)?;
     let argument = words.join(" ");
@@ -306,13 +310,14 @@ fn in_document(text: &str, node_file: bool) -> Vec<String> {
 /// string, or a value that cannot sit in YAML. It keeps whatever it holds. A figure that could
 /// not be read has not been computed. Every block is visited first, so one bad block does not
 /// hide the next or stop the others being refreshed.
-pub fn block(root: Option<&Path>) -> Result<()> {
-    let resolved = crate::paths::resolve_root(root)?;
-    let blocks = blocks(&resolved)?;
+///
+/// A computed file git ignores has no value for a block, and neither has a node it ignores.
+pub(super) fn block(resolved: &Path, left_out: &Ignored) -> Result<()> {
+    let blocks = blocks(resolved)?;
     if blocks.is_empty() {
         return Ok(());
     }
-    let signals = Signals::load(&resolved);
+    let signals = Signals::for_blocks(resolved, left_out);
 
     let mut refused: Vec<(&Block, String)> = Vec::new();
     for b in &blocks {
@@ -324,7 +329,7 @@ pub fn block(root: Option<&Path>) -> Result<()> {
         };
         let body = parse(&b.argument).and_then(|citation| {
             let own = own.as_ref().map(crate::corpus::NodeId::as_str);
-            let body = resolve(&resolved, &signals, &citation, own)?;
+            let body = resolve(resolved, &signals, &citation, own)?;
             match unsafe_in_yaml(&body) {
                 Some(why) if node_file => Err(format!("`{body}` cannot be written here: {why}")),
                 _ => Ok(body),

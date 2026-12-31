@@ -34,6 +34,7 @@
 use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 
+use crate::ignored::Ignored;
 use crate::paths::{yidam_catalog_dir, yidam_corpus_dir, yidam_decisions_dir};
 use crate::walk::{walk_corpus_instances, walk_md_files, walk_ont_files};
 
@@ -49,6 +50,7 @@ pub struct Corpus {
     catalog_dir: PathBuf,
     decisions_dir: PathBuf,
     overlay: Overlay,
+    left_out: Ignored,
     instance_paths: OnceLock<Vec<PathBuf>>,
     ont_paths: OnceLock<Vec<PathBuf>>,
     catalog_paths: OnceLock<Vec<PathBuf>>,
@@ -68,6 +70,20 @@ impl Corpus {
     /// The corpus of the repository at `root`, read from disk.
     pub fn open(root: &Path) -> Self {
         Self::open_with(root, Overlay::default())
+    }
+
+    /// The corpus a REGEN block is generated from: [`Self::open`], less the files in `left_out`
+    /// (#3232). Nothing else opens one so, and every other reader sees those files.
+    pub(crate) fn for_blocks(root: &Path, left_out: Ignored) -> Self {
+        Self {
+            left_out,
+            ..Self::open(root)
+        }
+    }
+
+    /// What this corpus leaves out, for a generator that reads a file this type does not hold.
+    pub(crate) fn left_out(&self) -> &Ignored {
+        &self.left_out
     }
 
     /// Exports need the exact bytes (even non-UTF8) and must propagate I/O
@@ -106,6 +122,7 @@ impl Corpus {
             decisions_dir: yidam_decisions_dir(root),
             root: root.to_path_buf(),
             overlay,
+            left_out: Ignored::default(),
             instance_paths: OnceLock::new(),
             ont_paths: OnceLock::new(),
             catalog_paths: OnceLock::new(),
@@ -133,7 +150,7 @@ impl Corpus {
     /// Every instance file, sorted, plus the unsaved buffers that are not files yet.
     pub fn instance_paths(&self) -> &[PathBuf] {
         self.instance_paths.get_or_init(|| {
-            let mut paths = walk_corpus_instances(&self.dir);
+            let mut paths = self.left_out.keep(walk_corpus_instances(&self.dir));
             // Empty for every caller but the language server — see [`Self::open_with`].
             paths.extend(self.overlay.unsaved_instances(&self.dir));
             paths
@@ -142,13 +159,14 @@ impl Corpus {
 
     /// Every `<class>.ont.yml` directly under the corpus directory.
     pub fn ont_paths(&self) -> &[PathBuf] {
-        self.ont_paths.get_or_init(|| walk_ont_files(&self.dir))
+        self.ont_paths
+            .get_or_init(|| self.left_out.keep(walk_ont_files(&self.dir)))
     }
 
     /// Every catalog entry, which is where a [`Source`] is written.
     pub fn catalog_paths(&self) -> &[PathBuf] {
         self.catalog_paths
-            .get_or_init(|| walk_md_files(&self.catalog_dir))
+            .get_or_init(|| self.left_out.keep(walk_md_files(&self.catalog_dir)))
     }
 
     /// Standalone reports can discard each node as soon as they have its figures.
@@ -188,8 +206,19 @@ impl Corpus {
     /// class files, and a decision record is not one of the documents `serve --lsp` offers
     /// completion or diagnostics for. When it is, this is the one line that changes.
     pub fn decisions(&self) -> &[DecisionRecord] {
-        self.decisions
-            .get_or_init(|| load_decisions(&self.root, &self.decisions_dir))
+        self.decisions.get_or_init(|| {
+            let mut read = load_decisions(&self.root, &self.decisions_dir);
+            read.retain(|d| !self.left_out.names(&d.rel));
+            read
+        })
+    }
+
+    /// The properties `universal.yml` declares for every class.
+    pub(crate) fn universal(&self) -> crate::universal::Universal {
+        match self.left_out.holds(&self.dir.join("universal.yml")) {
+            true => crate::universal::Universal::parse(""),
+            false => crate::universal::Universal::load(&self.root),
+        }
     }
 
     /// The graph over [`Self::nodes`], resolved once.

@@ -90,6 +90,9 @@ impl Disposition {
     }
 }
 
+/// Where they are declared, relative to the repository root.
+pub(crate) const PRIVATE_PATHS: &str = ".yidam/private-paths";
+
 /// The declared-private paths, one per line, read so that a line this cannot apply is an error.
 ///
 /// `#` comments and blank lines ignored, matching the format the CI and release workflows
@@ -99,7 +102,7 @@ impl Disposition {
 /// the way" (#2666). A person who wrote it meant to protect something, so every reader refuses
 /// it and quotes it. The rule is here and not in the callers, so no caller can be lenient.
 pub fn read_private_paths(root: &Path) -> Result<Vec<String>> {
-    let path = root.join(".yidam").join("private-paths");
+    let path = root.join(PRIVATE_PATHS);
     match std::fs::symlink_metadata(&path) {
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
         Err(e) => return Err(e).with_context(|| format!("reading {}", path.display())),

@@ -647,8 +647,8 @@ pub(crate) fn load_with_corpus(root: &Path) -> Result<(DomainModel, crate::corpu
     // tree for itself. See [`crate::corpus::Corpus`].
     let corpus_index = render_corpus_index("../corpus/", &read);
     let (graph_check, _) = render_graph_check(&read);
-    let decisions_log = render_decisions_log(&decisions_dir);
-    let skills_index = render_skills_index(&skills_dir);
+    let decisions_log = render_decisions_log(&decisions_dir, &Default::default());
+    let skills_index = render_skills_index(&skills_dir, &Default::default());
 
     Ok((
         DomainModel {

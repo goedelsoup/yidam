@@ -132,13 +132,14 @@ impl Graph {
         let root_buf = read.root().to_path_buf();
         let root = root_buf.as_path();
         let corpus_dir = read.dir().to_path_buf();
+        let universal = read.universal();
         let (nodes, classes, edges) = read.into_parts();
         let rel = crate::paths::slash(corpus_dir.strip_prefix(root).unwrap_or(&corpus_dir));
         Self {
             nodes,
             edges,
             classes,
-            universal: crate::universal::Universal::load(root),
+            universal,
             corpus_dir: rel,
             root: root.to_path_buf(),
             across: Vec::new(),
