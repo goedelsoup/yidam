@@ -119,7 +119,7 @@ def main():
     )
     args = parser.parse_args()
     with tempfile.TemporaryDirectory() as tmp:
-        # mise run verify already checked both models before this translation.
+        # mise run verify already checked the models before this translation.
         subprocess.run(
             [
                 "dafny",
@@ -130,19 +130,21 @@ def main():
                 "--output",
                 str(Path(tmp) / "model"),
                 "graph.dfy",
-                "links.dfy",
+                "migration.dfy",
             ],
             cwd=HERE,
             check=True,
         )
         sys.path.insert(0, str(Path(tmp) / "model-py"))
         import _dafny
+        import Migration
         import YidamGraph
         import YidamLinks
-        from link_examples import link_cases
+        from link_examples import link_cases, migration_cases
 
         cases = examples(YidamGraph.default__, _dafny)
         cases["links"] = list(link_cases(YidamLinks, _dafny))
+        cases["migrations"] = list(migration_cases(YidamLinks, Migration, _dafny))
     expected = json.dumps(cases, ensure_ascii=False, indent=2) + "\n"
     if args.write:
         FIXTURE.write_bytes(expected.encode())

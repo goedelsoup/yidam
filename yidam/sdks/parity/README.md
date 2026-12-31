@@ -64,6 +64,14 @@ To use an installed binary from the repository root, run
 python3 yidam/sdks/parity/check_links.py "$(command -v yidam)"
 ```
 
+The `migrations` section uses `Migration.Allowed` and `Migration.Rewrite`
+to predict a collision, a same-class rename and a move to another class.
+The suite runs `rename` in a temporary corpus and checks the graph before
+and after, including the raw spelling and resolved path of each target.
+The cases exercise a sibling, a self-link, an inbound link and an unaffected
+spelling containing `./`. A collision must fail without changing any instance
+bytes. The cross-class case checks reference rewriting only.
+
 Each input becomes a temporary corpus. `graph --format json` supplies the
 resolved paths and file existence. `lint --warn --format json` supplies
 `edge-cycle` findings. Each finding must consume one expected component by

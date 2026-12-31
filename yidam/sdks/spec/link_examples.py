@@ -70,9 +70,7 @@ CASES = [
 ]
 
 
-def link_cases(module, runtime):
-    model = module.default__
-
+def paths(runtime):
     def string(s):
         return runtime.Seq(map(runtime.CodePoint, s))
 
@@ -83,6 +81,56 @@ def link_cases(module, runtime):
 
     def relative(p):
         return "/".join(s.VerbatimString(False) for s in list(p)[len(root) :])
+
+    return string, root, path, relative
+
+
+def migration_cases(module, migration, runtime):
+    string, root, path, relative = paths(runtime)
+    model = migration.default__
+    written = [
+        (A, "./b.yml"),
+        (A, "./a.yml"),
+        (B, "a.yml"),
+        (X, "../unit/./b.yml"),
+    ]
+    nodes = runtime.Set(path(src) for src, _ in written)
+    links = [
+        module.Link_Link(path(src), string(target), string("requires"))
+        for src, target in written
+    ]
+
+    def describe(ids, link):
+        r = module.default__.Resolve(root, ids, link.source, link.target)
+        if not r.is_Local:
+            raise ValueError(link)
+        return {
+            "source": relative(link.source),
+            "relationship": link.rel.VerbatimString(False),
+            "target": link.target.VerbatimString(False),
+            "resolution": "Local",
+            "path": relative(r.path),
+        }
+
+    for dest in [B, C, "topic/new.yml"]:
+        args = root, nodes, path(A), path(dest)
+        allowed = model.Allowed(*args)
+        after = model.After(*args[1:]) if allowed else nodes
+        yield {
+            "from": A,
+            "to": dest,
+            "allowed": allowed,
+            "before": [describe(nodes, link) for link in links],
+            "after": [
+                describe(after, model.Rewrite(*args, link) if allowed else link)
+                for link in links
+            ],
+        }
+
+
+def link_cases(module, runtime):
+    model = module.default__
+    string, root, path, relative = paths(runtime)
 
     def resolution_kind(r):
         if r.is_Local:

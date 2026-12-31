@@ -1,3 +1,4 @@
+import Projection
 import Resolution
 
 -- Yidam core: type-theoretic corpus and resolution model.
@@ -102,6 +103,14 @@ def OrderStep (g : CorpusGraph) (order : LinkOrder) (src dst : String) : Prop :=
 inductive OrderPath (g : CorpusGraph) (order : LinkOrder) : String → String → Prop where
   | one : OrderStep g order a b → OrderPath g order a b
   | step : OrderPath g order a b → OrderStep g order b c → OrderPath g order a c
+
+-- Specialize the fixed-relation proofs in Projection to any declared
+-- order. Projection.Reaches also includes the zero-step case.
+theorem projected_path_iff {g : CorpusGraph} {order : LinkOrder} {a b : String} :
+    OrderPath g order a b ↔ Projection.Path (OrderStep g order) a b := by
+  constructor <;> intro p <;> induction p with
+  | one e => exact .one e
+  | step _ e ih => exact .step ih e
 
 def IsDAG (g : CorpusGraph) (orders : List LinkOrder) : Prop :=
   ∀ order ∈ orders, ∀ v, ¬ OrderPath g order v v

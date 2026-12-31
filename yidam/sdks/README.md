@@ -44,15 +44,17 @@ yidam/sdks/
     fixtures.py           ← generate executable Dafny examples
     link_examples.py      ← corpus inputs for CLI comparisons
     links.dfy             ← lexical link resolution and acyclic orders
+    migration.dfy         ← node renames and relative reference rewrites
     graph.dfy             ← marker and commit models, update_regen correctness
     sangha.dfy            ← resolution soundness (Articles III and V)
     Core.lean             ← corpus structure and admissible resolution events
+    Projection.lean       ← insertion, composition and rename proofs
     Resolution.lean       ← collective resolution and checked examples
     lakefile.lean         ← the Lake package `lake build Yidam` compiles
     lean-toolchain        ← elan's pin, and the only one
   parity/                 ← cross-language fixtures
     dafny.json            ← outputs of spec/fixtures.py for the SDKs and CLI
-    check_links.py        ← compare graph and lint reports with Dafny
+    check_links.py        ← compare graph, lint and rename results with Dafny
     fixtures/             ← one directory per function, one TOML file per case
     mcp/                  ← the MCP tool contract (see parity/mcp/README.md)
     README.md             ← the parity contract and how to add cases
@@ -334,7 +336,7 @@ a list of claims and a list of links. That is the Markdown node model, which the
 the old model, and say nothing about `CorpusInstance`. The marker, commit and resolution models do
 not use it.
 
-### Dafny (`spec/graph.dfy`, `spec/links.dfy`, `spec/sangha.dfy`)
+### Dafny (`spec/graph.dfy`, `spec/links.dfy`, `spec/migration.dfy`, `spec/sangha.dfy`)
 
 `graph.dfy` models `scan_markers`, `parse_markers`, `update_regen` and the commit
 classifier, and proves properties of the models. The proofs cover the models.
@@ -386,6 +388,22 @@ It does not model the CLI's filesystem check for other existing files.
   [CLI comparisons](parity/README.md#instance-links-and-cycles) exercise the
   implementation on examples. The proofs apply to the model.
 
+**Node renames.** [migration.dfy](spec/migration.dfy) imports the same
+`Resolve` used for orders. `Allowed` requires an existing source and a fresh,
+canonical destination below the corpus root. `CollisionFree` proves the move
+maps the old node set bijectively onto the new one. The caller supplies the
+walked nodes and checks filesystem permissions and non-node collisions.
+
+For canonical referring nodes with local or HTTP(S) targets, `Rewrite` keeps
+the original spelling whenever it still reaches the intended target. Otherwise
+it climbs to the corpus root and writes the new relative id. `RelativeResolves`
+proves this works at arbitrary directory depth. `Unaffected` preserves the
+whole link when neither endpoint moves. `ResolvedCorrespondence` preserves the
+relationship and maps both endpoints. `ExactImage` proves equality of the
+resulting sets of resolved triples, ignoring order and duplicates. The model
+excludes dangling targets, escapes, YAML editing and history metadata.
+HTTP(S) is external in the model. CLI rename examples use local links only.
+
 `sangha.dfy` models two parts of Article III and claim membership under Article V.
 The synthesizer judges which claims conflict. `JudgementsGrounded` requires
 distinct claims held by different participating electors. Silence alone creates
@@ -408,7 +426,7 @@ covers a claim held by only one of two positions with no conflict judgement.
 The model does not check question links or history preservation.
 No SDK implements the sangha types.
 
-### Lean 4 (`spec/Core.lean`, `spec/Resolution.lean`)
+### Lean 4 (`spec/Core.lean`, `spec/Projection.lean`, `spec/Resolution.lean`)
 
 `Core.lean` imports [Resolution.lean](spec/Resolution.lean). Each event in
 `ConstitutionBase` pairs an evolution with its own review and must satisfy
@@ -460,6 +478,28 @@ Articles I or IV, changes to git history, or later branch divergence.
   claims and paths and carries the modelled articles forward when new evolutions
   satisfy them. The enlarged graph must pass the order checks again.
   `additivity_does_not_preserve_acyclicity` shows how added nodes can close a cycle.
+
+[Projection.lean](spec/Projection.lean) works on one resolved edge relation at
+a time. `projected_path_iff` in Core identifies its positive paths with
+`OrderPath` for any fixed `OrderStep`. These laws concern the projected edges.
+Inserting a link into an existing node changes that node, so this operation
+has a different contract from `AugmentsGraph`.
+
+- `insertion_safe_iff` permits adding a → b to an acyclic order exactly when
+  b cannot already reach a. Zero steps count, ruling out a self-loop.
+- `safe_separately` adds opposite edges independently to the empty relation.
+  Each succeeds alone and their union cycles. `common_order_suffices` proves
+  the union safe if every edge in both relations increases in the same
+  irreflexive, transitive order.
+- `rename_iso` identifies the image under a fresh move with a swap of names.
+  `paths_iff`, `reaches_iff`, `cycles_iff` and `acyclic_iff` transport positive
+  paths, reflexive reachability, cycles and acyclicity in both directions.
+
+The projection must stay fixed up to the rename. This requires stable order
+grouping and the same effective incoming and outgoing coverage on corresponding
+endpoints. A class change can alter which edges qualify. Recompute the
+projections in that case. Dafny and Lean share the image contract by design.
+No checker translates the proof between the two languages.
 
 ---
 
