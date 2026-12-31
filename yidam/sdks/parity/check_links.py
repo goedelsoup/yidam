@@ -1,6 +1,8 @@
-"""Compare the executable Dafny examples with a supplied yidam binary."""
+"""Compare the executable Dafny examples with a supplied yidam binary.
 
-import itertools
+Standard library only, and Python 3.9: it runs under the interpreter macOS ships.
+"""
+
 import json
 import re
 import subprocess
@@ -107,7 +109,7 @@ def check_cycles(case, lint):
             ]
         assert members == report["members"], (detail, report)
         assert len(loop) > 1 and loop[0] == loop[-1] == anchor, detail
-        for a, b in itertools.pairwise(loop):
+        for a, b in zip(loop, loop[1:]):
             assert [a, b] in report["edges"], (detail, report)
     assert not pending, pending
 
