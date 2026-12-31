@@ -2,6 +2,11 @@ default_permissions = "bootstrap"
 approval_policy = "never"
 [permissions.bootstrap.filesystem]
 ":minimal" = "read"
+":slash_tmp" = "deny"
+"@SCRATCH@" = "write"
+"/opt/homebrew/bin" = "read"
+"/opt/homebrew/Cellar/mise" = "read"
+"/opt/homebrew/Cellar/yidam" = "read"
 "/Library/Developer/CommandLineTools" = "read"
 "/var/db/xcode_select_link" = "read"
 [permissions.bootstrap.filesystem.":workspace_roots"]
@@ -10,3 +15,9 @@ approval_policy = "never"
 ".codex" = "read"
 [permissions.bootstrap.network]
 enabled = false
+
+[shell_environment_policy.set]
+TMPDIR = "@SCRATCH@"
+TMPPREFIX = "@PREFIX@"
+XDG_STATE_HOME = "@STATE@"
+XDG_CACHE_HOME = "@CACHE@"

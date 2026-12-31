@@ -155,6 +155,9 @@ test -L "$HOME/auth.json"
 grep -q 'default_permissions = "bootstrap"' "$HOME/config.toml"
 if [ "$1" = sandbox ]; then
     test ! -e "$dir/exposed"
+    grep -q '":slash_tmp" = "deny"' "$HOME/config.toml"
+    grep -Fq "TMPDIR = \"$TMPDIR\"" "$HOME/config.toml"
+    test ! -e "$dir/missing-tool" || exit 15
     echo blocked
     exit
 fi
@@ -275,4 +278,40 @@ fn an_unverified_sandbox_stops_before_exec() {
     assert!(!run.status.success());
     assert!(String::from_utf8_lossy(&run.stderr).contains("sign-in isolation"));
     assert!(!dir.join("prompt").exists());
+}
+
+#[test]
+fn a_missing_sandbox_tool_stops_before_exec() {
+    let stub = fixture("success");
+    let dir = stub.dir.path();
+    std::fs::write(dir.join("missing-tool"), "").unwrap();
+    let run = command(dir).args(CODEX).output().unwrap();
+    assert!(!run.status.success());
+    assert!(String::from_utf8_lossy(&run.stderr).contains("yidam --version"));
+    assert!(!dir.join("prompt").exists());
+}
+
+#[test]
+fn judge_recognizes_an_interrupted_codex_stream_without_a_snapshot() {
+    let stub = fixture("interrupted");
+    let dir = stub.dir.path();
+    std::fs::copy(dir.join("events"), dir.join("transcript.jsonl")).unwrap();
+    for corrupt in [false, true] {
+        if corrupt {
+            std::fs::write(dir.join("structural.json"), "{").unwrap();
+        }
+        let run = Command::new(env!("CARGO_BIN_EXE_harness"))
+            .env("PATH", dir)
+            .args([
+                "judge",
+                "--scenario",
+                "../../scenarios/causal-inference.md",
+                "--result",
+            ])
+            .arg(dir)
+            .output()
+            .unwrap();
+        assert!(!run.status.success());
+        assert!(String::from_utf8_lossy(&run.stderr).contains("interrupted"));
+    }
 }

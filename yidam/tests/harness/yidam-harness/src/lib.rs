@@ -86,6 +86,12 @@ pub fn run(
             run.permission_denials.join(", ")
         );
     }
+    if !run.other_denials.is_empty() {
+        println!(
+            "{} other permission refusal(s) recorded. See the transcript for context.",
+            run.other_denials.len()
+        );
+    }
     if run.interrupted() {
         anyhow::bail!("bootstrap interrupted without a closing event. Partial capture saved, no model verdict");
     }
@@ -152,10 +158,10 @@ fn score_quality(
 /// two, and makes the judge testable at all.
 pub fn judge_result(result: PathBuf, scenario: PathBuf, model: String) -> Result<()> {
     let scenario_data = scenario::load(&scenario)?;
-    let run = snapshot::load(&result)
-        .ok()
-        .and_then(|s| s.run)
-        .or_else(|| transcript::read(&result.join(TRANSCRIPT), "unknown").ok());
+    let run = match snapshot::load(&result).ok().and_then(|s| s.run) {
+        Some(run) => Some(run),
+        None => transcript::recover(&result.join(TRANSCRIPT))?,
+    };
     if run.as_ref().is_some_and(transcript::RunRecord::interrupted) {
         anyhow::bail!("cannot score an interrupted bootstrap");
     }

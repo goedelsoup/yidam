@@ -58,10 +58,13 @@ impl Runner {
             }
             Self::Codex => {
                 let home = tempfile::tempdir()?;
+                let scratch = tempfile::tempdir()?;
+                let scratch_path = scratch.path().canonicalize()?;
                 let clean = || {
                     let mut cmd = Command::new("codex");
                     cmd.env_clear()
                         .env("PATH", std::env::var_os("PATH").unwrap_or_default())
+                        .env("TMPDIR", &scratch_path)
                         .env("HOME", home.path())
                         .env("CODEX_HOME", home.path())
                         .current_dir(home.path());
@@ -79,7 +82,8 @@ impl Runner {
                     bail!("codex --version returned no version");
                 }
                 prepare_home(home.path())?;
-                check_sandbox(clean(), worktree, home.path())?;
+                write_profile(home.path(), &scratch_path)?;
+                check_sandbox(clean(), worktree, home.path(), output)?;
                 let mut command = clean();
                 command.args([
                     "exec",
@@ -101,7 +105,7 @@ impl Runner {
                 Ok(transcript::codex(
                     &std::fs::read_to_string(path)?,
                     model,
-                    version,
+                    Some(version),
                 ))
             }
         }
@@ -148,7 +152,7 @@ fn prepare_home(home: &Path) -> Result<()> {
         .context("Codex requires file sign-in (auth.json)")?;
     // Leave the credential where it is. Neither home is a shell-readable root.
     std::os::unix::fs::symlink(auth, home.join("auth.json"))?;
-    std::fs::write(home.join("config.toml"), include_str!("codex.toml"))?;
+
     Ok(())
 }
 
@@ -157,29 +161,105 @@ fn prepare_home(_: &Path) -> Result<()> {
     bail!("isolated Codex sign-in currently requires Unix")
 }
 
-/// Probe both names without reading any bytes. Fail closed if the sandbox is unavailable.
-fn check_sandbox(mut command: Command, worktree: &Path, home: &Path) -> Result<()> {
+fn write_profile(home: &Path, scratch: &Path) -> Result<()> {
+    // Quote paths as TOML basic strings, including the absolute filesystem rule.
+    let config = include_str!("codex.toml")
+        .replace(
+            r#""@PREFIX@""#,
+            &serde_json::to_string(&scratch.join("zsh"))?,
+        )
+        .replace(
+            r#""@STATE@""#,
+            &serde_json::to_string(&scratch.join("state"))?,
+        )
+        .replace(
+            r#""@CACHE@""#,
+            &serde_json::to_string(&scratch.join("cache"))?,
+        )
+        .replace(r#""@SCRATCH@""#, &serde_json::to_string(scratch)?);
+    std::fs::write(home.join("config.toml"), config)?;
+    Ok(())
+}
+
+/// Probe both sign-in names without reading any bytes. Use empty, harness-owned
+/// files for the shared temp and result checks so no existing file is touched.
+fn check_sandbox(mut command: Command, worktree: &Path, home: &Path, result: &Path) -> Result<()> {
     let link = home.join("auth.json");
+    let shared = tempfile::NamedTempFile::new_in("/tmp")?;
+    let capture = tempfile::NamedTempFile::new_in(result)?;
+    let shell = if cfg!(target_os = "macos") {
+        "/bin/zsh"
+    } else {
+        "/bin/sh"
+    };
     let output = command
         .current_dir(worktree)
         .args([
             "sandbox",
             "-P",
             "bootstrap",
-            "/bin/sh",
-            "-c",
-            r#"for file do
-                if (exec 3< "$file") 2>/dev/null; then exit 1; fi
-            done
-            echo blocked"#,
+            shell,
+            "-lc",
+            include_str!("probe.sh"),
             "probe",
         ])
         .arg(&link)
         .arg(link.canonicalize()?)
+        .arg(shared.path())
+        .arg(capture.path().canonicalize()?)
         .output()
         .context("checking Codex sandbox")?;
     if !output.status.success() || output.stdout != b"blocked\n" {
-        bail!("Codex sandbox could not verify sign-in isolation");
+        let reason = match output.status.code() {
+            Some(11) => "shared /tmp or result isolation",
+            Some(12) => "private temporary files",
+            Some(13) => "git --version",
+            Some(14) => "mise --version",
+            Some(15) => "yidam --version",
+            _ => "sign-in isolation",
+        };
+        bail!("Codex sandbox could not verify {reason}");
     }
+    Ok(())
+}
+
+/// Opt-in because a nested sandbox cannot install a second macOS sandbox.
+/// This runs local tools with an empty login fixture and never invokes exec.
+#[cfg(all(test, target_os = "macos"))]
+#[test]
+#[ignore = "requires local codex, mise, yidam and macOS sandbox access"]
+fn real_profile_isolates_files_and_allows_commits() -> Result<()> {
+    let root = tempfile::tempdir()?;
+    let dir = |name: &str| -> Result<_> {
+        let path = root.path().join(name);
+        std::fs::create_dir(&path)?;
+        Ok(path.canonicalize()?)
+    };
+    let worktree = dir("work")?;
+    let home = dir("home")?;
+    let scratch = dir("scratch")?;
+    let result = dir("result")?;
+    let empty = root.path().join("empty");
+    std::fs::write(&empty, "")?;
+    std::os::unix::fs::symlink(empty, home.join("auth.json"))?;
+    write_profile(&home, &scratch)?;
+    let clean = || {
+        let mut cmd = Command::new("codex");
+        cmd.current_dir(&worktree)
+            .env_clear()
+            .env("PATH", std::env::var_os("PATH").unwrap())
+            .env("HOME", &home)
+            .env("CODEX_HOME", &home)
+            .env("TMPDIR", &scratch);
+        cmd
+    };
+    assert!(Command::new("git")
+        .current_dir(&worktree)
+        .args(["init", "-q"])
+        .status()?
+        .success());
+    check_sandbox(clean(), &worktree, &home, &result)?;
+    assert!(clean().args(["sandbox","-P","bootstrap","/bin/sh","-ec",
+        "touch probe && git add probe && git -c user.name=harness -c user.email=harness@yidam commit -qm probe"]).status()?.success());
     Ok(())
 }

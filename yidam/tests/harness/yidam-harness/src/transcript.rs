@@ -49,6 +49,9 @@ pub struct RunRecord {
     /// Tool calls the permission layer refused. Non-empty means the run was prevented, and
     /// no structural verdict taken from it describes the model.
     pub permission_denials: Vec<String>,
+    /// Refusals without evidence that they blocked the bootstrap (e.g. an unrelated read).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub other_denials: Vec<String>,
     /// Assistant turns before the agent first wrote to the tree.
     ///
     /// The evidence Q1 ("asked ≥2 clarifying questions before scaffolding") needs, and not
@@ -123,6 +126,28 @@ pub fn read(path: &Path, model_requested: &str) -> Result<RunRecord> {
     Ok(parse(&text, model_requested))
 }
 
+/// A snapshot normally carries the runner. Recover only from recognizable
+/// events if the capture predates the snapshot or the snapshot was lost.
+pub(crate) fn recover(path: &Path) -> Result<Option<RunRecord>> {
+    let text = match std::fs::read_to_string(path) {
+        Ok(text) => text,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+        Err(e) => return Err(e.into()),
+    };
+    for line in text.lines() {
+        let Ok(event) = serde_json::from_str::<serde_json::Value>(line) else {
+            continue;
+        };
+        match event["type"].as_str().unwrap_or_default() {
+            "thread.started" | "turn.started" | "turn.completed" | "turn.failed"
+            | "item.started" | "item.completed" => return Ok(Some(codex(&text, "unknown", None))),
+            "system" | "assistant" | "result" => return Ok(Some(parse(&text, "unknown"))),
+            _ => {}
+        }
+    }
+    anyhow::bail!("cannot identify the runner from {}", path.display())
+}
+
 fn parse(text: &str, model_requested: &str) -> RunRecord {
     let mut record = RunRecord {
         model_requested: model_requested.to_string(),
@@ -183,10 +208,10 @@ fn parse(text: &str, model_requested: &str) -> RunRecord {
 
 /// One exec prompt is one Codex turn, regardless of the number of tool calls.
 /// There is no assistant-turn count before a write, even for an explicit file_change.
-pub(crate) fn codex(text: &str, model: &str, version: String) -> RunRecord {
+pub(crate) fn codex(text: &str, model: &str, version: Option<String>) -> RunRecord {
     let mut run = RunRecord {
         runner: Runner::Codex,
-        runner_version: Some(version),
+        runner_version: version,
         model_requested: model.into(),
         subtype: Some("interrupted".into()),
         ..Default::default()
@@ -207,8 +232,11 @@ pub(crate) fn codex(text: &str, model: &str, version: String) -> RunRecord {
                 run.is_error = Some(true);
             }
             "item.completed" => {
-                if let Some(tool) = denied_tool(&event["item"]) {
-                    run.permission_denials.push(tool.into());
+                let item = &event["item"];
+                if item["type"] == "command_execution" {
+                    record_command_denial(&mut run, item);
+                } else if patch_denied(item) {
+                    run.permission_denials.push("apply_patch".into());
                 }
             }
             _ => {}
@@ -217,33 +245,82 @@ pub(crate) fn codex(text: &str, model: &str, version: String) -> RunRecord {
     run
 }
 
-fn denied_tool(item: &serde_json::Value) -> Option<&'static str> {
-    let output = item["aggregated_output"].as_str().unwrap_or_default();
-    match item["type"].as_str()? {
-        "command_execution"
-            if item["status"] == "failed"
-                && (output.trim() == "Command denied by sandbox"
-                    || output.lines().any(|line| {
-                        line.ends_with("Operation not permitted")
-                            || line.ends_with("Permission denied")
-                            || line.ends_with("Read-only file system")
-                    })) =>
-        {
-            Some("command_execution")
-        }
-        "file_change" if item["status"] == "denied" => Some("apply_patch"),
+// The CLI can report a refusal inside an otherwise successful compound command.
+// Keep the diagnostic separate from the stronger claim that bootstrap was blocked.
+fn record_command_denial(run: &mut RunRecord, item: &serde_json::Value) {
+    let output = item["aggregated_output"]
+        .as_str()
+        .unwrap_or_default()
+        .to_ascii_lowercase();
+    let declined = matches!(item["status"].as_str(), Some("declined" | "denied"));
+    let sandbox = output.contains("command denied by sandbox");
+    if !declined
+        && !sandbox
+        && ![
+            "operation not permitted",
+            "permission denied",
+            "read-only file system",
+        ]
+        .iter()
+        .any(|message| output.contains(message))
+    {
+        return;
+    }
+
+    let command = item["command"].as_str().unwrap_or_default();
+    // Match command names, not arbitrary path components like /home/yidam/.ssh.
+    let words = command
+        .split(|c: char| c.is_whitespace() || "'\";|&()".contains(c))
+        .map(|word| word.rsplit('/').next().unwrap_or_default());
+    let required = words
+        .clone()
+        .any(|word| matches!(word, "git" | "mise" | "yidam"))
+        || output.lines().any(|line| {
+            ["git", "mise", "yidam"]
+                .iter()
+                .any(|tool| line.ends_with(&format!(": {tool}")))
+        });
+    let write = command
+        .replace("2>/dev/null", "")
+        .replace("2>&1", "")
+        .contains('>')
+        || command.contains(".write_text(")
+        || command.contains(".write_bytes(")
+        || words.clone().any(|word| {
+            matches!(
+                word,
+                "touch" | "mv" | "cp" | "rm" | "mkdir" | "tee" | "apply_patch"
+            )
+        });
+    let read = words.clone().any(|word| {
+        matches!(
+            word,
+            "ls" | "cat" | "head" | "tail" | "grep" | "rg" | "find"
+        )
+    });
+    let blocked = declined || item["status"] == "failed";
+    if blocked && (required || write || ((declined || sandbox) && !read)) {
+        run.permission_denials.push("command_execution".into());
+    } else {
+        run.other_denials.push("command_execution".into());
+    }
+}
+
+fn patch_denied(item: &serde_json::Value) -> bool {
+    match item["type"].as_str() {
+        Some("file_change") => matches!(item["status"].as_str(), Some("denied" | "declined")),
         // This CLI can emit only an opaque tool_call for a rejected patch.
-        // Match the reported refusal, never a generic patch failure.
-        "agent_message" => {
-            let text = item["text"].as_str()?.to_ascii_lowercase();
-            (text.contains("patch rejected: writing outside of the project")
+        Some("agent_message") => {
+            let text = item["text"]
+                .as_str()
+                .unwrap_or_default()
+                .to_ascii_lowercase();
+            text.contains("patch rejected: writing outside of the project")
                 || (text.contains("patch")
                     && (text.contains("rejected") || text.contains("refused"))
-                    && (text.contains("read-only sandbox")
-                        || text.contains("outside the project"))))
-            .then_some("apply_patch")
+                    && (text.contains("read-only sandbox") || text.contains("outside the project")))
         }
-        _ => None,
+        _ => false,
     }
 }
 
@@ -434,7 +511,7 @@ mod codex_tests {
     const VERSION: &str = "codex-cli 0.180.0-alpha.5.1";
 
     fn parse(stream: &str) -> RunRecord {
-        let run = codex(stream, "requested", VERSION.into());
+        let run = codex(stream, "requested", Some(VERSION.into()));
         assert_eq!(run.runner, Runner::Codex);
         assert_eq!(run.runner_version.as_deref(), Some(VERSION));
         assert_eq!(run.model_requested, "requested");
@@ -494,12 +571,68 @@ mod codex_tests {
         assert!(!run.was_denied());
     }
 
+    // Reproduced diagnostics from the macOS sandbox. The installed CLI's
+    // generated CommandExecutionStatus and PatchApplyStatus also allow declined.
+    #[test]
+    fn refusals_distinguish_blocked_bootstrap_work_from_incidental_access() {
+        for (command, output, status, prevented) in [
+            (
+                "yidam graph-check",
+                "zsh:1: operation not permitted: yidam",
+                "failed",
+                true,
+            ),
+            (
+                "mise run graph-check",
+                "zsh:1: operation not permitted: mise",
+                "failed",
+                true,
+            ),
+            ("git commit", "", "declined", true),
+            (
+                "echo x > file",
+                "zsh:1: permission denied: file",
+                "failed",
+                true,
+            ),
+            (
+                "mktemp; true",
+                "mktemp: tmp: Operation not permitted",
+                "completed",
+                false,
+            ),
+            (
+                "ls /home/yidam/.ssh",
+                "ls: /home/yidam/.ssh: Operation not permitted",
+                "failed",
+                false,
+            ),
+            ("ls ~/.ssh", "Command denied by sandbox", "failed", false),
+        ] {
+            let event = serde_json::json!({"type":"item.completed","item":{
+                "type":"command_execution","command":command,"aggregated_output":output,"status":status}});
+            let run = codex(&event.to_string(), "m", None);
+            assert_eq!(run.was_denied(), prevented, "{command}");
+            assert_eq!(
+                run.other_denials.len(),
+                usize::from(!prevented),
+                "{command}"
+            );
+        }
+        let run = codex(
+            r#"{"type":"item.completed","item":{"type":"file_change","status":"declined"}}"#,
+            "m",
+            None,
+        );
+        assert_eq!(run.permission_denials, ["apply_patch"]);
+    }
+
     #[test]
     fn an_ordinary_git_failure_is_not_a_denial() {
         let run = codex(
             r#"{"type":"item.completed","item":{"type":"command_execution","aggregated_output":"nothing to commit","exit_code":1,"status":"failed"}}"#,
             "m",
-            VERSION.into(),
+            Some(VERSION.into()),
         );
         assert!(!run.was_denied());
     }
