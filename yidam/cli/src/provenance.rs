@@ -403,7 +403,7 @@ mod tests {
             "a checkout with no origin of its own is all there is to name"
         );
 
-        let web = "https://github.com/goedelsoup/yidam.git";
+        let web = "https://github.com/rigpai/yidam.git";
         git(&first, &["remote", "add", "origin", web]);
         assert_eq!(Provenance::read(&first).origin, web);
         assert_eq!(Provenance::read(&second).origin, web);

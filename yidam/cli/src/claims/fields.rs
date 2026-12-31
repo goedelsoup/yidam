@@ -368,13 +368,9 @@ fn undeclared_tags_in(
         yidam_core::yaml::Value::Mapping(map) => {
             for (k, v) in map {
                 let key = k.as_str().unwrap_or_default();
-                // `links:` and `yidam:` are the two blocks a node carries that are not the
-                // corpus speaking: an edge's standing belongs to the edge, and a carried
-                // finding's `standing: open` was written by `yidam propose` and is counted
-                // as nothing the corpus claims. Telling a corpus to declare `standing` as a
-                // claim property because a tool wrote one into its node would be this walk's
-                // worst finding.
-                if depth == 0 && (key == LINKS_KEY || key == crate::findings::CONTAINER) {
+                // Citation metadata records another assertion, just as an
+                // edge or a finding has its own independent standing.
+                if depth == 0 && matches!(key, LINKS_KEY | "cites" | crate::findings::CONTAINER) {
                     continue;
                 }
                 let scalars: Vec<&str> = match v {

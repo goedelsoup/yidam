@@ -328,7 +328,7 @@ to the source changed nothing. Moving the comma outside the quotation marks chan
 rule is **adjacency** — everything between the quoted span and the link must be punctuation:
 
 > the last quoted span, separated from it by punctuation alone
-> — [`line_citations.rs:540`](https://github.com/goedelsoup/yidam/blob/e814108b78b35a489c2e2549a2f0262ab9484575/yidam/cli/src/cmd/lint/line_citations.rs#L540), in
+> — [`line_citations.rs:540`](https://github.com/rigpai/yidam/blob/e814108b78b35a489c2e2549a2f0262ab9484575/yidam/cli/src/cmd/lint/line_citations.rs#L540), in
 > `quotes_beside`
 
 The citation read `— "One concept per file; one file per concept", decompose past a screen

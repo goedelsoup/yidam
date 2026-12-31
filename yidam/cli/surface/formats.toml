@@ -89,8 +89,8 @@ sources = ["src/cmd/lint/baseline.rs", "src/cmd/lint/resolve.rs"]
 path = ".yidam/consumption.json"
 kept = "committed"
 read_by = "`record`"
-newer = "It is read. `record --fold` writes the file again without a key it does not know."
-gap = "#3300"
+newer = "It is read. A key this yidam does not know stops a `record --fold` that would change the file."
+shown_by = ["cli/tests/suite/fit.rs::a_fold_keeps_a_key_it_does_not_know"]
 sources = ["src/cmd/record/fold.rs", "src/cmd/record/tally.rs"]
 
 [[format]]
@@ -321,12 +321,7 @@ sources = [
     "src/cmd/kuten.rs",
     "src/cmd/lint/fix.rs",
     "src/cmd/migrate.rs",
-    "src/cmd/migrate_findings.rs",
-    "src/cmd/migrate_pins.rs",
-    "src/cmd/migrate_references.rs",
-    "src/cmd/migrate_routes.rs",
     "src/cmd/migrate_scaffold.rs",
-    "src/cmd/migrate_used_by.rs",
     "src/cmd/regen.rs",
     "src/cmd/regen/resolve.rs",
     "src/cmd/rename.rs",

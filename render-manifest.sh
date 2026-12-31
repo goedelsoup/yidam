@@ -77,12 +77,12 @@ cat <<JSON
     "name": "goedelsoup",
     "url": "https://github.com/goedelsoup"
   },
-  "homepage": "https://github.com/goedelsoup/yidam",
-  "documentation": "https://github.com/goedelsoup/yidam/blob/main/docs/mcp-server.md",
-  "support": "https://github.com/goedelsoup/yidam/issues",
+  "homepage": "https://github.com/rigpai/yidam",
+  "documentation": "https://github.com/rigpai/yidam/blob/main/docs/mcp-server.md",
+  "support": "https://github.com/rigpai/yidam/issues",
   "repository": {
     "type": "git",
-    "url": "https://github.com/goedelsoup/yidam"
+    "url": "https://github.com/rigpai/yidam"
   },
   "license": "MIT",
   "keywords": ["knowledge-graph", "corpus", "git", "provenance", "mcp"],

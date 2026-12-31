@@ -816,9 +816,9 @@ mod tests {
         folded.tally.merge(&Tally::of_text(&kept));
         folded.sources.insert(
             fold::source_of(&kept).unwrap(),
-            fold::Counted::Now {
+            fold::Counted::Now(fold::Upto {
                 bytes: kept.len() as u64,
-            },
+            }),
         );
         let id = Id::parse("concept/a").unwrap();
         assert_eq!(

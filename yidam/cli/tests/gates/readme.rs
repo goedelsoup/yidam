@@ -40,7 +40,7 @@ const FIRST_COMMAND_BY: usize = 15;
 const MODEL_TABLE: &str = "| In Git | In the knowledge graph |";
 
 /// The clone of the template, however the line around it is written.
-const TEMPLATE_CLONE: &str = "git clone https://github.com/goedelsoup/yidam";
+const TEMPLATE_CLONE: &str = "git clone https://github.com/rigpai/yidam";
 
 fn read(rel: &str) -> String {
     let p = repo_root().join(rel);

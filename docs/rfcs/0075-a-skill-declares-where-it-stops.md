@@ -272,7 +272,7 @@ A derived repository receives nothing, since `yidam/` is not vendored into one.
 
 ## Amendment — an act leaves a record (2026-12-23)
 
-[#2421](https://github.com/goedelsoup/yidam/issues/2421) found that `undone` was a status nobody could
+[#2421](https://github.com/rigpai/yidam/issues/2421) found that `undone` was a status nobody could
 read afterwards. `running-a-round` undid the act, said so, and the sentence went with the session. The
 next run could try the same act again.
 
@@ -299,4 +299,4 @@ already do. It is one short line, and nothing checks it for a secret.
 skill's hand-back says so.
 
 **An undone act is not epistemic.** It opens no question. Proposing one from an act that keeps failing is
-[#1909](https://github.com/goedelsoup/yidam/issues/1909)'s shape, and is not done here.
+[#1909](https://github.com/rigpai/yidam/issues/1909)'s shape, and is not done here.

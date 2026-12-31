@@ -42,9 +42,9 @@ yidam doctor — /home/you/my-domain
   ok    run-output-stamps-input-commit no committed output contains the commit its receipt was computed from
   ok    regen                          every REGEN block holds what its generator produces
   warn  routes                         `AGENTS.md` has no `yidam routes` block, so no re-vendor reaches its reading list
-                                       → mise run yidam-vendor-update, then yidam migrate routes
+                                       → mise run yidam-vendor-update, then install cli/v<version> and run its `yidam migrate routes`
   warn  scaffold                       no YIDAM region in `.github/workflows/ci.yml` or `.claude/CLAUDE.md`, so no re-vendor reaches the part that is yidam's
-                                       → yidam migrate scaffold, then mise run yidam-vendor-update
+                                       → install cli/v<version> and run its `yidam migrate scaffold`, then mise run yidam-vendor-update
   ok    ci                             runs yidam gates run (graph-check), yidam gates run (lint), yidam gates run (regen)
   ok    workflows                      19 `yidam` call(s) in 4 workflow(s), none this binary lacks, and each declares its token's permissions
   ok    catalog                        no TTL declared — 1 source(s) never expire. Set `[catalog] ttl_days` or declare `ttl_days:` on an entry.
@@ -53,7 +53,7 @@ yidam doctor — /home/you/my-domain
   ok    corpus                         no corpus files yet
   ok    contract                       no classes yet
   ok    migration                      no unfinished migration recorded
-  ok    retired                        this binary carries every one-time migration a release has had
+  ok    retired                        the pin's `release` is `unreleased`, which cannot be placed among the releases that dropped a migration
   ok    vault                          none declared
   skip  vault-kx                       opens a connection to each vault; pass `--remote` to ask
   ok    remote-index                   no remote index declared
@@ -430,7 +430,7 @@ Write `required:` on each property, `true` or `false`. Write `edge_policy:` on e
 edges, `exhaustive` or `characteristic`. `false` and `characteristic` gate nothing, but they
 answer the question. See *The class contract* in `.yidam/.vendor/prelude/GRAPH.md`. A repository
 `yidam init` wrote has no vendored prelude, so there the remedy links the
-[published copy](https://github.com/goedelsoup/yidam/blob/main/yidam/prelude/GRAPH.md#the-class-contract).
+[published copy](https://github.com/rigpai/yidam/blob/main/yidam/prelude/GRAPH.md#the-class-contract).
 
 ## The pin is old, or the prelude is stale
 
@@ -593,9 +593,9 @@ The same rules hold for the remote index under `YIDAM_INDEX_`, which `remote-ind
 
 Check the options your version accepts with `yidam <command> --help`.
 
-- [Report a first-run problem](https://github.com/goedelsoup/yidam/issues/new?template=first-run.md) with the page, step and expected result.
-- [Report a defect in a derived repository](https://github.com/goedelsoup/yidam/issues/new?template=derived-repo-finding.md) with the template revision and a minimal example.
-- [Report a security vulnerability privately](https://github.com/goedelsoup/yidam/security/policy).
+- [Report a first-run problem](https://github.com/rigpai/yidam/issues/new?template=first-run.md) with the page, step and expected result.
+- [Report a defect in a derived repository](https://github.com/rigpai/yidam/issues/new?template=derived-repo-finding.md) with the template revision and a minimal example.
+- [Report a security vulnerability privately](https://github.com/rigpai/yidam/security/policy).
 
 For CLI problems, include `yidam --version` and the relevant rows from `yidam doctor`.
 Remove private paths, repository names, credentials and corpus content before posting.

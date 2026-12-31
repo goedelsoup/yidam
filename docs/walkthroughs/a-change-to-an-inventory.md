@@ -10,12 +10,12 @@ starts where it ends. The design is
 [RFC-0085](../rfcs/0085-a-change-is-read-at-two-revisions.md); this page is its reference
 case. Every transcript is output from a run inside cloud-inventory after the setup below.
 
-With nothing installed, you can browse [the inventory](https://yidam.goedelsoup.io/docs/main/corpora/cloud-inventory/) and [the rules](https://yidam.goedelsoup.io/docs/main/corpora/fleet-controls/) as pages.
+With nothing installed, you can browse [the inventory](https://yidam.rigp.ai/docs/main/corpora/cloud-inventory/) and [the rules](https://yidam.rigp.ai/docs/main/corpora/fleet-controls/) as pages.
 
 <details>
 <summary>Runnable example · Set up cloud-inventory locally</summary>
 
-[Install the CLI](../installation.md). Start at the root of a clean [template checkout](https://github.com/goedelsoup/yidam).
+[Install the CLI](../installation.md). Start at the root of a clean [template checkout](https://github.com/rigpai/yidam).
 Use a temporary directory because the exercise replaces the dependency file and deletes an account.
 
 ```sh

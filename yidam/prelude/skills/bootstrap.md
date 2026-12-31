@@ -5,7 +5,7 @@ description: Initialize yidam in a repository — empty, near-empty, or an exist
 
 # Skill: bootstrap
 
-Invoked when an agent enters a yidam repository with [BOOTSTRAP.md](https://github.com/goedelsoup/yidam/blob/main/BOOTSTRAP.md)
+Invoked when an agent enters a yidam repository with [BOOTSTRAP.md](https://github.com/rigpai/yidam/blob/main/BOOTSTRAP.md)
 as its entry prompt. Produces a fully scaffolded, ontology-grounded, corpus-seeded repository
 with a legible genesis commit. Works in two modes:
 
@@ -454,7 +454,7 @@ sadhana/root/PRACTICE.md          → PRACTICE.md          (yidam keeps no copy)
 In empty-repo mode, overwrite all six now. Do not merge yidam's content into them. `PRACTICE.md`,
 `mise.overrides.toml` and `.claude/settings.json` install new rather than overwriting;
 step 8.5's `yidam regen` fills `PRACTICE.md`'s block. In existing-repo mode, keep an existing
-`.claude/settings.json` and run `yidam migrate scaffold` after step 8 to add the hooks.
+`.claude/settings.json` and add the two `hooks` entries of `sadhana/root/claude-settings.json` to it by hand.
 [why](bootstrap.evidence.md#overwrite-do-not-merge)
 
 **`.github/workflows/` — in empty-repo mode, replace the directory; do not overwrite files
@@ -979,7 +979,7 @@ against the wrong baseline.
 
 ```toml
 [yidam]
-origin    = "git@github.com:goedelsoup/yidam.git"
+origin    = "git@github.com:rigpai/yidam.git"
 commit    = "<40-char sha, or unknown>"
 committed = "<YYYY-MM-DD — the date of that commit>"
 release   = "unreleased"

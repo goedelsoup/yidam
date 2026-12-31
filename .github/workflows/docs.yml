@@ -4,7 +4,7 @@
 # written, and it has never had a URL. It was reachable by cloning the repository,
 # installing mise, and running `mise run docs-dev` — which is to say, by someone who
 # had already read the docs from the source tree and did not need the site. This
-# workflow is the missing half: https://yidam.goedelsoup.io/docs/.
+# workflow is the missing half: https://yidam.rigp.ai/docs/.
 #
 # ── it builds on every push, and the path filter is deliberately absent ───────
 #
@@ -401,7 +401,7 @@ jobs:
       # supposed to publish it. Someone with repository admin has to create the site
       # once:
       #
-      #   gh api -X POST repos/goedelsoup/yidam/pages -f build_type=workflow
+      #   gh api -X POST repos/rigpai/yidam/pages -f build_type=workflow
       #
       # or Settings → Pages → Source: GitHub Actions. Everything after that is this
       # workflow's job. The flag stays because the failure it produces is loud, names

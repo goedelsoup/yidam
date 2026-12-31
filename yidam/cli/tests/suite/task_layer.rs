@@ -1052,8 +1052,7 @@ fn the_tools_block_is_written_from_the_pin_and_only_between_its_markers() {
     const DERIVED: &str = "[task_config]\nincludes = [\"mise.yidam.toml\"]\n\n\
                            [tools]\nrust = { version = \"1.88.0\" }\n\n\
                            [tasks.build]\nrun = \"echo domain\"\n";
-    let released =
-        "\"github:goedelsoup/yidam\" = { version = \"0.6.0\", version_prefix = \"cli/v\" }";
+    let released = "\"github:rigpai/yidam\" = { version = \"0.6.0\", version_prefix = \"cli/v\" }";
     let unreleased = "# no cli/v* release at this pin";
 
     let first = rewrite(DERIVED, released);
@@ -1069,10 +1068,10 @@ fn the_tools_block_is_written_from_the_pin_and_only_between_its_markers() {
         "yidam-vendor-update writes a [tools] entry without `version_prefix = \"cli/v\"`. \
          Without it mise resolves this repository's four-layer release list repository-wide: \
          `@latest` picks up `editor/v*`, whose release ships only a .vsix, and a pinned bare \
-         version 404s on releases/tags/goedelsoup/yidam@<v>. It does not degrade — it fails."
+         version 404s on releases/tags/rigpai/yidam@<v>. It does not degrade — it fails."
     );
     assert!(
-        run.contains("github:goedelsoup/yidam"),
+        run.contains("github:rigpai/yidam"),
         "yidam-vendor-update names no backend for the [tools] entry"
     );
     // The tag lookup must filter by the CLI layer's prefix. Four layers tag onto one
@@ -1110,10 +1109,10 @@ fn the_tools_block_is_written_from_the_pin_and_only_between_its_markers() {
     // A bump replaces the entry rather than stacking a second one.
     let bumped = rewrite(
         &first,
-        "\"github:goedelsoup/yidam\" = { version = \"0.7.0\", version_prefix = \"cli/v\" }",
+        "\"github:rigpai/yidam\" = { version = \"0.7.0\", version_prefix = \"cli/v\" }",
     );
     assert_eq!(
-        bumped.matches("github:goedelsoup/yidam").count(),
+        bumped.matches("github:rigpai/yidam").count(),
         1,
         "re-pinning left two entries; mise would read whichever TOML resolves last:\n{bumped}"
     );
@@ -1124,7 +1123,7 @@ fn the_tools_block_is_written_from_the_pin_and_only_between_its_markers() {
     // predates the mechanism.
     let none = rewrite(&bumped, unreleased);
     assert!(
-        !none.contains("github:goedelsoup/yidam"),
+        !none.contains("github:rigpai/yidam"),
         "an untagged pin must not leave a version entry behind — it would name a release \
          that is not the pin:\n{none}"
     );
@@ -1375,14 +1374,14 @@ Domain notes.
     std::fs::write(&ci, "name: ci\njobs:\n  corpus:\n    steps: []\n").unwrap();
     let say = run_fragment(&fragment, dir.path(), tmp.path());
     assert!(say.contains("no YIDAM:CI markers"), "{say}");
-    assert!(say.contains("yidam migrate scaffold"), "{say}");
+    assert!(say.contains("yidam doctor"), "{say}");
     assert_eq!(
         std::fs::read_to_string(&ci).unwrap(),
         "name: ci\njobs:\n  corpus:\n    steps: []\n"
     );
 
     // A CLAUDE.md with none of the template's sections is the owner's whole, which
-    // `migrate scaffold` leaves unmarked: sending the owner there would be a loop.
+    // `doctor` does not ask about: sending the owner there would be a loop.
     let owned = "# Working in rivers\n\n## Our constraints\n\n- one\n";
     std::fs::write(&claude, owned).unwrap();
     let say = run_fragment(&fragment, dir.path(), tmp.path());
@@ -1440,8 +1439,8 @@ fn a_re_vendor_names_the_cited_issues_its_pin_fixes() {
     repo(dir.path());
     std::fs::write(
         dir.path().join("mise.toml"),
-        "# works around goedelsoup/yidam#587 until it ships\n\
-         # and https://github.com/goedelsoup/yidam/issues/647\n\
+        "# works around rigpai/yidam#587 until it ships\n\
+         # and https://github.com/rigpai/yidam/issues/647\n\
          # and yidam#587 again, and yidam#999, which is open\n\
          # and yidam#587, whose number is a prefix of #5870\n",
     )
@@ -2329,7 +2328,7 @@ fn write_pack(dir: &std::path::Path, name: &str, version: &str) {
 /// Returns whether it succeeded, and stdout plus stderr.
 fn vendor_sources(repo: &std::path::Path, tmp: &std::path::Path) -> (bool, String) {
     let script = format!(
-        "set -eu\ntmp='{}'\norigin=https://github.com/goedelsoup/yidam\n\
+        "set -eu\ntmp='{}'\norigin=https://github.com/rigpai/yidam\n\
          commit=1111111111111111111111111111111111111111\n{}",
         tmp.display(),
         vendor_fragment("VENDOR-SOURCES")
@@ -2390,7 +2389,7 @@ fn a_re_vendor_copies_the_pinned_packs_and_refuses_an_unsatisfied_pin() {
         "{manifest}"
     );
     assert!(
-        manifest.contains("from = \"https://github.com/goedelsoup/yidam\""),
+        manifest.contains("from = \"https://github.com/rigpai/yidam\""),
         "{manifest}"
     );
     assert!(
@@ -2715,8 +2714,8 @@ fn a_shallow_local_origin_is_refused_before_the_clone() {
     for source in [
         full.display().to_string(),
         format!("file://{}", full.display()),
-        "git@github.com:goedelsoup/yidam.git".to_string(),
-        "https://github.com/goedelsoup/yidam.git".to_string(),
+        "git@github.com:rigpai/yidam.git".to_string(),
+        "https://github.com/rigpai/yidam.git".to_string(),
         dir.path().join("absent").display().to_string(),
     ] {
         let (refused, why) = ask(&source);

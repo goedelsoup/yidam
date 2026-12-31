@@ -289,15 +289,13 @@ pub(crate) fn matching_bracket(text: &str, open: usize, bound: usize) -> Option<
 /// One bracketed tag whose detail says something, with the span it occupies.
 ///
 /// **The one answer to "where is a tag with a detail?"** [`near_miss_tags`] reports them and
-/// [`crate::cmd::migrate_references`] rewrites them, and a second scanner would be a second
+/// every reader of a detail asks here, and a second scanner would be a second
 /// opinion about which brackets are tags — the shape that put four copies of the open-question
 /// predicate in the CLI before one of them was found under-reporting a corpus 26 to 2.
 ///
-/// Byte offsets rather than the line alone, because the rewriter has to replace the tag and
-/// **57 of the 211 it can collapse are wrapped across two lines**. Both maskers in
-/// [`crate::markdown`] preserve byte offsets, so a caller may scan masked text and read the
-/// original at the same span: the lint passes `mask_code` and gets the tag without its inline
-/// code, the migration passes `mask_fenced` and gets the citation the code span holds.
+/// Byte offsets rather than the line alone, because a tag can wrap across two lines. The maskers
+/// in [`crate::markdown`] preserve byte offsets, so a caller may scan masked text and read the
+/// original at the same span.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct DetailTag {
     /// Byte offset of the opening `[`.
@@ -312,17 +310,50 @@ pub(crate) struct DetailTag {
     pub inner: String,
 }
 
-impl DetailTag {
-    /// The detail: what follows the standing, with the separator that introduced it removed.
-    ///
-    /// Collapsed, like `inner` — so this is what the detail *says*, not the bytes it occupies.
-    /// A rewriter locating a substring of it in the file must search the original span.
-    pub fn detail(&self) -> &str {
-        self.inner
-            .strip_prefix(self.standing)
-            .unwrap_or(&self.inner)
-            .trim_start_matches(|c: char| TAG_SEPARATORS.contains(&c) || c.is_whitespace())
-    }
+/// Both inline and reference-style Markdown links can have a standing as their label.
+pub(super) fn is_link_label(text: &str, end: usize) -> bool {
+    text[end..].starts_with(['(', '['])
+}
+
+/// Each evidence tag written as a link's label where an author would put a tag, in source order.
+///
+/// `[verified](source.md)` looks like a claim with its source attached, and [`is_link_label`]
+/// makes it count as nothing. Measured over 24 derived corpora, a bare standing was a link's
+/// label once, and that author meant a claim.
+///
+/// `verified` and `inference` are reported wherever they are a label: neither is what a sentence
+/// calls the page it links to. `open` is an ordinary word, so "the register is `[open](…)` to the
+/// public" stays unreported, and `open` is reported only where a sentence has just ended.
+pub(crate) fn tags_as_link_labels(text: &str) -> Vec<DetailTag> {
+    let mut out: Vec<_> = STANDING_WORDS
+        .iter()
+        .flat_map(|word| {
+            let tag = format!("[{word}]");
+            text.match_indices(&tag)
+                .map(|(start, _)| (start, start + tag.len()))
+                .filter(|(start, end)| {
+                    is_link_label(text, *end)
+                        && (*word != "open" || ends_a_sentence(&text[..*start]))
+                })
+                .map(|(start, end)| DetailTag {
+                    start,
+                    end: end - 1,
+                    line: text[..start].matches('\n').count() + 1,
+                    standing: word,
+                    inner: (*word).to_string(),
+                })
+                .collect::<Vec<_>>()
+        })
+        .collect();
+    out.sort_by_key(|t| t.start);
+    out
+}
+
+/// Whether `before` stops at the end of a sentence, looking past emphasis, quotes and brackets.
+fn ends_a_sentence(before: &str) -> bool {
+    before
+        .trim_end_matches(|c: char| c.is_whitespace() || "*_\"')\u{2019}\u{201d}".contains(c))
+        .ends_with(['.', '?', '!'])
 }
 
 /// Every bracketed tag with a detail, in source order. Links are not tags.
@@ -367,7 +398,7 @@ pub(crate) fn detail_tags(text: &str) -> Vec<DetailTag> {
             continue;
         };
         // `[text](target)` and `[text][ref]` are links; their label is not a claim.
-        if matches!(text[close + 1..].chars().next(), Some('(') | Some('[')) {
+        if is_link_label(text, close + 1) {
             i += 1;
             continue;
         }
@@ -410,6 +441,36 @@ mod tests {
     use super::super::count_in_source;
     use super::super::serve::claims_in_node;
     use super::*;
+
+    /// A tag written as a link is reported where it stands as a tag, and `open` as a word is not.
+    #[test]
+    fn a_tag_that_labels_a_link_is_found_where_a_tag_would_stand() {
+        let found = |text: &str| -> Vec<(usize, &str)> {
+            tags_as_link_labels(text)
+                .into_iter()
+                .map(|t| (t.line, t.standing))
+                .collect()
+        };
+        assert_eq!(
+            found("Paid in March.\n[verified](c.md) Two."),
+            [(2, "verified")]
+        );
+        assert_eq!(found("Paid in March [inference][log]"), [(1, "inference")]);
+        assert_eq!(found("Who paid? [open](c.md)"), [(1, "open")]);
+        assert_eq!(found("He said **\"no.\"** [open](c.md)"), [(1, "open")]);
+        assert_eq!(
+            found("One. [open](a) Two. [verified](b)"),
+            [(1, "open"), (1, "verified")]
+        );
+        for quiet in [
+            "The register is [open](c.md) to the public.",
+            "See the [open questions](c.md).",
+            "Paid in March. [verified] ([log](c.md))",
+            "[open](c.md)",
+        ] {
+            assert_eq!(found(quiet), [], "{quiet}");
+        }
+    }
 
     // ── unanswerable open claims (RFC-0061) ───────────────────────────────────
 

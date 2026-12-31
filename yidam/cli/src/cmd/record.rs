@@ -868,7 +868,7 @@ mod tests {
     /// A fold over the first two lines, as `--fold` would have committed it.
     fn folded_over(text: &str, upto: usize) -> fold::Folded {
         let mut f = fold::Folded::default();
-        let to = fold::Counted::Now { bytes: upto as u64 };
+        let to = fold::Counted::Now(fold::Upto { bytes: upto as u64 });
         f.sources.insert(fold::source_of(text).unwrap(), to);
         f.tally = Tally::of_text(&text[..upto]);
         f

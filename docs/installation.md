@@ -18,7 +18,7 @@ The Desktop bundle installs a server for Claude Desktop only.
 ## The install script
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/goedelsoup/yidam/main/install.sh | sh
+curl -fsSL https://raw.githubusercontent.com/rigpai/yidam/main/install.sh | sh
 ```
 
 The script downloads the latest CLI release for your platform and verifies its checksum.
@@ -31,7 +31,7 @@ Below 2.35, it stops. On systems using another C library, it downloads the defau
 |---|---|
 | `YIDAM_BIN_DIR` | Install somewhere other than `~/.local/bin` |
 | `YIDAM_VERSION` | Install a specific tag instead of the latest — e.g. `cli/v0.4.0` |
-| `YIDAM_REPO` | Resolve releases from a fork instead of `goedelsoup/yidam` |
+| `YIDAM_REPO` | Resolve releases from a fork instead of `rigpai/yidam` |
 | `GITHUB_TOKEN` | Optional. Raises the rate limit on the release lookup — see below |
 | `YIDAM_API` | Point the release lookup at a GitHub Enterprise host |
 
@@ -45,10 +45,11 @@ resets. Set `GITHUB_TOKEN` to any token you hold, and the limit rises. Or set
 ## Homebrew
 
 ```sh
-brew install goedelsoup/tap/yidam
+brew install rigpai/tap/yidam
 ```
 
 Use `brew upgrade yidam` to update the CLI on macOS or Linux.
+If it stops with `Refusing to load formula`, [name the new tap once](upgrading.md#cliv0390).
 
 **On Linux, the formula needs glibc 2.39.** It installs the default build, whatever your glibc.
 On glibc 2.35 to 2.38, use [the install script](#the-install-script) instead.
@@ -56,7 +57,7 @@ On glibc 2.35 to 2.38, use [the install script](#the-install-script) instead.
 ## mise
 
 ```sh
-mise use -g "github:goedelsoup/yidam[version_prefix=cli/v]@latest"
+mise use -g "github:rigpai/yidam[version_prefix=cli/v]@latest"
 ```
 
 The [mise GitHub backend](https://mise.jdx.dev/dev-tools/backends/github.html) downloads the default build and verifies its checksum.
@@ -64,7 +65,7 @@ Use `-g` for a global installation. Omit it to add yidam to the project’s `mis
 
 ```toml
 [tools]
-"github:goedelsoup/yidam" = { version = "latest", version_prefix = "cli/v" }
+"github:rigpai/yidam" = { version = "latest", version_prefix = "cli/v" }
 ```
 
 Keep `version_prefix=cli/v`. The [release list](versioning.md) includes several products.
@@ -72,8 +73,8 @@ Without the prefix, mise can select an editor release instead of the CLI.
 
 | Without `version_prefix` | What happens |
 |---|---|
-| `github:goedelsoup/yidam@latest` | An `editor/v*` release contains only a `.vsix` file, so mise reports `No matching asset found for platform` |
-| `github:goedelsoup/yidam@0.6.0` | 404 on `releases/tags/goedelsoup/yidam@0.6.0` |
+| `github:rigpai/yidam@latest` | An `editor/v*` release contains only a `.vsix` file, so mise reports `No matching asset found for platform` |
+| `github:rigpai/yidam@0.6.0` | 404 on `releases/tags/rigpai/yidam@0.6.0` |
 
 Use the `github:` backend with `version_prefix`. It ignores `tag_regex`.
 
@@ -95,13 +96,13 @@ default build. On glibc 2.35 to 2.38, use [the install script](#the-install-scri
 
 ## Claude Desktop, as a bundle
 
-Download the `.mcpb` for your machine from the [CLI releases](https://github.com/goedelsoup/yidam/releases).
+Download the `.mcpb` for your machine from the [CLI releases](https://github.com/rigpai/yidam/releases).
 Drag it onto the Extensions pane in Claude Desktop.
 On Windows, choose `x86_64-pc-windows-msvc-keyword`. On a Mac, you can also run the matching command below.
 
 ```sh
-open yidam-0.38.0-aarch64-apple-darwin.mcpb    # Apple silicon
-open yidam-0.38.0-x86_64-apple-darwin.mcpb     # Intel
+open yidam-0.39.0-aarch64-apple-darwin.mcpb    # Apple silicon
+open yidam-0.39.0-x86_64-apple-darwin.mcpb     # Intel
 ```
 
 Select the repository to serve when the installer asks.
@@ -117,7 +118,7 @@ From `cli/v0.36.0`, each release carries a Windows build for x86-64. It comes in
 - An `.mcpb`, the [Claude Desktop bundle](#claude-desktop-as-a-bundle).
 - A `.zip` that holds `yidam.exe`. Unpack it and put its directory on your `PATH`.
 
-Both names end in `x86_64-pc-windows-msvc-keyword`. Both are on the [releases page](https://github.com/goedelsoup/yidam/releases), each with a
+Both names end in `x86_64-pc-windows-msvc-keyword`. Both are on the [releases page](https://github.com/rigpai/yidam/releases), each with a
 `.sha256`. The binaries are not signed, so Windows may warn before it runs one.
 
 This is the **keyword build**: the default set without `vector-read`. It cannot build an index, and
@@ -154,7 +155,7 @@ release, so keep the binary current with it.
 ## From source
 
 ```sh
-cargo install --git https://github.com/goedelsoup/yidam --tag cli/v0.38.0 --locked yidam
+cargo install --git https://github.com/rigpai/yidam --tag cli/v0.39.0 --locked yidam
 ```
 
 Use `--locked` to build with the dependency versions recorded in the release.
@@ -232,7 +233,7 @@ Use this command for keyword search on Linux with glibc below 2.35.
 
 ```sh
 # The default set less the embedding model: no ONNX Runtime, keyword retrieval only.
-cargo install --git https://github.com/goedelsoup/yidam --tag cli/v0.38.0 --locked \
+cargo install --git https://github.com/rigpai/yidam --tag cli/v0.39.0 --locked \
   --no-default-features \
   --features reports,tonpa,vault-s3,s3-vectors,export-graph,serve-http,catalog-fetch,pdf-text,github-app,calculators-gluon,source-transforms \
   yidam
@@ -242,7 +243,7 @@ cargo install --git https://github.com/goedelsoup/yidam --tag cli/v0.38.0 --lock
 
 ```sh
 # Everything, including the SQLite export and symbol pins.
-cargo install --git https://github.com/goedelsoup/yidam --tag cli/v0.38.0 --locked \
+cargo install --git https://github.com/rigpai/yidam --tag cli/v0.39.0 --locked \
   --features full yidam
 ```
 

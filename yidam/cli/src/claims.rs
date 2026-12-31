@@ -10,8 +10,7 @@
 //!
 //! Markers are matched as exact bracketed tokens. That is deliberately narrow — corpus
 //! prose is dense with markdown links, and a looser match would read `[open questions](…)`
-//! as an open claim. The three tokens never appear as link text, so exact matching has no
-//! false positives to trade against.
+//! as an open claim. Even exact tokens can be Markdown link labels.
 //!
 //! # A mention is not a claim
 //!
@@ -135,7 +134,9 @@ pub use open::{has_open_claim, is_question_node, owes, Terminal};
 pub use open::{open_claim_state, open_claims, OpenClaimState};
 pub use serve::{claims_in_node, ClaimScope, ServedClaim};
 pub(crate) use statement::collapse_whitespace;
-pub(crate) use tags::{detail_tags, narrowing_detail, unanswerable_misuse, UnanswerableMisuse};
+pub(crate) use tags::{
+    detail_tags, narrowing_detail, tags_as_link_labels, unanswerable_misuse, UnanswerableMisuse,
+};
 use tags::{has_word, tag_from_inner};
 pub use tags::{parse_tag, tag_of, UNANSWERABLE_REASONS};
 
@@ -222,7 +223,7 @@ pub fn count_in_node(text: &str, fields: &[String]) -> ClaimCounts {
 /// dead code that still looked like a guard. Measured with this, it holds whether or not every
 /// scanner goes on skipping the block.
 pub(crate) fn count_in_node_reading_records(text: &str, fields: &[String]) -> ClaimCounts {
-    count_in_masked_node(&mask_links(text), text, fields)
+    count_in_masked_node(&edges::claim_prose(text, false), text, fields)
 }
 
 /// The tally of a node whose prose pass reads `masked` and whose structural pass reads `text`.
@@ -337,6 +338,10 @@ fn followed_by_naming_noun(after: &str) -> bool {
 ///
 /// Four shapes and no others:
 fn is_narrated(text: &str, start: usize, end: usize) -> bool {
+    if tags::is_link_label(text, end) {
+        return true;
+    }
+
     // 1. Pluralised — the tag is a noun being counted, not a tag being made.
     //    "Two of those three `[open]`s are closed."
     let after = text[end..].trim_start_matches('`');
@@ -773,5 +778,71 @@ mod tests {
             TAG_MEANINGS.iter().map(|(b, _, _)| *b).collect::<Vec<_>>(),
             "the guidelines and the served tags have come apart: {defined:?}"
         );
+    }
+
+    #[test]
+    fn yaml_sequence_brackets_never_assert_statements() {
+        for (value, expected) in [
+            ("[verified]", 1),
+            ("[verified, open]", 2),
+            ("['[verified]', open]", 2),
+        ] {
+            let text = format!("properties: {{grade: {value}}}\ndescription: A fact. [verified]\n");
+            let fields = ["grade".to_string()];
+            let claims = claims_in_node(&text, &fields);
+            assert_eq!(claims.len(), expected + 1, "{claims:?}");
+            assert_eq!(
+                claims
+                    .iter()
+                    .filter(|c| c.scope == ClaimScope::Node)
+                    .count(),
+                expected
+            );
+            assert_eq!(count_in_node(&text, &fields).total(), expected + 1);
+            assert_eq!(count_in_node(&text, &fields).verified, 2);
+        }
+        let entries = "properties: {rows: [{grade: [open]}]}\n";
+        let fields = ["rows[].grade".to_string()];
+        assert_eq!(claims_in_node(entries, &fields).len(), 1);
+        assert_eq!(count_in_node(entries, &fields).open, 1);
+    }
+
+    #[test]
+    fn citation_tags_and_spans_belong_to_the_cited_node() {
+        for cites in [
+            "cites:\n  - tag: inference\n    span: A fact. [open]",
+            "cites:\n- package: registry\n  tag: '[open]'\n  span: |\n    A fact. [verified]",
+            "'cites': [{tag: '[open]', span: 'A fact. [verified]'}]",
+        ] {
+            let text = format!("{cites}\ndescription: Local. [inference]\n");
+            let c = claims_in_node(&text, &[]);
+            assert_eq!(c.len(), 1, "{c:?}");
+            assert_eq!(c[0].text, "Local.");
+            assert_eq!(c[0].at, text.rfind("[inference]").unwrap());
+            assert_eq!(count_in_node(&text, &[]).total(), 1);
+            assert!(!has_open_claim("", &text, &[]));
+            assert!(undeclared_structural_tags(&text, &[]).is_empty());
+        }
+        let ordinary = "properties: {cites: {tag: open}}\n";
+        assert_eq!(undeclared_structural_tags(ordinary, &[]).len(), 1);
+    }
+
+    #[test]
+    fn comments_are_distinct_from_hashes_in_prose() {
+        let text = "# [verified]\r\nlabel: Café # [open]\r\ndescription: |\r\n  #362. [inference]\r\nnotes: 'See #362. [verified]'\r\n";
+        let claims = claims_in_node(text, &[]);
+        assert_eq!(claims.len(), 2, "{claims:?}");
+        assert_eq!(claims[0].at, text.find("[inference]").unwrap());
+        assert_eq!(claims[1].at, text.rfind("[verified]").unwrap());
+        assert_eq!(count_in_node(text, &[]).total(), 2);
+        assert!(!has_open_claim("", text, &[]));
+    }
+
+    #[test]
+    fn exact_markdown_link_labels_are_not_claims() {
+        let text = "description: See [open](url), [inference][note] and [verified](source). Real. [verified]\n";
+        assert_eq!(count_in_source(text).total(), 1);
+        assert_eq!(claims_in_node(text, &[]).len(), 1);
+        assert!(!has_open_claim("", text, &[]));
     }
 }

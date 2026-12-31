@@ -57,7 +57,7 @@ else
     die \
         "yidam: the \`yidam\` binary is not on PATH." \
         "  Install it:" \
-        "    curl -fsSL https://raw.githubusercontent.com/goedelsoup/yidam/main/install.sh | sh" \
+        "    curl -fsSL https://raw.githubusercontent.com/rigpai/yidam/main/install.sh | sh" \
         "  Other channels — Homebrew, mise, cargo binstall — are in docs/installation.md." \
         "  Already installed somewhere else? Set YIDAM_BIN to its path."
 fi

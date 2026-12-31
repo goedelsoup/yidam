@@ -792,7 +792,7 @@ export interface YidamReportEnvelope {
      */
     cited_by: string[];
     /**
-     * Retained for compatibility (RFC-0053 §2.6). The entry's declared `used-by` list, verbatim and unresolved — which an entry no longer stores, so it is empty on every row once `yidam migrate used-by` has run. `cited_by` is the field to read. The next report contract bump removes it.
+     * Retained for compatibility (RFC-0053 §2.6). The entry's declared `used-by` list, verbatim and unresolved — which an entry no longer stores, so it is empty on every row whose entry does not still declare the list. `cited_by` is the field to read. The next report contract bump removes it.
      */
     used_by: string[];
     /**
@@ -946,52 +946,49 @@ export interface YidamReportEnvelope {
    */
   aligned?: number;
   /**
-   * Two commands, two shapes, told apart by their required fields. `check-diff`: types the diff introduces that the ontology does not name. This report never gates: a consumer must not read a non-empty array as a failure. The item shape below was prose here until #650 — a description of a shape is not a declaration of it, and nothing could check the difference. `migrate findings`: the paragraphs lifted into records, and absent when there are none.
+   * `check-diff` only. Types the diff introduces that the ontology does not name. This report never gates: a consumer must not read a non-empty array as a failure. The item shape below was prose here until #650 — a description of a shape is not a declaration of it, and nothing could check the difference.
    */
-  findings?: (
-    | {
-        /**
-         * Stable id. One check in Phase A, named anyway so a consumer branches on a token rather than on prose.
-         */
-        check: string;
-        /**
-         * `info` where the file sits in a declared `generated` or `imported` region, `warn` otherwise. Never `error`: this report does not gate.
-         */
-        severity: "warn" | "info";
-        /**
-         * As written in the code: `AgendaItem`.
-         */
-        concept: string;
-        /**
-         * What the ontology would have to name for this to match: `agenda-item`.
-         */
-        name: string;
-        /**
-         * A declared name this one shares a root with, when the vocabulary holds one. A LEAD AND NEVER A VERDICT: two names sharing a five-character prefix is a fact about two strings, arrived at without a model. A word that ends three or more of this report's names and appears nowhere else in them is not compared, so nine error types are not each offered `margin-of-error`. The finding exists whether or not a candidate was found — so a consumer must not render this as a confidence, a score, or a proposed fix. Absent when nothing shares a root.
-         */
-        nearest?: {
-          /**
-           * The declared name, kebab-cased as the vocabulary holds it: `sponsored-by`.
-           */
-          name: string;
-          /**
-           * The root the two names have in common: `sponsor`. Evidence, not a score.
-           */
-          shared: string;
-        };
-        file: string;
-        span: Span1;
-        /**
-         * Phrased as a question, deliberately — the answer is a person's. Matching is by name, so a type that matches nothing may be a genuine gap in the ontology or a helper the ontology has no reason to know about. The check cannot tell, and must not phrase itself as though it could.
-         */
-        question: string;
-        /**
-         * Why a finding here is not this repository's to fix, and whose it is. Present only inside a `generated` or `imported` region.
-         */
-        region?: string;
-      }
-    | MigrateFinding
-  )[];
+  findings?: {
+    /**
+     * Stable id. One check in Phase A, named anyway so a consumer branches on a token rather than on prose.
+     */
+    check: string;
+    /**
+     * `info` where the file sits in a declared `generated` or `imported` region, `warn` otherwise. Never `error`: this report does not gate.
+     */
+    severity: "warn" | "info";
+    /**
+     * As written in the code: `AgendaItem`.
+     */
+    concept: string;
+    /**
+     * What the ontology would have to name for this to match: `agenda-item`.
+     */
+    name: string;
+    /**
+     * A declared name this one shares a root with, when the vocabulary holds one. A LEAD AND NEVER A VERDICT: two names sharing a five-character prefix is a fact about two strings, arrived at without a model. A word that ends three or more of this report's names and appears nowhere else in them is not compared, so nine error types are not each offered `margin-of-error`. The finding exists whether or not a candidate was found — so a consumer must not render this as a confidence, a score, or a proposed fix. Absent when nothing shares a root.
+     */
+    nearest?: {
+      /**
+       * The declared name, kebab-cased as the vocabulary holds it: `sponsored-by`.
+       */
+      name: string;
+      /**
+       * The root the two names have in common: `sponsor`. Evidence, not a score.
+       */
+      shared: string;
+    };
+    file: string;
+    span: Span1;
+    /**
+     * Phrased as a question, deliberately — the answer is a person's. Matching is by name, so a type that matches nothing may be a genuine gap in the ontology or a helper the ontology has no reason to know about. The check cannot tell, and must not phrase itself as though it could.
+     */
+    question: string;
+    /**
+     * Why a finding here is not this repository's to fix, and whose it is. Present only inside a `generated` or `imported` region.
+     */
+    region?: string;
+  }[];
   /**
    * `lint --bless` and `lint --init-baseline` only. No gate ran, so no `gate` block is emitted.
    */
@@ -4665,13 +4662,7 @@ export interface YidamReportEnvelope {
     | "split"
     | "merge"
     | "retire"
-    | "references"
-    | "findings"
-    | "routes"
-    | "scaffold"
-    | "locations"
-    | "pins"
-    | "used-by";
+    | "scaffold";
   /**
    * `migrate` only. Repository-relative paths of the files it creates: the nodes a promotion writes and the class it drafts, or a decision record. Absent when it creates none.
    */
@@ -4687,65 +4678,7 @@ export interface YidamReportEnvelope {
    */
   kept?: MigrateViolation[];
   /**
-   * `migrate references` only. References lifted out of evidence tags. Absent when there are none.
-   */
-  lifted?: {
-    /**
-     * Repository-relative.
-     */
-    node: string;
-    /**
-     * The line of the tag it came out of.
-     */
-    line: number;
-    /**
-     * As written into `references:`.
-     */
-    reference: string;
-    /**
-     * Whether the reference was the tag's whole detail, so the tag was cut to its bare standing.
-     */
-    detail_cleared: boolean;
-  }[];
-  /**
-   * `migrate references` only. How many evidence-tag details name nothing addressable. A count and not a list, because most are correct as they are. Absent when it is 0.
-   */
-  prose_details?: number;
-  /**
-   * `migrate findings` only. How many paragraphs an author has reworded past recognition. Absent when it is 0.
-   */
-  prose_findings?: number;
-  /**
-   * `migrate routes` only. The reading list it replaces and the block it writes.
-   */
-  routes?: {
-    /**
-     * Always `AGENTS.md`.
-     */
-    file: string;
-    /**
-     * The first line of the list it replaces, 1-based. 0 when it replaces none.
-     */
-    line: number;
-    /**
-     * How many lines that list spans.
-     */
-    lines: number;
-    /**
-     * Each bullet replaced, its continuation lines joined to it.
-     */
-    replaced: string[];
-    /**
-     * The block, markers included: what is written, or what to paste where it was refused.
-     */
-    block: string;
-    /**
-     * The file already carries the block, so there is nothing to do.
-     */
-    already: boolean;
-  };
-  /**
-   * `migrate scaffold` only. The files it marks, and what goes inside each region.
+   * `migrate scaffold` only. The file each entry asked for writes, and what goes into it.
    */
   scaffold?: {
     files: {
@@ -4754,36 +4687,15 @@ export interface YidamReportEnvelope {
        */
       file: string;
       /**
-       * It already carries its region.
+       * It already holds what the entry adds.
        */
       already: boolean;
       /**
-       * It does not exist.
-       */
-      absent: boolean;
-      /**
-       * It holds none of the template's content, so none of it is the re-vendor's.
-       */
-      owned: boolean;
-      /**
-       * What goes inside the new region: job names, or headings.
+       * What this adds: a server, a hook event, or the check a hook runs.
        */
       wrapped: string[];
     }[];
   };
-  /**
-   * `migrate used-by` only. Names a deleted `used-by` list claimed and nothing cites. Absent when there are none.
-   */
-  claimed?: {
-    /**
-     * Repository-relative path of the catalog entry.
-     */
-    entry: string;
-    /**
-     * What its deleted list named that does not cite it.
-     */
-    names: string[];
-  }[];
   /**
    * `phase start`, `phase run` and `phase settle`. The phase's slug: the last segment of its ref, and the stem of its record.
    */
@@ -5781,30 +5693,6 @@ export interface QueryWithheld {
  */
 export interface Span1 {
   line: number;
-}
-/**
- * `migrate findings` only. One `propose` paragraph lifted into a record.
- *
- * This interface was referenced by `YidamReportEnvelope`'s JSON-Schema
- * via the `definition` "migrate_finding".
- */
-export interface MigrateFinding {
-  /**
-   * Repository-relative path of the node or catalog entry.
-   */
-  node: string;
-  /**
-   * The line the paragraph started on.
-   */
-  line: number;
-  /**
-   * The check it carried.
-   */
-  check: string;
-  /**
-   * The id of the record written.
-   */
-  id: string;
 }
 /**
  * `vocabulary --check` only. One subject line checked the way `lint --commits` checks a committed one — but before the commit exists. Absent when `--check` was not given.

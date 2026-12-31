@@ -25,6 +25,12 @@ pub struct ProseView<'a> {
     pub text: std::borrow::Cow<'a, str>,
 }
 
+fn class_prose(text: &str) -> std::borrow::Cow<'_, str> {
+    yidam_core::yaml::mask_syntax(text, &[crate::findings::CONTAINER])
+        .map(std::borrow::Cow::Owned)
+        .unwrap_or_else(|| crate::findings::mask(text))
+}
+
 /// Every file whose prose may carry an evidence tag: the corpus's instances, then its classes.
 ///
 /// Instances first, so widening the scope did not reorder the findings a report already had.
@@ -38,11 +44,11 @@ pub fn prose_views<'a>(nodes: &'a [Node], classes: &'a [Class]) -> Vec<ProseView
         .iter()
         .map(|n| ProseView {
             rel: &n.rel,
-            text: crate::findings::mask(n.prose()),
+            text: crate::claims::mask_links_and_records(n.prose()).into(),
         })
         .chain(classes.iter().map(|c| ProseView {
             rel: &c.rel,
-            text: crate::findings::mask(&c.text),
+            text: class_prose(&c.text),
         }))
         .collect()
 }
@@ -93,6 +99,9 @@ pub const CLAIM_TAG_MALFORMED: CheckSpec = CheckSpec {
          scan found 234 of 445 such tags and none of the 179 that wrapped. The block is the \
          bound, so an unbalanced `[` in quoted source costs one bracket rather than every \
          tag below it.\n\n\
+         A tag that is itself a link's label, `[verified](source.md)`, is reported too: it reads \
+         as a claim with its source attached, and it is a link. `open` is also a word a sentence \
+         links with, so it is reported only where a sentence has just ended.\n\n\
          Scope: every instance file and every class file, read as bytes — so a tag in a \
          class's `description`, in a `properties[]` or `edges[]` entry, or in its \
          `analytic_note` is reported the same way one in a node is. Measured over 17 corpora, \
@@ -133,7 +142,17 @@ pub fn claim_tag_malformed(prose: &[ProseView<'_>]) -> Check {
         // same reason the counter masks.
         // Spans, not just lines, because the suppression below has to ask the counter about the
         // *same tag* over the text the counter reads — and the two mask differently.
-        for tag in crate::claims::detail_tags(&crate::markdown::mask_code(&n.text)) {
+        let masked = crate::markdown::mask_code(&n.text);
+        // `[verified](source.md)` reads as a claim with its source attached and is a link (#3340).
+        for tag in crate::claims::tags_as_link_labels(&masked) {
+            let message = format!(
+                "`[{}]` is the label of a link here, so it is counted as no claim at all — if it is \
+                 an evidence tag, write the tag alone and put the link beside it",
+                tag.inner
+            );
+            violations.push(Violation::new(format!("{}:{}", n.rel, tag.line), message));
+        }
+        for tag in crate::claims::detail_tags(&masked) {
             let (line, found) = (tag.line, format!("[{}]", tag.inner));
             let inner = reported_inner(&found);
             // The terminal form written wrongly (RFC-0061) is reported by its own pass below,
@@ -263,7 +282,9 @@ pub fn class_claim_uncounted(classes: &[Class]) -> Check {
     let violations = classes
         .iter()
         .filter_map(|c| {
-            let n = crate::claims::count_in_source(&crate::markdown::mask_code(&c.text)).total();
+            let n =
+                crate::claims::count_in_source(&crate::markdown::mask_code(&class_prose(&c.text)))
+                    .total();
             (n > 0).then(|| {
                 Violation::new(
                     &c.rel,
@@ -400,6 +421,18 @@ fn near_miss_tags(text: &str) -> Vec<(usize, String)> {
 mod tests {
     use super::*;
     use crate::cmd::lint::testkit::*;
+
+    /// A tag used as a link's label counts as nothing, and the check says so (#3340).
+    #[test]
+    fn a_tag_that_labels_a_link_is_reported_with_its_line() {
+        let text = "description: |\n  Paid in March.\n  [verified](../../catalog/log.md)\n  The register is [open](x) to all, and `[inference](x)` is code.\n";
+        let node = node(".yidam/corpus/concept/a.yml", text);
+        assert_eq!(crate::claims::count_in_source(text).verified, 0);
+        let c = claim_tag_malformed(&prose_views(std::slice::from_ref(&node), &[]));
+        assert_eq!(c.violations.len(), 1, "{:?}", c.violations);
+        assert_eq!(c.violations[0].node, ".yidam/corpus/concept/a.yml:3");
+        assert!(c.violations[0].detail.contains("put the link beside it"));
+    }
 
     /// The reported shape: a tag with its citation folded inside the brackets.
     #[test]
@@ -1163,5 +1196,21 @@ mod tests {
         assert_eq!(c.severity, Severity::Info);
         assert!(!c.violations.is_empty());
         assert!(!c.violations.iter().any(|v| c.gates(v)));
+    }
+
+    #[test]
+    fn malformed_markers_ignore_yaml_syntax_and_citation_metadata() {
+        let text = "class: gage
+properties: {grade: [verified, open]} # [verified — #1]
+cites:
+  - span: 'A. [open — unanswerable: typo]'
+links: [{claim_tag: [verified, inference]}]
+description: |
+  Actual. [verified — #2]
+";
+        let node = Node::parse("x.yml".into(), "x.yml", text);
+        let check = claim_tag_malformed(&prose_views(&[node], &[]));
+        assert_eq!(check.violations.len(), 1, "{:?}", check.violations);
+        assert!(check.violations[0].detail.contains("#2"));
     }
 }

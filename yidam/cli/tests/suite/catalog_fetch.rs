@@ -1,4 +1,4 @@
-//! `yidam catalog fetch` and `migrate used-by`, through the binary (#720, RFC-0053).
+//! `yidam catalog fetch`, through the binary (#720).
 //!
 //! Integration tests rather than unit tests, because what matters is what a repository looks
 //! like afterwards: which bytes are in the cache, what the entry says, what commit exists and
@@ -9,8 +9,6 @@
 //!   an address nothing has followed
 //!     → fetch → bytes under their digest, a record in the entry, a `refresh:` commit
 //!     → fetch again → nothing, because nothing changed
-//!   a `used-by` list an entry still declares
-//!     → migrate used-by → the list deleted, the stale claim recorded, a `migrate:` subject
 //! ```
 //!
 //! # The cache is redirected, always
@@ -572,95 +570,6 @@ fn an_unknown_entry_says_where_to_look() {
 }
 
 // ── the migration that replaced reconcile ─────────────────────────────────────
-
-/// Give the staged entry a `used-by:` list, as an unmigrated repository's would, and commit it.
-///
-/// Wrong in both directions: it claims `withdrawn-survey.yml`, which no longer exists, and
-/// omits `hydrant-count.yml`, which cites the entry. Only the first is a claim the migration
-/// records — the citation is the record, so an omission loses nothing.
-fn declare_used_by(s: &Staged) {
-    let text = s.entry_text();
-    let at = text.find("\n---\n").expect("a closing fence") + 1;
-    let mut out = text.clone();
-    out.insert_str(at, "used-by:\n  - ../corpus/record/withdrawn-survey.yml\n");
-    std::fs::write(s.entry(), out).unwrap();
-    git(s.root(), &["add", "-A"]);
-    git(
-        s.root(),
-        &["commit", "-q", "-m", "catalog: an unmigrated list"],
-    );
-}
-
-/// The migration's dry run names the list and the stale claim, and writes nothing.
-#[test]
-fn a_used_by_migration_dry_run_writes_nothing() {
-    let s = stage();
-    declare_used_by(&s);
-    let before = (s.commit_count(), s.entry_text());
-    let out = s.run(&["migrate", "--dry-run", "used-by"]).ok();
-    assert!(out.contains("local-registry.md"), "{out}");
-    assert!(out.contains("withdrawn-survey.yml"), "{out}");
-    assert_eq!((s.commit_count(), s.entry_text()), before);
-}
-
-/// The migration deletes the list and nothing else, writes the stale claim into its record,
-/// and names the `migrate:` subject to commit under — it commits nothing itself, as no
-/// `migrate` operation does. `catalog-used-by-declared` is left with nothing to report, and a
-/// second run has nothing to do.
-#[test]
-fn a_used_by_migration_deletes_the_list_and_records_what_it_claimed() {
-    let s = stage();
-    let pristine = s.entry_text();
-    declare_used_by(&s);
-    let lint = |s: &Staged| -> usize {
-        let v: serde_json::Value =
-            serde_json::from_str(&s.run(&["lint", "--format", "json"]).stdout).unwrap();
-        v["checks"]
-            .as_array()
-            .map(|cs| {
-                cs.iter()
-                    .filter(|c| c["id"] == "catalog-used-by-declared")
-                    .map(|c| c["violations"].as_array().map_or(0, Vec::len))
-                    .sum()
-            })
-            .unwrap_or(0)
-    };
-    assert_eq!(
-        lint(&s),
-        1,
-        "the declared list is reported before the migration"
-    );
-
-    let before = s.commit_count();
-    let out = s.run(&["migrate", "used-by"]).ok();
-    assert_eq!(
-        s.entry_text(),
-        pristine,
-        "only the list's lines are deleted"
-    );
-    assert_eq!(
-        s.commit_count(),
-        before,
-        "the author commits, not the migration"
-    );
-    assert!(out.contains("commit: migrate:"), "{out}");
-
-    let record = out
-        .lines()
-        .find_map(|l| l.strip_prefix("record: "))
-        .unwrap_or_else(|| panic!("a migration record:\n{out}"));
-    let text = std::fs::read_to_string(s.root().join(record)).unwrap();
-    assert!(text.contains("claimed_not_citing"), "{text}");
-    assert!(text.contains("withdrawn-survey.yml"), "{text}");
-    assert!(
-        !text.contains("hydrant-count"),
-        "an omission is not recorded:\n{text}"
-    );
-
-    assert_eq!(lint(&s), 0, "nothing declares a list afterwards");
-    let again = s.run(&["migrate", "used-by"]).ok();
-    assert!(again.contains("Nothing to migrate"), "{again}");
-}
 
 // ── identifiers, through a source pack (RFC-0048 §5) ──────────────────────────
 

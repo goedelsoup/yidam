@@ -11,7 +11,7 @@
 //!   the rendered link lands on the code as it is now. It fails here only when the symbol
 //!   cannot be found.
 //! - **A pinned citation** is a permalink at a commit:
-//!   `https://github.com/goedelsoup/yidam/blob/<commit>/<path>#L12-L19`. It shows the code as
+//!   `https://github.com/rigpai/yidam/blob/<commit>/<path>#L12-L19`. It shows the code as
 //!   it was, and stays true. It fails here only when the commit is not in history or the
 //!   range is not inside the file there. Pins are for an RFC, which records what was true
 //!   when it was written, and are refused anywhere else.
@@ -54,7 +54,7 @@ use crate::common::{git, repo_root, tracked_under};
 use crate::prelude_rules_and_evidence::headings;
 
 /// The repository's address on its host. A pinned citation starts with it.
-const HOST: &str = "https://github.com/goedelsoup/yidam";
+const HOST: &str = "https://github.com/rigpai/yidam";
 
 /// The directories whose Markdown is read.
 const SCANNED: [&str; 2] = ["docs/", "yidam/prelude/"];

@@ -41,4 +41,4 @@ before it spawns.
 **Empty corpora still work.** The server can start as soon as the repository has a `.yidam/` directory.
 You can connect before writing your first node.
 
-See [#549](https://github.com/goedelsoup/yidam/issues/549).
+See [#549](https://github.com/rigpai/yidam/issues/549).

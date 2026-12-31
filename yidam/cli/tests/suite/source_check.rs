@@ -597,7 +597,7 @@ fn every_fixture_is_claimed_by_a_scheme_and_binds() {
 #[test]
 fn a_vendored_pack_answers_to_its_pin() {
     let stamp = |pin: &str| {
-        format!("{GOOD}\n[vendored]\npin = \"{pin}\"\nfrom = \"https://github.com/goedelsoup/yidam\"\ncommit = \"{SHA}\"\n")
+        format!("{GOOD}\n[vendored]\npin = \"{pin}\"\nfrom = \"https://github.com/rigpai/yidam\"\ncommit = \"{SHA}\"\n")
     };
     let write = |root: &Path, pins: &str, manifest: &str| {
         std::fs::write(root.join(".yidam/decisions/proposals.yml"), pins).unwrap();

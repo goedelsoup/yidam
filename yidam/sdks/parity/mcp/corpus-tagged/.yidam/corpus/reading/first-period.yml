@@ -1,0 +1,10 @@
+# The label was [open] until the log was read.
+class: reading
+label: First period
+description: >-
+  The log dates the station after the change. [verified]
+  The register is [open](https://example.org/register) to the public.
+cites:
+  - node: reading/second-period
+    span: "The station may have moved between the periods. [open — for the second period]"
+    tag: open

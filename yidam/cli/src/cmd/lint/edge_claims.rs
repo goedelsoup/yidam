@@ -388,63 +388,32 @@ pub fn entry_source_unresolved(
 /// licenses a bare standing and a list of them, and [`crate::parse::CorpusLink::claim_tag`] is
 /// held as a [`yidam_core::yaml::Value`] rather than guessing which a corpus meant. So the reading
 /// happens here, once, for both checks.
-enum Standing {
-    /// No `claim_tag:` key at all, or one holding nothing.
-    Absent,
-    /// Every entry spells a standing. The bracketed markers, as [`crate::claims`] writes them.
-    Declared(Vec<&'static str>),
-    /// A value is there and spells no standing — the spelling, as written.
-    ///
-    /// **Not folded into [`Self::Absent`].** The two are one finding and two repairs: a missing
-    /// tag is a claim nobody has graded, and `verifed` is a claim somebody graded into a field
-    /// no consumer can read. #587 named this one exactly — *"a typo in `claim_tag` would be
-    /// silent"* — and a report that said only *untagged* about it would be describing the
-    /// symptom while the cause sat two characters away.
-    Unreadable(String),
+#[derive(Default)]
+struct Standing {
+    strongest: Option<&'static str>,
+    unreadable: Option<String>,
 }
 
-/// The standing a link declares, read through [`crate::claims::parse_tag`].
-///
-/// One reader and not a second opinion: `parse_tag` accepts the bare `open` a typed vocabulary
-/// stores and the `[open]` a corpus writes after being told the scan needs brackets, and it
-/// admits a qualified tag — `[verified — as proposed]` — as the standing it names. An edge's
-/// field is graded by exactly the rule a node's field is.
+/// Keep the first invalid spelling for the policy warning, but still grade
+/// every claim that the edge reader serves. A typo cannot hide a verified edge.
 fn standing_of(value: Option<&yidam_core::yaml::Value>) -> Standing {
-    // Extraction is [`crate::claims::link_tag_spellings`] — the same one the reporting
-    // surfaces read through (#857). Two extractions is how a finding that says *untagged* and
-    // a tally that counts the tag come to describe one edge two ways.
-    let written = crate::claims::link_tag_spellings(value);
-    if written.is_empty() {
-        return Standing::Absent;
-    }
-    let mut standings = Vec::new();
-    for spelling in &written {
-        match crate::claims::parse_tag(spelling) {
-            Some(tag) => standings.push(tag.standing),
-            // The first unreadable entry, and the whole value is unreadable: a list holding one
-            // standing and one typo has not said what the edge is worth either.
-            None => return Standing::Unreadable(spelling.trim().to_string()),
+    let mut result = Standing::default();
+    for spelling in crate::claims::link_tag_spellings(value) {
+        match crate::claims::tag_of(&spelling).and_then(crate::claims::bare_standing) {
+            Some(tag) => {
+                if result.strongest.is_none_or(|prev| {
+                    crate::claims::standing_rank(tag) > crate::claims::standing_rank(prev)
+                }) {
+                    result.strongest = Some(tag);
+                }
+            }
+            None if result.unreadable.is_none() => {
+                result.unreadable = Some(spelling.trim().to_owned())
+            }
+            None => {}
         }
     }
-    Standing::Declared(standings)
-}
-
-impl Standing {
-    /// The **strongest** standing the edge spells, bare, or `None` where it spells none.
-    ///
-    /// Strongest and not weakest, which is the opposite of how an endpoint is read and the same
-    /// non-flattering direction: what an edge needs support for is the most it claims. A list
-    /// holding `verified` and `open` has claimed `verified` about the relationship, exactly as
-    /// `edge-verified-unsourced` already reads it.
-    fn strongest(&self) -> Option<&'static str> {
-        match self {
-            Self::Declared(standings) => standings
-                .iter()
-                .filter_map(|s| crate::claims::bare_standing(s))
-                .max_by_key(|s| crate::claims::standing_rank(s)),
-            Self::Absent | Self::Unreadable(_) => None,
-        }
-    }
+    result
 }
 
 /// The standings the nodes at an edge's ends declare.
@@ -560,8 +529,8 @@ pub fn checks(
             let structural = universal.is_structural_relationship(rel);
             let standing = standing_of(link.claim_tag.as_ref());
             if required && !structural {
-                match &standing {
-                    Standing::Absent => untagged.push(Violation::new(
+                match (&standing.unreadable, standing.strongest) {
+                    (None, None) => untagged.push(Violation::new(
                         &n.rel,
                         format!(
                             "{} declares no `claim_tag` — the edge asserts the relationship \
@@ -569,7 +538,7 @@ pub fn checks(
                             edge_address(link)
                         ),
                     )),
-                    Standing::Unreadable(written) => untagged.push(Violation::new(
+                    (Some(written), _) => untagged.push(Violation::new(
                         &n.rel,
                         format!(
                             "{} carries `claim_tag: {written}`, which spells no standing — \
@@ -577,15 +546,14 @@ pub fn checks(
                             edge_address(link)
                         ),
                     )),
-                    Standing::Declared(_) => {}
+                    (None, Some(_)) => {}
                 }
             }
             // Unconditional, and the condition above is deliberately not applied to it: an edge
             // that wrote `verified` has opted in by writing it, whatever the corpus declared,
             // and a structural relationship asserting `verified` is making an empirical claim
             // under an exemption from being asked about one.
-            let verified =
-                matches!(&standing, Standing::Declared(s) if s.contains(&crate::claims::VERIFIED));
+            let verified = standing.strongest == Some("verified");
             let source = link.source.as_deref().unwrap_or_default().trim();
             if verified && source.is_empty() {
                 unsourced.push(Violation::new(
@@ -622,7 +590,7 @@ pub fn checks(
             // standing opted in by writing it. A structural relationship is not exempt here
             // either — an exemption says the relationship is bookkeeping, and bookkeeping
             // asserting more than the nodes it files has stopped being bookkeeping.
-            let strongest = standing.strongest();
+            let strongest = standing.strongest;
             let weakest = strongest.and_then(|_| endpoint_standing(i, t, &mut endpoints));
             if let (Some(edge), Some((endpoint, at))) = (strongest, weakest) {
                 // One direction. An `open` edge between two `verified` nodes is a corpus
@@ -918,13 +886,15 @@ mod tests {
     }
 
     /// A list of standings is a spelling the class schema admits, so it is one a link admits.
-    /// One entry unreadable makes the value unreadable: the edge has not said what it is worth.
+    /// Report a typo even when another entry makes a valid claim.
     #[test]
     fn a_list_is_read_entry_by_entry() {
         let cases: &[(&str, usize, usize)] = &[
             ("    claim_tag:\n      - inference\n      - open\n", 0, 0),
             ("    claim_tag:\n      - verified\n      - open\n", 0, 1),
             ("    claim_tag:\n      - inference\n      - verifed\n", 1, 0),
+            ("    claim_tag: [typo, verified]\n", 1, 1),
+            ("    claim_tag: [verified, typo]\n", 1, 1),
         ];
         for (tag, want_untagged, want_unsourced) in cases {
             let files = pair(
@@ -1148,19 +1118,18 @@ mod tests {
     /// entry `edge-verified-unsourced` reads.
     #[test]
     fn a_listed_edge_tag_is_read_at_its_strongest() {
-        let files = vec![
-            (
-                "place/tailwater.yml".to_string(),
-                graded(
-                    "open",
-                    "  - target: ./canyon.yml\n    relationship: located-in\n    claim_tag:\n      - open\n      - verified\n    source: a-record\n",
-                ),
-            ),
-            ("place/canyon.yml".to_string(), graded("open", BACK)),
-        ];
-        let (_, _, unheld, _) = run_all(&files, TAGGED, &["status"]);
-        assert_eq!(unheld.len(), 1, "{unheld:?}");
-        assert!(unheld[0].contains("asserts `[verified]`"), "{unheld:?}");
+        for tags in ["[open, verified]", "[typo, verified]", "[verified, typo]"] {
+            let links = format!(
+                "  - target: ./canyon.yml\n    relationship: located-in\n    claim_tag: {tags}\n    source: a-record\n"
+            );
+            let files = vec![
+                ("place/tailwater.yml".to_string(), graded("open", &links)),
+                ("place/canyon.yml".to_string(), graded("open", BACK)),
+            ];
+            let (_, _, unheld, _) = run_all(&files, TAGGED, &["status"]);
+            assert_eq!(unheld.len(), 1, "{tags}: {unheld:?}");
+            assert!(unheld[0].contains("asserts `[verified]`"), "{unheld:?}");
+        }
     }
 
     /// No declaration switches this on and none is needed: writing the tag is the opt-in, and a

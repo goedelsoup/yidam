@@ -3,7 +3,7 @@
 Explore a working example or build your first knowledge graph.
 
 - [**How yidam works** Predict which links break when you rename a file.](visual-guide.md)
-- [**Explore without installing** Follow links from Canyon Outlet in your browser.](https://yidam.goedelsoup.io/docs/main/corpora/streamflow/)
+- [**Explore without installing** Follow links from Canyon Outlet in your browser.](https://yidam.rigp.ai/docs/main/corpora/streamflow/)
 - [**Try the quickstart** Repair broken links in a sample graph.](quickstart.md)
 - [**Build it by hand** Create a corpus with six files, an editor and the CLI.](first-corpus-by-hand.md)
 
@@ -25,6 +25,7 @@ Already know what you need? [Find a command, setting or rule in Reference](refer
 
 - **Two writers edited the same node.** [Review concurrent drafts](two-agents.md) and resolve a Git conflict.
 - **Git merged incompatible claims.** [Compare the evidence](when-agents-disagree.md) and see what the agents leave open.
+- **A claim needs a tag.** [Choose its evidence standing](anatomy-of-a-tag.md) and check what yidam counts.
 - **A source changed.** [Replay the correction](new-evidence.md#1-notice-which-source-changed) to see which advice still needs review.
 - **Another repository supplied the claim.** [Check the installed citation](across-repositories.md#3-follow-the-upstream-correction), then [trace a memo back to its sources](trace-a-claim.md).
 

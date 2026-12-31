@@ -16,7 +16,7 @@
 
 > **Amended 2026-09-04.** This RFC claimed signing makes a position *"cryptographically
 > attributable rather than a bare branch name."* Measured against the one repository that has run
-> a sangha ([#566](https://github.com/goedelsoup/yidam/issues/566)), that sentence is false in
+> a sangha ([#566](https://github.com/rigpai/yidam/issues/566)), that sentence is false in
 > both available shapes: 126 commits across three elector branches carry one git author, none of
 > the repository's 1,070 commits is signed, and under one operator **one key attests the operator**
 > — it distinguishes exactly nothing the branch name did not — while **three keys attest a
@@ -29,7 +29,7 @@
 > E8 by name, under **Deferred to E8** below, so that E8's amendment extends this one rather than
 > reworking it.
 
-> **Built 2026-09-05** ([#566](https://github.com/goedelsoup/yidam/issues/566)). All four
+> **Built 2026-09-05** ([#566](https://github.com/rigpai/yidam/issues/566)). All four
 > proposals ship against the amendment above, and nothing in them was re-argued. `electors.md`
 > carries `Kind | Model | Version | Config | Key`, read by header rather than by position, so a
 > registry written before the columns is read exactly as it was. The registry generates the
@@ -44,7 +44,7 @@
 > vacuous where no row binds a key, which is every corpus today, and a test asserts that the
 > silence is the check running rather than the check missing.
 
-> **Amended 2026-09-18 ([#293](https://github.com/goedelsoup/yidam/issues/293)).** The first
+> **Amended 2026-09-18 ([#293](https://github.com/rigpai/yidam/issues/293)).** The first
 > **Deferred to E8** bullet below — *what an agent elector is* — is answered here, and the answer
 > is that the question had the wrong subject. **An elector is a seat: a `ma/<name>` branch
 > together with the `electors.md` row that describes it.** An *agent* elector is a seat whose row
@@ -62,7 +62,7 @@
 > it is the one the code already verifies.**
 >
 > **What this answers, and what it hands on rather than settling.** It gives
-> [#294](https://github.com/goedelsoup/yidam/issues/294) its subject rather than its answer: if
+> [#294](https://github.com/rigpai/yidam/issues/294) its subject rather than its answer: if
 > the seat is the unit of identity, then *"what persists across cold instances"* is no longer a
 > question about whether an agent is the same agent — it is the question whether a **position** a
 > seat holds is still that seat's position once its occupant changed, which is what #294 is
@@ -83,7 +83,7 @@
 > 1–2 happened on 2026-08-14 and *"Step 3 happened on 2026-08-17, in `source-archival`"*. The
 > record format below structures a sentence that registry already writes.
 >
-> **It records and it does not gate**, which is [#295](https://github.com/goedelsoup/yidam/issues/295)'s
+> **It records and it does not gate**, which is [#295](https://github.com/rigpai/yidam/issues/295)'s
 > precedent in this exact area, decided by the repository owner one day earlier: the protocol
 > records the condition and does not gate on it. Nothing here refuses a seat, a position or a
 > resolution, and no existing registry becomes invalid — the new column is optional like every
@@ -99,7 +99,7 @@
 > `rigpa/<evolution>` that admitted this seat, blank for a bootstrap seat or for a registry that
 > does not record it. Nothing computes it, and this amendment says so rather than implying a
 > check exists. **It is deliberately outside
-> [#823](https://github.com/goedelsoup/yidam/issues/823)'s `independence:` derivation** — built
+> [#823](https://github.com/rigpai/yidam/issues/823)'s `independence:` derivation** — built
 > 2026-09-22, see below — which reads `Kind`, `Model`, `Version` and `Config`: those four
 > describe a seat's *occupant*, which
 > is what `shared-configuration` is about, while `Seated` describes the provenance of the row.
@@ -108,7 +108,7 @@
 > changes nothing about what those four columns mean — it says what they are properties *of* —
 > so #823's derivation stands as written.
 
-> **Built 2026-09-22** ([#823](https://github.com/goedelsoup/yidam/issues/823)). The four
+> **Built 2026-09-22** ([#823](https://github.com/rigpai/yidam/issues/823)). The four
 > attestation columns now have a consumer that is not a reader: `resolution-independence-mismatch`
 > derives a resolution's `independence:` from them and reports a stated value that disagrees. The
 > columns stop being a record nothing consults, which is the charge this RFC's own amendment
@@ -146,26 +146,26 @@ produced a position grants it nothing.
 
 **The registry is minimal.** `electors.md` was a three-column table — `Name | Branch | Role`,
 and the columns below are what it carries since this RFC was built. Registration
-([`PROTOCOL.md:15-21`](https://github.com/goedelsoup/yidam/blob/7cd8346eed81c394f94dc6b399caa9ba281ddb5e/sadhana/sangha/PROTOCOL.md#L15-L21)) is: open a `ma/<name>` branch, be
+([`PROTOCOL.md:15-21`](https://github.com/rigpai/yidam/blob/7cd8346eed81c394f94dc6b399caa9ba281ddb5e/sadhana/sangha/PROTOCOL.md#L15-L21)) is: open a `ma/<name>` branch, be
 added to `electors.md`, be included in a first resolution. Nothing records what an agent elector is,
 and nothing binds a commit to an identity — a `ma/<name>` branch and a table row are both forgeable
 strings.
 
 **Article II is a rule about weight, not record.** "No elector's position is privileged by identity,
 seniority, or the model that produced it"
-([`CONSTITUTION.md:31`](https://github.com/goedelsoup/yidam/blob/e814108b78b35a489c2e2549a2f0262ab9484575/yidam/prelude/CONSTITUTION.md#L31)). This governs how much a
+([`CONSTITUTION.md:31`](https://github.com/rigpai/yidam/blob/e814108b78b35a489c2e2549a2f0262ab9484575/yidam/prelude/CONSTITUTION.md#L31)). This governs how much a
 position *counts*. It is silent on whether the producing model is *recorded* — and the
 provenance-first ethic argues it must be: "resolution must preserve the ancestry of synthesized
-knowledge" ([`:37`](https://github.com/goedelsoup/yidam/blob/e814108b78b35a489c2e2549a2f0262ab9484575/yidam/prelude/CONSTITUTION.md#L37)), and the scripture's whole claim is that
+knowledge" ([`:37`](https://github.com/rigpai/yidam/blob/e814108b78b35a489c2e2549a2f0262ab9484575/yidam/prelude/CONSTITUTION.md#L37)), and the scripture's whole claim is that
 "every node traces back to the conversation that produced it and the understanding that justified
-it" ([`SCRIPTURE.md:87`](https://github.com/goedelsoup/yidam/blob/e814108b78b35a489c2e2549a2f0262ab9484575/yidam/prelude/SCRIPTURE.md#L87)). The one provenance the system omits is
+it" ([`SCRIPTURE.md:87`](https://github.com/rigpai/yidam/blob/e814108b78b35a489c2e2549a2f0262ab9484575/yidam/prelude/SCRIPTURE.md#L87)). The one provenance the system omits is
 the provenance of its own actors.
 
 **The gap is concrete.** RFC-0009's `synthesized-by` and the record's `tips` point at electors. When
 an elector is an agent, a reader auditing the ancestry (Article III) cannot tell whether a position
 was held by `claude-opus-4-8` under configuration X or something else entirely — the exact provenance
 the system otherwise obsesses over. Meanwhile the signing infrastructure already exists: release tags
-are signed — [`release.sh:361`](https://github.com/goedelsoup/yidam/blob/bc5c474f35bf8cde3836c3d417584c13602f7cf4/release.sh#L361) runs `git tag -s` and refuses the release
+are signed — [`release.sh:361`](https://github.com/rigpai/yidam/blob/bc5c474f35bf8cde3836c3d417584c13602f7cf4/release.sh#L361) runs `git tag -s` and refuses the release
 outright when `user.signingkey` is unset, with SSH signing the configured format. It simply is not
 wired to
 elector commits.
@@ -239,7 +239,7 @@ holds the auditor's seat next month; a registry row cannot say which model and s
 position today. The alternative this RFC rejected — duplicating the elector's identity into every
 resolution record — stays rejected, and the receipt is not that alternative: it records execution
 facts, not seat identity, and `synthesized-by:` still points at the registry row. When E8 asks how
-independence becomes checkable ([#295](https://github.com/goedelsoup/yidam/issues/295)), both
+independence becomes checkable ([#295](https://github.com/rigpai/yidam/issues/295)), both
 substrates answer, each for its own half: the registry says the seats are distinct standings; the
 receipt says the runs were distinct events.
 
@@ -261,7 +261,7 @@ off stay true.
 
 ## Cluster dispatch *(constraint added 2026-09-04; read against #475 on 2026-12-22)*
 
-[#475](https://github.com/goedelsoup/yidam/issues/475)'s design has pods compute commits and emit
+[#475](https://github.com/rigpai/yidam/issues/475)'s design has pods compute commits and emit
 shas while one lander holds the only ref-write credential, re-parenting and retrying on a
 compare-and-swap conflict. A signature covers the whole commit object, parents included — so a
 lander that re-parents produces an object the pod never signed, and dispatch as designed would
@@ -292,13 +292,13 @@ answer is:
 - **What persists across cold instances** — a key can outlive a session, but a standing position
   is more than a keypair: a `ma/*` branch maintained by successive cold instances may be many
   processes sharing a branch name, and now a key. **Answered 2026-09-22 by
-  [#294](https://github.com/goedelsoup/yidam/issues/294) (`31bbc92d`).** The seat keeps
+  [#294](https://github.com/rigpai/yidam/issues/294) (`31bbc92d`).** The seat keeps
   `commitments/<elector>.md` on its own branch, an index of the grounds it holds and has withdrawn.
   `PROTOCOL.md`'s "What a seat carries between acts" states the rule, and
   `elector-commitment-vanished` gates on a ground that leaves the file without being withdrawn.
 - **What independence requires** — non-privilege is not independence, and neither is a signature:
   three keys under one operator are the measured case in the amendment above. **Answered 2026-09-17
-  by [#295](https://github.com/goedelsoup/yidam/issues/295) (`14c94b94`).** The protocol records the
+  by [#295](https://github.com/rigpai/yidam/issues/295) (`14c94b94`).** The protocol records the
   condition and does not gate on it. A resolution states `independence:`, and
   `resolution-independence-mismatch` derives the value from the registry. The receipt is not one of
   its inputs: `elector-receipt-disagrees` compares it with the registry row and warns.
@@ -337,7 +337,7 @@ so it does not touch the parity surface.
   > configuration". For a seat `yidam dispatch` runs, the scope is decided too (#477): the argv, the
   > files the seat's `config` globs name, and the names in `pass_env`.
   >
-  > *Decided 2026-12-23 ([#2610](https://github.com/goedelsoup/yidam/issues/2610)) for a seat
+  > *Decided 2026-12-23 ([#2610](https://github.com/rigpai/yidam/issues/2610)) for a seat
   > launched any other way:* the seat states what its hash covers, in a `Covers` column beside
   > `Config`. Where it states nothing, `resolution-independence-mismatch` derives `unrecorded`,
   > because two people can hash one setup differently. Two seats with equal columns still derive

@@ -40,7 +40,7 @@ The rule was unenforceable until a corpus existed on which some tier goes unback
 "capabilities": {
   "tools": {}, "resources": {}, "prompts": {},
   "yidam": {
-    "contract": "0.71.0",
+    "contract": "0.72.0",
     "corpus": {
       "domain": "streamflow",
       "commit": "a1b2c3d",
@@ -409,7 +409,7 @@ list — and that is the one this gate reads.
 `act` — one tier, and two tools when it was added: `propose` and `cycle`. A third, `doubt`, joined
 at 0.50.0 and has its own section below. RFC-0005 froze thirteen names and every one
 of them reads, so this is a change to a frozen contract rather than an addition, and
-[RFC-0029](https://github.com/goedelsoup/yidam/blob/main/docs/rfcs/0029-write-tier.md) is the
+[RFC-0029](https://github.com/rigpai/yidam/blob/main/docs/rfcs/0029-write-tier.md) is the
 argument.
 
 **It is the one capability here that is permission rather than ability.** Every other key is
@@ -1147,6 +1147,20 @@ An edge's `review` from `licensed_edges` gains an optional `agents` (RFC-0078 §
 
 No case here asserts it. The harness commits a corpus as an ordinary author with no trailer, so
 yidam's own tests hold it. A new optional key on one tool's answer, so this is a minor.
+
+## Which tags a node asserts (contract 0.72.0)
+
+`open_questions` and `claims` read a node's file by its YAML, and not by its bytes (#3340).
+
+- **A qualified `open` is open.** `[open — for the second period]` is an entry in `open_questions`,
+  as `[open]` is. The edge arm already said so, and `claims` already served it.
+- **A tag the node does not assert is not served.** That is one in a comment, one that is a link's
+  label, the brackets of a YAML list, and everything under a top-level `cites`.
+- **A file that is not YAML** may still be read by its bytes.
+
+`corpus-tagged/` is the corpus for it, with one case for each tool.
+
+A corpus can gain open questions and lose claims, so this is a minor.
 
 ## A reader's question (contract 0.50.0)
 

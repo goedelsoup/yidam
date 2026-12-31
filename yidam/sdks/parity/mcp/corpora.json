@@ -82,6 +82,15 @@
         "act": false,
         "sources": false
       }
+    },
+    "corpus-tagged": {
+      "why": "Two `reading` nodes. One asserts `[open — for the second period]`. The other asserts one `[verified]`, and holds `[open]` in a comment, as a link's label, and in a citation's `span` and `tag`. It exists because every tag in `corpus/` is written bare and sits in a sentence, so a server that misses a qualified tag, or counts one the node does not assert, passes every case over that corpus.",
+      "capabilities": {
+        "ontology": true,
+        "dependencies": false,
+        "act": false,
+        "sources": false
+      }
     }
   }
 }

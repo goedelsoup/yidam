@@ -37,7 +37,7 @@ Each elector reads the others’ arguments before the group decides what to keep
    Include every position you read, even those you rejected.
 
 If the loop cannot converge, record the disagreement as an open question.
-See the [resolution protocol](https://github.com/goedelsoup/yidam/blob/main/sadhana/sangha/PROTOCOL.md) for the git commands and stopping conditions.
+See the [resolution protocol](https://github.com/rigpai/yidam/blob/main/sadhana/sangha/PROTOCOL.md) for the git commands and stopping conditions.
 
 ## Elector registration
 

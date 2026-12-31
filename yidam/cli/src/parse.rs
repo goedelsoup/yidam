@@ -54,8 +54,7 @@ pub struct Frontmatter {
     /// Catalog entries only. A hand-maintained list of what cites the entry, which an entry
     /// no longer stores (RFC-0053): the citations are the record.
     ///
-    /// Still read, so `catalog-used-by-declared` can report an entry that declares one and
-    /// `yidam migrate used-by` can delete it.
+    /// Still read, so `catalog-used-by-declared` can report an entry that declares one.
     #[serde(default, rename = "used-by")]
     pub used_by: Option<Vec<String>>,
     /// Catalog entries only. What this entry has actually obtained, by content address.
@@ -293,7 +292,7 @@ impl CatalogLocation {
 pub const CATALOG_LOCATION_KINDS: &[&str] =
     &["url", "url_template", "address", "file", "identifier"];
 
-/// The kinds `yidam migrate locations` rewrites to `identifier`, the scheme each becomes.
+/// The kinds that became `identifier`, by the scheme each is now written under.
 ///
 /// Both were written by corpora before `identifier` existed, and both were refused by
 /// `catalog-location-malformed`. The value moves under the scheme unchanged: `kind: doi,
@@ -336,16 +335,6 @@ pub fn parse_frontmatter_reporting(text: &str) -> (Frontmatter, Option<String>) 
 // Where a header starts and stops is decided in `yidam_core::frontmatter` since #2378, so
 // that the SDKs' findings mask reads a catalog entry's header by the parser's own rule.
 pub(crate) use yidam_core::frontmatter::split_frontmatter;
-
-/// The line the closing fence is on, counting from 0 as [`str::lines`] does, for a header that
-/// opens on the text's first line; none where [`split_frontmatter`] finds no closed header.
-///
-/// For the editors that locate an edit by line number (#2703): each scanned for the fences
-/// itself, and now asks the one place that decides where a header stops.
-pub(crate) fn closing_fence_line(text: &str) -> Option<usize> {
-    let split = split_frontmatter(text).ok()??;
-    Some(text[..split.yaml_offset + split.yaml.len()].lines().count())
-}
 
 /// The YAML inside a document's frontmatter block, as [`split_frontmatter`] finds it after
 /// leading whitespace.
