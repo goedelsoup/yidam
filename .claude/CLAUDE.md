@@ -25,3 +25,9 @@ other tool until the genesis commit is written.
 With no `.yidam.toml` at the root, this is the yidam template itself, and there is no
 bootstrap mode.
 <!-- /BOOTSTRAP-DETECTION -->
+
+## Working on the template
+
+Only where the root holds no `.yidam.toml`: read [AGENTS.md](../AGENTS.md) before changing
+anything. It has the rules for this repository, and Claude Code does not load it by itself. It is
+linked and not imported, because an import would also load in bootstrap mode.
