@@ -610,30 +610,37 @@ pub(crate) fn plan(root: &Path, corpus: &Path, old: &str, new: &str) -> RenameRe
             true => moved_rel.clone(),
             false => on_disk.clone(),
         };
-        let owner = if moving { &to } else { &id };
+        let (owner, owner_id) = if moving {
+            (&new_path, &to)
+        } else {
+            (&path, &id)
+        };
         let (edits, refused) = respell(&rel, &on_disk, &text, &["target"], |_, value| {
             // An empty target is no edge, and there is nothing to spell.
             if value.is_empty() {
                 return None;
             }
-            // The mover: every target keeps its destination and gains a new origin. One of
-            // them may be the node itself, which is a self-edge and stays one.
-            let resolved = slash(&resolve_target(Path::new(&id), value));
-            let target = match resolved == from {
-                true => to.clone(),
-                false if moving => resolved,
-                false => return None,
+            // Resolve from the same full paths as graph. Starting at a corpus id
+            // loses the parent of the corpus when ../../corpus/unit/b.yml climbs
+            // out and back in. A self-link follows the move just like an inbound one.
+            let resolved = resolve_target(&path, value);
+            let target = if resolved == old_path {
+                &new_path
+            } else if moving {
+                &resolved
+            } else {
+                return None;
             };
-            // A link the move does not break keeps the words its author wrote. The mover's
-            // `./sibling.yml` still finds that sibling from a destination in the same class,
-            // and rewriting it to the equivalent `../<class>/sibling.yml` put a line nobody
-            // asked for into the diff — counted in the summary, absent from the commit
-            // subject, and attributed to a file that no longer answered to that name.
-            //
-            // This subsumes the older "is the rewrite a no-op?" test: a target already
-            // written the long way resolves to itself from the same origin.
-            (slash(&resolve_target(Path::new(owner), value)) != target)
-                .then(|| relative_target(owner, &target))
+            // Keep the author's spelling if it still lands on the intended file.
+            if resolve_target(owner, value) == *target {
+                return None;
+            }
+            // Instance targets use the explicit class directory. A target outside
+            // the corpus (e.g. a catalog entry) can share a more distant ancestor.
+            Some(match target.strip_prefix(corpus) {
+                Ok(dest) => relative_target(owner_id, &slash(dest)),
+                Err(_) => relative_from(&slash(owner), &slash(target)),
+            })
         });
         report.edits.extend(edits);
         report.blocked.extend(refused);
@@ -1327,6 +1334,27 @@ mod tests {
         assert!(
             moved.contains("target: ../concept/sibling.yml"),
             "the moved node still points at its old sibling: {moved}"
+        );
+    }
+
+    #[test]
+    fn only_the_link_that_reenters_the_corpus_follows_the_move() {
+        let (_t, root, corpus) = corpus();
+        write(&corpus.join("concept/old.yml"), "class: concept\n");
+        // The same suffix also names a real file outside the corpus.
+        std::fs::create_dir_all(root.join(".yidam/concept")).unwrap();
+        write(&root.join(".yidam/concept/old.yml"), "other file\n");
+        write(
+            &corpus.join("concept/a.yml"),
+            "class: concept\nlinks:\n  - target: ../../corpus/concept/old.yml\n  - target: ../../concept/old.yml\n",
+        );
+
+        let mut r = plan(&root, &corpus, "concept/old", "gauge/moved");
+        assert!(r.blocked.is_empty(), "{:?}", r.blocked);
+        apply(&root, &mut r).unwrap();
+        assert_eq!(
+            read(&corpus.join("concept/a.yml")),
+            "class: concept\nlinks:\n  - target: ../gauge/moved.yml\n  - target: ../../concept/old.yml\n"
         );
     }
 

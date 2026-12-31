@@ -1144,6 +1144,71 @@
           "path": "unit/b.yml"
         }
       ]
+    },
+    {
+      "from": "unit/b.yml",
+      "to": "topic/new.yml",
+      "allowed": true,
+      "before": [
+        {
+          "source": "unit/a.yml",
+          "relationship": "requires",
+          "target": "../../corpus/unit/b.yml",
+          "resolution": "Local",
+          "path": "unit/b.yml"
+        },
+        {
+          "source": "unit/b.yml",
+          "relationship": "requires",
+          "target": "../../corpus/unit/b.yml",
+          "resolution": "Local",
+          "path": "unit/b.yml"
+        },
+        {
+          "source": "unit/b.yml",
+          "relationship": "requires",
+          "target": "../../corpus/unit/a.yml",
+          "resolution": "Local",
+          "path": "unit/a.yml"
+        },
+        {
+          "source": "topic/x.yml",
+          "relationship": "requires",
+          "target": "../unit/a.yml",
+          "resolution": "Local",
+          "path": "unit/a.yml"
+        }
+      ],
+      "after": [
+        {
+          "source": "unit/a.yml",
+          "relationship": "requires",
+          "target": "../topic/new.yml",
+          "resolution": "Local",
+          "path": "topic/new.yml"
+        },
+        {
+          "source": "topic/new.yml",
+          "relationship": "requires",
+          "target": "../topic/new.yml",
+          "resolution": "Local",
+          "path": "topic/new.yml"
+        },
+        {
+          "source": "topic/new.yml",
+          "relationship": "requires",
+          "target": "../../corpus/unit/a.yml",
+          "resolution": "Local",
+          "path": "unit/a.yml"
+        },
+        {
+          "source": "topic/x.yml",
+          "relationship": "requires",
+          "target": "../unit/a.yml",
+          "resolution": "Local",
+          "path": "unit/a.yml"
+        }
+      ]
     }
   ]
 }
