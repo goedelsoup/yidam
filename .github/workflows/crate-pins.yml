@@ -2,8 +2,9 @@
 #
 # `ml-kem` is half of the key exchange every outbound connection offers first, and nobody has
 # audited it, so `yidam/cli/Cargo.toml` pins it with `=`. A fix in it reaches a connection only
-# when that line moves. Dependabot proposes the move, inside one weekly pull request that groups
-# every crate the CLI uses, so nothing says it is waiting when that request is.
+# when that line moves. Dependabot proposes the move in a pull request of its own, outside the
+# weekly one that groups the CLI's other crates (#3203). This run is red until it merges, so a
+# request that is closed, or that Dependabot has no room to open, is not forgotten.
 #
 # A red run here means: read what changed in `ml-kem`, then move the pin. It is not an
 # emergency, because a flaw in that half leaves a connection at X25519 strength.

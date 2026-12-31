@@ -24,11 +24,13 @@
 //! to suppress. The gate stayed, and gained its other half — see
 //! [`every_conforming_parity_runtime_is_the_major_its_lockfile_resolves`].
 //!
-//! Two things are gated about the configuration itself. That it is not stale: see
+//! Three things are gated about the configuration itself. That it is not stale: see
 //! [`every_dependabot_ignore_names_something_that_exists`] — an `ignore` for a dependency
-//! nobody declares any more reads as a hold and holds nothing. And that it is not
+//! nobody declares any more reads as a hold and holds nothing. That it is not
 //! incomplete: see [`every_lockfile_is_one_dependabot_resolves_or_has_no_registry_dependency`]
 //! — a lockfile no entry names is one nobody maintains, and it looks exactly like one that is.
+//! And that it does not hide a decision in a batch: see
+//! [`no_dependabot_group_takes_a_crate_the_cli_pins_exactly`].
 
 use crate::common;
 use crate::common::repo_root;
@@ -447,7 +449,11 @@ fn every_dependabot_ignore_names_something_that_exists() {
 /// is a `path` has nothing on a registry, so the entry for whatever it points at moves its
 /// lock. That is the fourteen domain crates, which reach the parity testkit and nothing else.
 /// The moment one takes a registry dependency, it needs an entry and this is red. npm gets no
-/// such exemption — a `package.json` with no dependencies has no lockfile to track.
+/// such exemption — a `package.json` with no dependencies has no lockfile to track. Nor does
+/// uv: every Python package here takes `pytest` from a registry.
+///
+/// A lockfile format this does not list is one it cannot miss. `uv.lock` was that until #3355:
+/// fifteen of them, named by no entry, and 44 open alerts in one before anybody looked.
 #[test]
 fn every_lockfile_is_one_dependabot_resolves_or_has_no_registry_dependency() {
     let config: yidam_core::yaml::Value =
@@ -463,6 +469,7 @@ fn every_lockfile_is_one_dependabot_resolves_or_has_no_registry_dependency() {
         let lockfile = match entry["package-ecosystem"].as_str().unwrap_or("") {
             "cargo" => "Cargo.lock",
             "npm" => "package-lock.json",
+            "uv" => "uv.lock",
             _ => continue,
         };
         let mut dirs: Vec<String> = entry["directory"]
@@ -476,7 +483,7 @@ fn every_lockfile_is_one_dependabot_resolves_or_has_no_registry_dependency() {
         covered.push((lockfile, dirs));
     }
 
-    let tracked: Vec<String> = ["*Cargo.lock", "*package-lock.json"]
+    let tracked: Vec<String> = ["*Cargo.lock", "*package-lock.json", "*uv.lock"]
         .iter()
         .flat_map(|spec| common::tracked_under(&repo_root(), spec))
         .collect();
@@ -502,11 +509,11 @@ fn every_lockfile_is_one_dependabot_resolves_or_has_no_registry_dependency() {
     }
 
     assert!(
-        seen >= 30,
-        "git ls-files found only {seen} lockfiles. There are over thirty — four cargo \
-         workspaces, fourteen domain crates and their fifteen TypeScript siblings, three \
-         editors and the docs — so the listing went wrong, and a coverage check over nothing \
-         passes."
+        seen >= 50,
+        "git ls-files found only {seen} lockfiles. There are over fifty — five cargo \
+         workspaces and fourteen domain crates, fifteen TypeScript packages, two editors and \
+         the docs, and fifteen Python packages — so the listing went wrong, and a coverage \
+         check over nothing passes."
     );
     assert!(
         exempt > 0,
@@ -543,6 +550,110 @@ fn only_path_dependencies(manifest: &str) -> bool {
         .filter_map(|k| table.get(*k).and_then(toml::Value::as_table))
         .flat_map(|deps| deps.values())
         .all(|spec| spec.get("path").is_some())
+}
+
+/// Every crate `yidam/cli/Cargo.toml` pins with `=`, from each dependency table it has.
+fn exactly_pinned_crates() -> Vec<String> {
+    fn collect(table: &toml::Table, out: &mut Vec<String>) {
+        for kind in ["dependencies", "dev-dependencies", "build-dependencies"] {
+            for (name, spec) in table
+                .get(kind)
+                .and_then(toml::Value::as_table)
+                .into_iter()
+                .flatten()
+            {
+                let version = spec.as_str().or_else(|| spec.get("version")?.as_str());
+                if version.is_some_and(|v| v.trim_start().starts_with('=')) {
+                    let package = spec.get("package").and_then(toml::Value::as_str);
+                    out.push(package.unwrap_or(name).to_string());
+                }
+            }
+        }
+    }
+    let manifest: toml::Table = read("yidam/cli/Cargo.toml")
+        .parse()
+        .unwrap_or_else(|e| panic!("yidam/cli/Cargo.toml is not TOML: {e}"));
+    let mut out = Vec::new();
+    collect(&manifest, &mut out);
+    let targets = manifest.get("target").and_then(toml::Value::as_table);
+    for table in targets.into_iter().flat_map(|t| t.values()) {
+        collect(table.as_table().expect("a target table"), &mut out);
+    }
+    out.sort();
+    out.dedup();
+    out
+}
+
+/// Whether a dependabot name pattern matches a crate. `*` is any run of characters.
+fn name_matches(pattern: &str, name: &str) -> bool {
+    match pattern.split_once('*') {
+        None => pattern == name,
+        Some((head, rest)) => name.strip_prefix(head).is_some_and(|tail| {
+            tail.char_indices()
+                .map(|(at, _)| at)
+                .chain([tail.len()])
+                .any(|at| name_matches(rest, &tail[at..]))
+        }),
+    }
+}
+
+/// No dependabot group takes a crate that `yidam/cli/Cargo.toml` pins with `=`.
+///
+/// An exact pin says that moving it is a decision about that crate, and the manifest says which
+/// one. Inside a grouped pull request the move is one line of a dozen: `ml-kem`, pinned because
+/// nobody has audited it, went from 0.3.7 to 0.3.8 beside twelve others (#3203). Dependabot
+/// still proposes a crate its group excludes, in a pull request of its own.
+#[test]
+fn no_dependabot_group_takes_a_crate_the_cli_pins_exactly() {
+    let config: yidam_core::yaml::Value =
+        yidam_core::yaml::from_str(&read(".github/dependabot.yml"))
+            .expect("dependabot.yml is not YAML");
+    let pinned = exactly_pinned_crates();
+    assert!(
+        pinned.iter().any(|c| c == "ml-kem"),
+        "yidam/cli/Cargo.toml pins {pinned:?} exactly, and `ml-kem` is not among them. Either \
+         its pin went without the reason above it, or this test stopped reading the manifest."
+    );
+
+    let names = |v: &yidam_core::yaml::Value| -> Vec<String> {
+        let names = v.as_sequence().into_iter().flatten();
+        names.filter_map(|p| p.as_str().map(String::from)).collect()
+    };
+    let mut groups = 0;
+    let mut batched = Vec::new();
+    for entry in config["updates"].as_sequence().into_iter().flatten() {
+        let mut dirs = names(&entry["directories"]);
+        dirs.extend(entry["directory"].as_str().map(String::from));
+        if entry["package-ecosystem"].as_str() != Some("cargo")
+            || !dirs.iter().any(|d| directory_matches(d, "/yidam/cli"))
+        {
+            continue;
+        }
+        for (group, rules) in entry["groups"].as_mapping().into_iter().flatten() {
+            groups += 1;
+            let (takes, leaves) = (names(&rules["patterns"]), names(&rules["exclude-patterns"]));
+            for name in &pinned {
+                // A group with no `patterns` takes every dependency its other rules allow.
+                let taken = takes.is_empty() || takes.iter().any(|p| name_matches(p, name));
+                if taken && !leaves.iter().any(|p| name_matches(p, name)) {
+                    batched.push(format!("  {}: `{name}`", group.as_str().unwrap_or("?")));
+                }
+            }
+        }
+    }
+
+    assert!(
+        groups > 0,
+        "no cargo entry of dependabot.yml groups updates for /yidam/cli, so this checked nothing"
+    );
+    assert!(
+        batched.is_empty(),
+        "these dependabot groups take a crate that yidam/cli/Cargo.toml pins with `=`:\n{}\n\
+         Moving an exact pin is a decision about that crate, and a grouped pull request hides \
+         it. Name it under the group's `exclude-patterns` in `.github/dependabot.yml`, and keep \
+         `open-pull-requests-limit` high enough for the group and each crate it leaves out.",
+        batched.join("\n")
+    );
 }
 
 /// Every `.yml` under `.github/`, workflows and all.
