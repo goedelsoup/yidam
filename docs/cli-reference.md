@@ -301,6 +301,42 @@ only lints. It takes no `--bless`, `--init-baseline`, `--fix`, `--staged` or `--
 A passing run can still report findings the project has accepted.
 [Review the lint baseline](configuration.md#yidamlint-baselineyml) before accepting new findings.
 
+### Files `lint` refuses because yidam does not read them
+
+yidam knows a file under `.yidam/corpus/` or `.yidam/decisions/` by its name and its place:
+
+| File | Read as |
+|---|---|
+| `.yidam/corpus/<class>/<name>.yml`, at any depth below the class | A node |
+| `.yidam/corpus/<class>.ont.yml` | A class file |
+| `.yidam/decisions/<name>.yml` | A decision record |
+
+It skips any other file there. **`file-not-read`** is an Error on each one git tracks
+([#3332](https://github.com/rigpai/yidam/issues/3332)). A node named `two.yaml` used to be in the
+repository, in no report, and behind a passing gate. The message says which rule the file missed.
+
+These files belong there and are allowed:
+
+- `README.md`, at any depth.
+- `ACTIONS.md` in the directory of a class.
+- `universal.yml` and `corpus.toml` directly in `.yidam/corpus/`.
+- `.gitkeep`, `.gitignore` and `.gitattributes`, at any depth. Git reads the last two itself.
+
+Nothing else is, and that includes an image beside a node. Register a source in `.yidam/catalog/`.
+Keep other material outside `.yidam/`.
+
+- **A file that is not staged yet is not reported.** Neither is one git ignores, or a tracked file that
+  is not on disk.
+- **A symbolic link is reported**, even where its name ends in `.yml`. yidam follows none here.
+- **A git directory is one finding**, on the directory.
+- **A submodule is left alone.** Git lists it as one entry, and its files are its own repository's.
+- **A name in the wrong case is reported.** `two.YML` and `README.MD` are other names on Linux.
+
+`yidam rename` takes only a node that yidam reads, so rename the file with `git mv`. Then run
+`yidam lint` again. Each link that still has the old name is a `dangling-edge`.
+
+Where git cannot list its files, the check says so in one warning and does not gate.
+
 ### Findings on a pull request
 
 **`lint` and `graph-check` can put each finding on the file it is about**

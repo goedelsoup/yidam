@@ -2572,14 +2572,14 @@ fn accept_refuses_a_new_citation_beside_one_whose_words_changed() {
 fn a_finding_on_a_file_no_lander_takes_is_listed() {
     let dir = quiet();
     let root = dir.path();
-    let record = ".yidam/decisions/d.md";
-    put(root, record, &linking(&["./gone-a.md"]));
+    let readme = ".yidam/decisions/README.md";
+    put(root, readme, &linking(&["./gone-a.md"]));
     put(root, ENTRY, &linking(&["./gone-a.md"]));
     commit(root, "decide: a choice");
     assert_eq!(changed(root), [format!("M\t{ENTRY}")]);
     let rows = skipped(root);
     assert_eq!(rows.len(), 1, "{rows:?}");
-    assert_eq!(rows[0].0, record);
+    assert_eq!(rows[0].0, readme);
     assert!(rows[0].1.contains("decision record"), "{rows:?}");
 }
 

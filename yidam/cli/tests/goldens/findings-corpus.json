@@ -470,6 +470,13 @@
       "severity": "error"
     }
   ],
+  "file-not-read": [
+    {
+      "corpus": "structure",
+      "node": ".yidam/corpus/concept/file-not-read.yaml",
+      "severity": "error"
+    }
+  ],
   "findings-malformed": [
     {
       "corpus": "structure",

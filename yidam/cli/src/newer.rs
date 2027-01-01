@@ -227,8 +227,9 @@ pub(crate) fn cause(error: &(impl Refusal + ?Sized), pin: &PinAt) -> Option<Newe
     release(pin)
 }
 
-/// The later release the pin names, if it names one.
-fn release(pin: &PinAt) -> Option<NewerCorpus> {
+/// The later release the pin names, if it names one. For a caller that refuses with no parser's
+/// error to read, such as `lint` on a file this binary does not read (#3332).
+pub(crate) fn release(pin: &PinAt) -> Option<NewerCorpus> {
     match pinned(pin.read().as_deref()) {
         Pinned::Newer(newer) => Some(newer),
         Pinned::Unnamed(_) | Pinned::Reached(_) | Pinned::Past(_) => None,

@@ -6,6 +6,7 @@ A lint positive-case fixture for `yidam/cli/tests/suite/findings_corpus.rs`: eve
 |---|---|
 | `.yidam/corpus/concept/malformed-yaml.yml` | `malformed-yaml` |
 | `.yidam/corpus/concept/findings-malformed.yml` | `findings-malformed` |
+| `.yidam/corpus/concept/file-not-read.yaml` | `file-not-read` (the walks read `.yml`) |
 | `.yidam/corpus/concept/missing-class.yml` | `missing-class` |
 | `.yidam/corpus/concept/unknown-class.yml` | `unknown-class` |
 | `.yidam/corpus/concept/class-directory-mismatch.yml` | `class-directory-mismatch` |

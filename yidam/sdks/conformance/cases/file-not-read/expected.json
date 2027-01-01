@@ -1,0 +1,49 @@
+{
+  "graph_check": {
+    "classes": [],
+    "nodes": [],
+    "passed": true
+  },
+  "lint": [
+    {
+      "check": "file-not-read",
+      "node": ".yidam/corpus/concept/ending.yaml",
+      "severity": "error"
+    },
+    {
+      "check": "file-not-read",
+      "node": ".yidam/corpus/concept/figure.csv",
+      "severity": "error"
+    },
+    {
+      "check": "file-not-read",
+      "node": ".yidam/corpus/concept/inside.ont.yml",
+      "severity": "error"
+    },
+    {
+      "check": "file-not-read",
+      "node": ".yidam/corpus/concept/markdown.md",
+      "severity": "error"
+    },
+    {
+      "check": "file-not-read",
+      "node": ".yidam/corpus/ending.ont.yaml",
+      "severity": "error"
+    },
+    {
+      "check": "file-not-read",
+      "node": ".yidam/corpus/no-class.yml",
+      "severity": "error"
+    },
+    {
+      "check": "file-not-read",
+      "node": ".yidam/decisions/2026/nested.yml",
+      "severity": "error"
+    },
+    {
+      "check": "file-not-read",
+      "node": ".yidam/decisions/markdown.md",
+      "severity": "error"
+    }
+  ]
+}

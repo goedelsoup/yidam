@@ -1,0 +1,6 @@
+class: concept
+label: File not read
+description: A whole node that yidam does not read, for the ending of its name.
+links:
+  - target: ../concept/traversal.yml
+    relationship: relates-to
