@@ -106,7 +106,7 @@ impl State {
             None => TonpaConfig::default(),
         };
         let lock = match texts.remove(TONPA_LOCK) {
-            Some(text) => crate::deps::parse_lock(&at_path(TONPA_LOCK, short), &text)?,
+            Some(text) => crate::deps::parse_lock(&at_path(TONPA_LOCK, short), &text, &manifest)?,
             None => LockFile::default(),
         };
 

@@ -300,7 +300,8 @@ impl<'a> Input<'a> {
     ///
     /// A `tonpa.lock` or `tonpa.toml` that does not load degrades to no dependencies here, so
     /// the editor keeps answering mid-edit. `lint`, `propose` and `cycle` refuse either file
-    /// first (#1995, #1616, #2007), so no gate, draft or report is made from the empty set.
+    /// first (#1995, #1616, #2007), so no gate, draft or report is made from the empty set. A lock
+    /// in a later format is no edit in progress, and the editor refuses that as well (#3287).
     pub(crate) fn deps(&self) -> &std::collections::BTreeMap<String, citations::Installed> {
         self.deps
             .get_or_init(|| citations::installed(self.root).unwrap_or_default())

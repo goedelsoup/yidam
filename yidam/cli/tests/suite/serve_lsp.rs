@@ -485,6 +485,34 @@ fn a_change_under_a_baseline_that_does_not_load_is_not_reported_as_judged() {
     editor.ends_cleanly();
 }
 
+/// #3287: judged without its lock, a corpus reads as one with no dependencies. The editor is told
+/// which format the lock is in, and no finding is published over it.
+#[test]
+fn a_change_beside_a_lock_in_a_later_format_is_not_reported_as_judged() {
+    let mut editor = Editor::start();
+    let lock = editor.example.path().join(".yidam/tonpa/tonpa.lock");
+    std::fs::create_dir_all(lock.parent().unwrap()).unwrap();
+    std::fs::write(&lock, "format_version = 2\n").unwrap();
+    editor.is_serving();
+    let node = editor.uri(NODE);
+    let opened = json!({"textDocument": {"uri": node, "text": ""}});
+    for (id, shown) in [(10, 1), (11, 0)] {
+        editor.notify("textDocument/didOpen", opened.clone());
+        editor.request(id, "$/yidam/barrier", json!({}));
+        let (refused, before) = editor.answer(id);
+        let said = refused["error"]["message"].as_str().unwrap_or_default();
+        assert!(said.contains("tonpa.lock is in format 2"), "{refused}");
+        assert_eq!(before.len(), shown, "{before:#?}");
+    }
+    std::fs::write(&lock, "format_version = 1\n").unwrap();
+    editor.notify("textDocument/didSave", json!({}));
+    editor.request(12, "$/yidam/barrier", json!({}));
+    let (judged, before) = editor.answer(12);
+    assert_eq!(judged, json!({"jsonrpc": "2.0", "id": 12, "result": null}));
+    assert!(!findings(&before, &node).is_empty(), "{before:#?}");
+    editor.ends_cleanly();
+}
+
 // ── the lifecycle ────────────────────────────────────────────────────────────
 
 /// Requests of every kind: the standard's, this server's own, and one nobody has.

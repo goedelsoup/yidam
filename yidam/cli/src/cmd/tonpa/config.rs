@@ -160,17 +160,17 @@ pub(super) fn refuse_unknown_keys(path: &Path) -> Result<()> {
         .map_err(|e| anyhow::anyhow!("{}", crate::deps::toml_error(&text, &e)))
         .with_context(|| format!("parsing {}", path.display()))?;
     let mut unknown = crate::record_format::UnknownKeys::new(".yidam/tonpa/tonpa.lock");
-    unknown.note::<LockFile>("", held.keys().map(String::as_str));
+    let others = held.iter().filter(|(name, value)| {
+        !crate::record_format::says_format(name, value, crate::deps::LOCK_FORMAT)
+    });
+    unknown.note::<LockFile>("", others.map(|(name, _)| name.as_str()));
     let packages = held.get("package").and_then(toml::Value::as_array);
     for package in packages.into_iter().flatten().filter_map(|p| p.as_table()) {
         unknown.note::<LockedPackage>("package.", package.keys().map(String::as_str));
     }
-    // `<root>/.yidam/tonpa/tonpa.lock`, whose root may be the empty path.
-    let root = path.ancestors().nth(3).unwrap_or(Path::new(""));
-    let pin = crate::newer::PinAt::Disk(root.to_path_buf());
     unknown
         .refuse()
-        .map_err(|e| crate::newer::explain(e.into(), &pin))
+        .map_err(|e| crate::newer::explain(e.into(), &crate::deps::lock_pin(path)))
 }
 
 #[cfg(test)]

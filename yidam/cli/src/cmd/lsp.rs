@@ -59,9 +59,9 @@ struct Server {
     /// Without it a finding that is fixed stays on screen until the client is restarted.
     published: HashSet<String>,
     graph: Option<GraphReport>,
-    /// The last baseline error shown, so a broken baseline is said once and not on every
-    /// keystroke.
-    baseline_error: Option<String>,
+    /// The last error shown for the baseline or the lock, so a broken one is said once and not on
+    /// every keystroke.
+    unread_error: Option<String>,
     /// The findings of the last [`Server::publish`] that carry a repair. An editor asks for
     /// code actions every time the cursor moves, so the answer is read from here and never
     /// from another lint.
@@ -371,7 +371,7 @@ impl Server {
             docs: HashMap::new(),
             published: HashSet::new(),
             graph: None,
-            baseline_error: None,
+            unread_error: None,
             fixable: Vec::new(),
             unjudged: None,
             initialized: false,
@@ -442,18 +442,21 @@ impl Server {
         let checks = run_checks_with(&self.root, &Options::default(), &self.overlay);
         // A baseline that does not parse fails `yidam lint`, so it is said here rather than
         // read as an empty one, which would mark every inherited finding a regression. The
-        // diagnostics already on screen stay until the baseline reads again (#1613).
-        let report = match super::lint::build_report(&self.root, &checks) {
+        // diagnostics already on screen stay until the baseline reads again (#1613). A lock in a
+        // later format is said the same way: the checks above read it as no dependencies (#3287).
+        let report = crate::deps::refuse_later_lock(&self.root)
+            .and_then(|()| super::lint::build_report(&self.root, &checks));
+        let report = match report {
             Ok(report) => {
-                self.baseline_error = None;
+                self.unread_error = None;
                 report
             }
             Err(e) => {
                 let why = format!("{e:#}");
                 let message = format!("yidam: {why}");
-                if self.baseline_error.as_deref() != Some(message.as_str()) {
+                if self.unread_error.as_deref() != Some(message.as_str()) {
                     show_error(out, &message);
-                    self.baseline_error = Some(message);
+                    self.unread_error = Some(message);
                 }
                 return Err(why);
             }

@@ -18,9 +18,17 @@
 //!
 //! # A file with no number
 //!
-//! `tonpa.lock` and the lint baseline state no format, so what a later yidam added to one shows
-//! only as a key this binary does not know (#3282). Those are read as before. [`UnknownKeys`] is
-//! why one is not rewritten.
+//! `tonpa.lock` and the lint baseline are read for a number, and no yidam writes one yet (#3287).
+//! 0.39.0 refuses to rewrite either where it holds a key it does not know, so a format 1 stated in
+//! one would stop everybody still on that release. Format 2 is the first that will be written.
+//!
+//! - No number is format 1, and never an error. An older yidam drops the key.
+//! - [`later_yaml`] and [`later_toml`] refuse a later number, before the file is parsed.
+//! - A rewrite drops a stated 1, which says no more than its absence. [`says_format`] is why
+//!   [`UnknownKeys`] does not stop it.
+//!
+//! What a later yidam adds without a new format shows as a key this binary does not know (#3282).
+//! The file is read, and [`UnknownKeys`] is why it is not rewritten.
 
 use std::collections::BTreeSet;
 
@@ -163,6 +171,12 @@ struct Stated {
     format: Number,
 }
 
+impl Stated {
+    fn number(self) -> Option<u64> {
+        self.format_version.0.or(self.format.0)
+    }
+}
+
 /// The format a field states, or `None` where it holds something else (#3336).
 ///
 /// yidam writes a format as a whole number from 0. Any other number is read so that one above
@@ -249,19 +263,49 @@ pub(crate) fn json<T: DeserializeOwned>(file: &str, text: &[u8], reads: u32) -> 
     })
 }
 
+/// Refuse a YAML file that states a later format than `reads`, where it may state none (#3287).
+///
+/// Anything else is for the file's own parse to answer: no number, one that is not later, and text
+/// that is not YAML.
+pub(crate) fn later_yaml(file: &str, text: &str, reads: u32) -> Result<(), Newer> {
+    let stated: Option<Stated> = yidam_core::yaml::from_str(text).ok();
+    later(file, reads, stated.and_then(Stated::number)).map_or(Ok(()), Err)
+}
+
+/// [`later_yaml`], for a file in TOML.
+pub(crate) fn later_toml(file: &str, text: &str, reads: u32) -> Result<(), Newer> {
+    let stated: Option<Stated> = toml::from_str(text).ok();
+    later(file, reads, stated.and_then(Stated::number)).map_or(Ok(()), Err)
+}
+
+/// Whether the key `name` states the format `reads`, and holds nothing a rewrite could lose.
+pub(crate) fn says_format(name: &str, value: &impl serde::Serialize, reads: u32) -> bool {
+    let number = |v| serde_json::from_value::<Number>(v).ok()?.0;
+    let stated = || serde_json::to_value(value).ok().and_then(number);
+    names_of::<Stated>().contains(&name) && stated() == Some(u64::from(reads))
+}
+
+/// The one comparison: a number above `reads` is a later yidam's.
+fn later(file: &str, reads: u32, found: Option<u64>) -> Option<Newer> {
+    let found = found.filter(|found| *found > u64::from(reads))?;
+    Some(Newer {
+        file: file.to_string(),
+        found,
+        reads,
+    })
+}
+
 fn answer<T>(
     file: &str,
     reads: u32,
     stated: Option<Stated>,
     parse: impl FnOnce() -> anyhow::Result<T>,
 ) -> Answer<T> {
-    let found = stated.and_then(|s| s.format_version.0.or(s.format.0));
+    let found = stated.and_then(Stated::number);
+    if let Some(newer) = later(file, reads, found) {
+        return Answer::Newer(newer);
+    }
     match found {
-        Some(found) if found > u64::from(reads) => Answer::Newer(Newer {
-            file: file.to_string(),
-            found,
-            reads,
-        }),
         Some(found) if found < u64::from(reads) => Answer::Older(found),
         Some(_) => parse().map_or_else(Answer::Unreadable, Answer::Current),
         // The parse says what is wrong, where anything is. A record that parses with no number
@@ -406,6 +450,58 @@ mod tests {
             unreadable,
         );
         both("[: no", "{no", unreadable);
+    }
+
+    /// #3287: only a later number is refused, in either encoding and whatever else the file holds.
+    #[test]
+    fn a_file_that_may_state_no_format_is_refused_only_for_a_later_one() {
+        #[track_caller]
+        fn found(yaml_text: &str, toml_text: &str, is: Option<u64>) {
+            let of = |r: Result<(), Newer>| r.err().map(|n| n.found);
+            assert_eq!(of(later_yaml("f", yaml_text, 1)), is, "{yaml_text}");
+            assert_eq!(of(later_toml("f", toml_text, 1)), is, "{toml_text}");
+        }
+        found("", "", None);
+        found("name: a\n", "name = 'a'\n", None);
+        found("[: no", "[no", None);
+        for (stated, is) in [
+            ("0", None),
+            ("1", None),
+            ("-3", None),
+            ("2", Some(2)),
+            ("1.5", Some(2)),
+            ("'9'", None),
+            ("[9]", None),
+            ("2027-01-01T00:00:00Z", None),
+        ] {
+            for key in ["format_version", "format"] {
+                let (yaml_text, toml_text) =
+                    (format!("{key}: {stated}\n"), format!("{key} = {stated}\n"));
+                found(&yaml_text, &toml_text, is);
+            }
+        }
+        found(
+            "format: pdf\nformat_version: 2\nname: [a]\n",
+            "format = 'pdf'\nformat_version = 2\nname = ['a']\n",
+            Some(2),
+        );
+    }
+
+    /// A key is left out of [`UnknownKeys`] only for what its absence says too.
+    #[test]
+    fn only_the_format_read_is_no_unknown_key() {
+        let says = |name: &str, text: &str| {
+            let value: toml::Value = toml::from_str::<toml::Table>(&format!("v = {text}"))
+                .unwrap()
+                .remove("v")
+                .unwrap();
+            says_format(name, &value, 1)
+        };
+        assert!(says("format_version", "1") && says("format", "1"));
+        assert!(!says("version", "1"));
+        for other in ["0", "2", "'1'", "'pdf'", "[1]", "{ of = 1 }", "true"] {
+            assert!(!says("format", other), "{other}");
+        }
     }
 
     #[test]

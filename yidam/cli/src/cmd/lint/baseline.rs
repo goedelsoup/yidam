@@ -294,6 +294,18 @@ pub fn path(root: &Path) -> PathBuf {
     root.join(".yidam").join("lint-baseline.yml")
 }
 
+/// The format of the baseline this binary reads and writes. No baseline states it, and one that
+/// states none is in it: `record_format.rs` says why (#3287).
+pub(super) const BASELINE_FORMAT: u32 = 1;
+
+/// Refuse a baseline in a later format, under the release to install where the pin names one.
+/// Asked before [`Baseline::parse`], which a later format need not pass.
+pub(super) fn refuse_later(root: &Path, text: &str) -> Result<()> {
+    let pin = crate::newer::PinAt::Disk(root.to_path_buf());
+    crate::record_format::later_yaml(RELATIVE, text, BASELINE_FORMAT)
+        .map_err(|e| crate::newer::explain(e.into(), &pin))
+}
+
 /// Refuse to rewrite a baseline whose text holds a key this binary does not know (#3282): the
 /// write would drop it. Reading one goes on.
 pub(super) fn refuse_unknown_keys(root: &Path, text: &str) -> Result<()> {
@@ -304,7 +316,12 @@ pub(super) fn refuse_unknown_keys(root: &Path, text: &str) -> Result<()> {
         keys.filter_map(|k| k.as_str().map(String::from)).collect()
     };
     let mut unknown = crate::record_format::UnknownKeys::new(RELATIVE);
-    unknown.note::<Baseline>("", names(&held).iter().map(String::as_str));
+    let mut top = names(&held);
+    top.retain(|name| {
+        let value = held.get(name.as_str());
+        !crate::record_format::says_format(name, &value, BASELINE_FORMAT)
+    });
+    unknown.note::<Baseline>("", top.iter().map(String::as_str));
     let checks = held.get("violations").and_then(Value::as_mapping);
     for entry in checks
         .into_iter()
@@ -341,6 +358,7 @@ impl Baseline {
                  other side's `since` and drops its notes."
             );
         }
+        refuse_later(root, &text)?;
         Self::parse(&text).with_context(|| format!("parsing {}", p.display()))
     }
 
@@ -351,11 +369,15 @@ impl Baseline {
         Ok(b)
     }
 
-    /// Write the file whole, or refuse with [`refuse_unknown_keys`] and leave the one there.
+    /// Write the file whole, or refuse with [`refuse_later`] or [`refuse_unknown_keys`] and leave
+    /// the one there.
     pub fn write(&self, root: &Path) -> Result<()> {
         let p = path(root);
         match std::fs::read_to_string(&p) {
-            Ok(held) => refuse_unknown_keys(root, &held)?,
+            Ok(held) => {
+                refuse_later(root, &held)?;
+                refuse_unknown_keys(root, &held)?;
+            }
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
             Err(e) => return Err(e).with_context(|| format!("reading {}", p.display())),
         }
@@ -776,17 +798,20 @@ pub fn gate(root: &Path, checks: &[Check]) -> Result<Gated> {
 /// result and is obliged to carry the reason onto the wire; every route that gates goes
 /// through [`gate`] and fails instead.
 ///
-/// The reason is the innermost error, the parser's or the filesystem's own words. The
-/// outer context names the file by its absolute path, and the report names it by its
-/// repository-relative one.
+/// The reason is [`reason`]'s. The outer context names the file by its absolute path, and the
+/// report names it by its repository-relative one.
 pub fn gate_or_empty(root: &Path, checks: &[Check]) -> (Gated, Option<String>) {
     match Baseline::load(root) {
         Ok(baseline) => (judge(root, checks, baseline), None),
-        Err(e) => (
-            judge(root, checks, Baseline::default()),
-            Some(e.root_cause().to_string()),
-        ),
+        Err(e) => (judge(root, checks, Baseline::default()), Some(reason(&e))),
     }
+}
+
+/// Why [`Baseline::load`] failed, in one line: the innermost error, the parser's or the
+/// filesystem's own words, after the release to install where that is the way out (#3287).
+pub(crate) fn reason(error: &anyhow::Error) -> String {
+    let newer = error.downcast_ref::<crate::newer::NewerCorpus>().cloned();
+    crate::newer::explain_text(error.root_cause().to_string(), newer)
 }
 
 /// [`gate`] against a baseline other than the committed one.

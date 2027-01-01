@@ -113,10 +113,16 @@ pub(super) fn check_index(root: &Path) -> Answer {
             .collect();
         behind.push(format!("dependency rows are stale: {}", named.join(", ")));
     }
+    // `corpora` fails over the same file, and a build is no way out of it. This row says what it
+    // leaves unknown here (#3287).
+    if let Some(why) = &data.dependencies_unread {
+        behind.push(format!("its dependencies were not compared: {why}"));
+    }
     if !behind.is_empty() {
-        let remedy = match data.stale_dependencies.is_empty() {
-            true => BUILD,
-            false => "yidam embed && yidam index build (needs the `index` feature)",
+        let remedy = match (data.stale_dependencies.is_empty(), data.stale_nodes) {
+            (true, 0) => None,
+            (true, _) => Some(BUILD),
+            (false, _) => Some("yidam embed && yidam index build (needs the `index` feature)"),
         };
         return Answer::warn(
             format!(
@@ -124,7 +130,7 @@ pub(super) fn check_index(root: &Path) -> Answer {
                 data.built.clone().unwrap_or_default(),
                 behind.join("; ")
             ),
-            Some(remedy),
+            remedy,
         );
     }
     Answer::ok(format!(

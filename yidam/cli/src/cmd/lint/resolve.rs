@@ -101,24 +101,31 @@ pub(super) fn read(root: &Path) -> Result<Option<Sides>> {
 
     let side = |label: &str, pick: fn(&conflict::Hunk) -> &String| -> Result<Baseline> {
         let (text, _) = conflict::replace(&text, &hunks, |_, h| pick(h).clone());
+        baseline::refuse_later(root, &text)?;
         let side = Baseline::parse(&text).with_context(|| {
             format!("{label} side of {RELATIVE} does not parse, so it was left as it was")
         })?;
         baseline::refuse_unknown_keys(root, &text)?;
         Ok(side)
     };
-    let blob = |n: u8| -> Option<Baseline> {
-        let text = Git::new(root)
-            .args(["cat-file", "blob", stages?.blob(n)?])
-            .try_run()?;
-        Baseline::parse(&text.replace("\r\n", "\n")).ok()
+    // One that does not parse is left out, and the merge is made from the file alone. One in a
+    // later format is refused: a hand-settled file need not say that a side was in it (#3287).
+    let blob = |n: u8| -> Result<Option<Baseline>> {
+        let Some(blob) = stages.and_then(|u| u.blob(n)) else {
+            return Ok(None);
+        };
+        let Some(text) = Git::new(root).args(["cat-file", "blob", blob]).try_run() else {
+            return Ok(None);
+        };
+        baseline::refuse_later(root, &text)?;
+        Ok(Baseline::parse(&text.replace("\r\n", "\n")).ok())
     };
     Ok(Some(Sides {
         crlf,
         ours: side("our", |h| &h.ours)?,
         theirs: side("their", |h| &h.theirs)?,
-        staged: blob(2).zip(blob(3)),
-        base: blob(1),
+        staged: blob(2)?.zip(blob(3)?),
+        base: blob(1)?,
     }))
 }
 

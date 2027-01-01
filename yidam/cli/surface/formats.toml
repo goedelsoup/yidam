@@ -4,8 +4,8 @@
 # from it. The version of a format is not written here: the gate reads it from the constant.
 #
 #   path      what the file is called where it is kept
-#   version   the constant that holds its version, as `src/<file>.rs#NAME`. Left out where the
-#             file states none
+#   version   the constant that holds its version, as `src/<file>.rs#NAME`. Left out where
+#             nothing reads one from the file
 #   kept      `committed`, `local` (one checkout or one machine), or `passed` (handed from one
 #             process to another)
 #   read_by   who reads it
@@ -71,19 +71,28 @@ shown_by = [
 
 [[format]]
 path = ".yidam/tonpa/tonpa.lock"
+version = "src/deps.rs#LOCK_FORMAT"
 kept = "committed"
 read_by = "`tonpa`, and each command that reads a dependency"
-newer = "It is read. A key this yidam does not know stops a command that would change the file."
-shown_by = ["cli/tests/suite/dependency_corpora.rs::a_lock_with_an_unknown_key_is_read_and_not_rewritten"]
-sources = ["src/deps.rs", "src/cmd/tonpa/config.rs"]
+newer = "It is refused. A key this yidam does not know stops a command that would change the file."
+shown_by = [
+    "cli/tests/suite/dependency_corpora.rs::a_lock_in_a_later_format_is_refused_and_left_as_it_is",
+    "cli/tests/suite/dependency_corpora.rs::a_lock_with_an_unknown_key_is_read_and_not_rewritten",
+]
+sources = ["src/cmd/tonpa/config.rs"]
 
 [[format]]
 path = ".yidam/lint-baseline.yml"
+version = "src/cmd/lint/baseline.rs#BASELINE_FORMAT"
 kept = "committed"
-read_by = "`lint`"
-newer = "It is read. A key this yidam does not know stops a command that would change the file."
-shown_by = ["cli/tests/suite/lint_resolve.rs::a_key_this_yidam_does_not_know_stops_each_rewrite"]
-sources = ["src/cmd/lint/baseline.rs", "src/cmd/lint/resolve.rs"]
+read_by = "`lint`, `cycle` and `propose`"
+newer = "It is refused. A key this yidam does not know stops a command that would change the file."
+shown_by = [
+    "cli/tests/suite/lint_resolve.rs::a_baseline_in_a_later_format_is_refused_and_left_as_it_is",
+    "cli/tests/suite/lint_resolve.rs::a_side_in_a_later_format_is_not_merged",
+    "cli/tests/suite/lint_resolve.rs::a_key_this_yidam_does_not_know_stops_each_rewrite",
+]
+sources = ["src/cmd/lint/resolve.rs"]
 
 [[format]]
 path = ".yidam/consumption.json"
