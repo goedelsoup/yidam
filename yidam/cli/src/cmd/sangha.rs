@@ -292,6 +292,8 @@ pub(crate) struct RecordHead {
     pub synthesized_by: Vec<String>,
     pub independence: String,
     pub rounds: String,
+    /// Distinguish an empty reading list from a record predating the field.
+    pub positions_declared: bool,
     pub positions: Vec<String>,
 }
 
@@ -348,6 +350,7 @@ pub(super) fn parse_resolution(text: &str) -> RecordHead {
             head.rounds = unquote(v);
             list = None;
         } else if let Some(v) = line.strip_prefix("positions:") {
+            head.positions_declared = true;
             list = Some("positions");
             let v = unquote(v);
             if !v.is_empty() {
