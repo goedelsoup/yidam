@@ -1578,6 +1578,8 @@ mod tests {
 
     #[test]
     fn merge_settlement_reports_only_the_node_and_edge_neither_parent_held() {
+        use std::fmt::Write as _;
+
         let (tmp, tip) = repo();
         let root = tmp.path();
         let a = ".yidam/corpus/concept/a.yml";
@@ -1585,7 +1587,7 @@ mod tests {
         let links = |verbs: &[&str]| {
             let mut text = String::from("class: concept\nlinks:\n");
             for verb in verbs {
-                text.push_str(&format!("  - target: b.yml\n    relationship: {verb}\n"));
+                let _ = writeln!(text, "  - target: b.yml\n    relationship: {verb}");
             }
             text
         };
