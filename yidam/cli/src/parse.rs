@@ -427,6 +427,11 @@ pub struct Decision {
     /// Untyped for [`Self::supersedes`]'s reason. `propose` holds the reading, because what an
     /// entry names is one of its candidates.
     pub declines: Option<yidam_core::yaml::Value>,
+    /// Whether the record has a `yidam:` block, which is where `propose` writes its questions.
+    /// Only that: [`crate::findings`] reads the block, from the file's text.
+    ///
+    /// Ignored and not held, so that a block of any shape leaves the rest of the record read.
+    pub yidam: Option<serde::de::IgnoredAny>,
 }
 
 impl Decision {

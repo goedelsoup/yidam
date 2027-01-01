@@ -583,6 +583,7 @@ These are the default severities. An informational finding or warning can still 
 | `edge-verified-unsourced` | Warning | Name the verified link's source or revise the assertion |
 | `edge-standing-unheld` | Warning | Compare the relationship with both endpoints. Reassess whichever claim overstates its support |
 | `edge-source-unresolved` | Error | Repair the nonempty source name or path, even on an inferred link |
+| `source-decision-superseded` | Warning | Read the later decision record. Name it instead if it replaces the part the claim rests on |
 
 The malformed-marker check reads instance and class files. It masks inline code, while the claim counter can count markers inside backticks.
 A misspelling can also pass silently as ordinary text.

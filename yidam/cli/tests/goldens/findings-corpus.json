@@ -217,6 +217,11 @@
   "decision-uncited": [
     {
       "corpus": "catalog",
+      "node": ".yidam/decisions",
+      "severity": "info"
+    },
+    {
+      "corpus": "catalog",
       "node": ".yidam/decisions/decision-uncited.yml",
       "severity": "info"
     }
@@ -827,11 +832,25 @@
       "severity": "error"
     }
   ],
+  "source-decision-superseded": [
+    {
+      "corpus": "catalog",
+      "node": ".yidam/corpus/concept/source-decision-superseded.yml",
+      "severity": "warn"
+    }
+  ],
   "source-unregistered": [
     {
       "corpus": "catalog",
       "node": ".yidam/corpus/concept/source-unregistered.yml:3",
       "severity": "info"
+    }
+  ],
+  "supersedes-unresolved": [
+    {
+      "corpus": "catalog",
+      "node": ".yidam/decisions/supersedes-unresolved.yml",
+      "severity": "warn"
     }
   ],
   "table-declaration-invalid": [

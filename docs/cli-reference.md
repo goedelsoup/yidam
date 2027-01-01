@@ -4980,6 +4980,10 @@ directory when it cannot read a tracked set.
 `backfill`'s classification is **heuristic** — it reads leading verbs. It does not extract
 corpus nodes, and the records it writes are a starting point for a person, not testimony.
 
+`yidam lint` counts those records in one `decision-uncited` line, on `.yidam/decisions`. A record
+leaves the count when something refers to it. It is named on its own line once a person adds a field
+to it, such as `rationale:`.
+
 It writes no record for four kinds of commit, and prints each one it skips:
 
 - **An operational verb**, with or without a scope. `fix(cli):` is skipped as `fix:` is.

@@ -71,6 +71,7 @@ mod cycle_ledger;
 mod cycle_rounds;
 mod dafny_links;
 mod dataset_tables;
+mod decision_record_checks;
 mod dependency_citations;
 mod dependency_corpora;
 mod derive_check;

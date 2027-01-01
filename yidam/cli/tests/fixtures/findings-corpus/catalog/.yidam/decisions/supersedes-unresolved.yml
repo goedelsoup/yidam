@@ -1,0 +1,8 @@
+id: supersedes-unresolved
+summary: A record that says it replaces one this corpus does not hold.
+supersedes:
+  - no-such-record
+decision: |
+  Nothing is replaced.
+rationale: |
+  So that supersedes-unresolved has a positive case.

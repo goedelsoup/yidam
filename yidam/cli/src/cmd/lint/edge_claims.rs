@@ -23,7 +23,7 @@
 //! [`crate::parse::CorpusLink`] gained the two fields in #714 and carried them uninterpreted.
 //! This is what reads them.
 //!
-//! # Four checks: two mirror prose rules, one compares an edge to its ends, one resolves a name
+//! # Five checks: two mirror prose rules, one compares an edge to its ends, two read a name
 //!
 //! - **`edge-untagged`** — an empirical edge that declares no standing, or one whose
 //!   `claim_tag` spells none. The mirror of `claim-tag-malformed`, which is the prose rule for
@@ -36,7 +36,9 @@
 //!   answers it; see the section below, because what had to be settled was not the comparison.
 //! - **`edge-source-unresolved`** — a `source:` naming nothing this repository holds (#1067).
 //!   The edge half of `dangling-edge` rather than of any prose rule, and the one check in the
-//!   family that gates; see the last section, because the question was what the key denotes.
+//!   family that gates; see the fourth's section, because the question was what the key denotes.
+//! - **`source-decision-superseded`** — a `source:` naming a decision record that another record
+//!   replaces (#3312). The name resolves, so the check above has nothing to say of it.
 //!
 //! # The first is opt-in and the second is not
 //!
@@ -141,6 +143,23 @@
 //! that writes one, so no repository that predates the check is put in debt by it. It is
 //! unconditional on the tag: an `inference` edge naming a dead source has still cited nothing.
 //!
+//! # The fifth asks whether what was named still stands
+//!
+//! A record is replaced and never rewritten: the new one names the old one in `supersedes:`. An
+//! edge that rested on the old one goes on resolving, and nothing said that the ruling under it
+//! had moved.
+//!
+//! **It says what to read, and not that the edge is wrong.** One record may replace a part of
+//! another, and `supersedes:` cannot say which part. So the finding names the record that came
+//! after, and the author decides. Warn, for that reason.
+//!
+//! **It reads an evidenced entry's `source` as well**, because that value is resolved through the
+//! same [`Held`] and rests on a record in the same way. It does not read a `links:` target or a
+//! link in the prose. Either may point at an old record to say what used to be decided.
+//!
+//! **A decision record wins over a catalog entry of the same name**, which is the order
+//! [`Held::resolves`] asks in. A `source:` written as a path names no record.
+//!
 //! # Only edges between instances, and that is the existing boundary
 //!
 //! [`super::checks::instance_links`] is the reader, exactly as it is for `unlicensed-edge` and
@@ -152,8 +171,10 @@
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 
-use super::model::{Check, CheckSpec, Severity, Violation};
-use crate::corpus::{normalize, DecisionIndex, DecisionRecord, Edges, Node, Source};
+use super::model::{Check, CheckSpec, Severity, SpanScope, Violation};
+use crate::corpus::{
+    normalize, DecisionIndex, DecisionRecord, Edges, Node, Replaced, Source, Supersessions,
+};
 use crate::universal::Universal;
 
 /// The check ids, named once — a filter keyed on a literal would drift from the id the
@@ -256,6 +277,22 @@ pub const ENTRY_SOURCE_UNRESOLVED: CheckSpec = CheckSpec {
          `id:`. A name that resolves to nothing cites nothing, whatever standing sits beside \
          it. A blank `source` is not checked, and a list whose record declares no `claim` \
          field is not read at all (RFC-0050).",
+};
+
+pub const SOURCE_DECISION_SUPERSEDED: CheckSpec = CheckSpec {
+    id: "source-decision-superseded",
+    title: "A `source:` names a decision record that another record supersedes",
+    severity: Severity::Warn,
+    rationale: "A decision record is replaced and never rewritten: the later record names it in \
+         `supersedes:`. An edge, or an entry of an evidenced list, that names the earlier one in \
+         `source:` still resolves, so `edge-source-unresolved` passes it, and the ruling it rests \
+         on may no longer stand. Read the later record. Where it replaces what the claim rests \
+         on, name it in `source:` instead, and check that the claim still holds. \
+         \
+         Warn, and the finding does not say that the edge is wrong. One record may replace a part \
+         of another, and `supersedes:` cannot say which part, so only the author knows whether \
+         the part this rests on went with it. A name is read as `edge-source-unresolved` reads \
+         it: a decision record before a catalog entry, by `id:` or by file name.",
 };
 
 /// What a `source:` may name — everything this repository holds that an edge can rest on.
@@ -495,12 +532,44 @@ pub(crate) struct Checks {
     pub(crate) verified_unsourced: Check,
     pub(crate) standing_unheld: Check,
     pub(crate) source_unresolved: Check,
+    pub(crate) source_decision_superseded: Check,
 }
 
-/// The four checks, over one walk of the corpus.
+/// The finding for a `source:` whose record was replaced.
+///
+/// `rests` is what named it, such as an edge's address. The record's name comes first, because a
+/// report's line is the first one that holds the first thing quoted.
+fn superseded(node: &str, source: &str, rests: &str, replaced: &Replaced) -> Violation {
+    let listed = |records: &[String]| {
+        let quoted: Vec<String> = records.iter().map(|r| format!("`{r}`")).collect();
+        quoted.join(" and ")
+    };
+    let verb = if replaced.by.len() == 1 {
+        "supersedes"
+    } else {
+        "supersede"
+    };
+    let since = if replaced.latest.is_empty() {
+        ". What replaced it was replaced in turn, and no record in that line still stands".into()
+    } else if replaced.latest == replaced.by {
+        String::new()
+    } else {
+        format!(". The latest in that line is {}", listed(&replaced.latest))
+    };
+    Violation::new(
+        node,
+        format!(
+            "`{source}` is a decision record that {} {verb}{since}. {rests} names it as `source:`. \
+             Read what replaced it, and name that instead if it replaces the part this rests on",
+            listed(&replaced.by)
+        ),
+    )
+}
+
+/// The five checks, over one walk of the corpus.
 ///
 /// Returned together and destructured at the call site for [`super::citations::checks`]'s
-/// reason: four public functions is what makes four walks look free.
+/// reason: five public functions is what makes five walks look free.
 #[must_use]
 pub fn checks(
     nodes: &[Node],
@@ -513,6 +582,7 @@ pub fn checks(
 ) -> Checks {
     let required = universal.edge_claims_required();
     let held = Held::build(sources, decisions, catalog);
+    let replaced = Supersessions::build(decisions, &held.decisions);
     let mut endpoints = Endpoints {
         nodes,
         fields,
@@ -522,6 +592,7 @@ pub fn checks(
     let mut unsourced = Vec::new();
     let mut unheld = Vec::new();
     let mut unresolved = Vec::new();
+    let mut overtaken = Vec::new();
     for (i, n) in nodes.iter().enumerate() {
         for (edge, t) in edges.instance_links(i) {
             let link = edge.written_as(n);
@@ -584,6 +655,12 @@ pub fn checks(
                 ));
             }
 
+            // A name that reaches no record was replaced by none, so this and the finding above
+            // are never about one fault (#3312).
+            if let Some(r) = replaced.of(&held.decisions, source) {
+                overtaken.push(superseded(&n.rel, source, &edge_address(link), &r));
+            }
+
             // ── the edge against its own ends (#858) ──────────────────────────
             //
             // Unconditional, for `edge-verified-unsourced`'s reason: an edge that wrote a
@@ -615,13 +692,27 @@ pub fn checks(
                 }
             }
         }
+
+        // The entries `entry-source-unresolved` reads, which name a record the same way (#3312).
+        let declared = fields.for_class(&super::checks::class_of(n));
+        for (at, source) in entry_sources(declared, n.inst.properties.as_ref()) {
+            if let Some(r) = replaced.of(&held.decisions, &source) {
+                let found = superseded(&n.rel, &source, &at, &r);
+                overtaken.push(found.spanning(SpanScope::Body));
+            }
+        }
     }
     Checks {
         untagged: edge_untagged(untagged),
         verified_unsourced: edge_verified_unsourced(unsourced),
         standing_unheld: edge_standing_unheld(unheld),
         source_unresolved: edge_source_unresolved(unresolved),
+        source_decision_superseded: source_decision_superseded(overtaken),
     }
+}
+
+fn source_decision_superseded(violations: Vec<Violation>) -> Check {
+    Check::new(&SOURCE_DECISION_SUPERSEDED, violations).spanning_links()
 }
 
 fn edge_source_unresolved(violations: Vec<Violation>) -> Check {
@@ -738,6 +829,7 @@ mod tests {
             verified_unsourced: unsourced,
             standing_unheld: unheld,
             source_unresolved: unresolved,
+            source_decision_superseded: _,
         } = checks(
             &nodes,
             &crate::corpus::Edges::build(&nodes),

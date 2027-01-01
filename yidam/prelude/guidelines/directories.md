@@ -516,7 +516,8 @@ rationale: |
 
 **Lifecycle:** Written during bootstrap for genesis-level choices; written by agents or the
 sangha for subsequent choices. Decision files are permanent records — they are not updated when
-a decision is superseded; the new one names the prior one by `id` in `supersedes:`.
+a decision is superseded; the new one names the prior one by `id` in `supersedes:`. `lint`
+warns when it names none.
 
 A record of reading the ontology is marked `reviews: ontology`, whether or not a class changed.
 A draft a person refused is named under `declines:`, as `node:` with `finding:`, or `class:` with

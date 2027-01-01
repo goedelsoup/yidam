@@ -9,6 +9,11 @@
       "check": "findings-malformed",
       "node": ".yidam/corpus/concept/traversal.yml",
       "severity": "error"
+    },
+    {
+      "check": "findings-malformed",
+      "node": ".yidam/decisions/two-gauges.yml",
+      "severity": "error"
     }
   ]
 }

@@ -1,5 +1,6 @@
 id: walk-depth
 summary: A walk in this corpus stops three links from where it began.
+supersedes: walk-width
 context: |
   The findings corpus needs one claim that rests on a ruling and on no retrieved source.
 decision: |

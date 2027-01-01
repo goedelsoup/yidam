@@ -39,6 +39,7 @@ pub(crate) mod refusals;
 pub(crate) mod resolve;
 pub(crate) mod scope;
 pub(crate) mod skills;
+pub(crate) mod supersedes;
 pub(crate) mod symbols;
 pub(crate) mod tables;
 #[cfg(test)]
@@ -347,7 +348,7 @@ const ROSTER: &[Entry] = &[
     Entry {
         spec: &checks::FINDINGS_MALFORMED,
         asked: Asked::Always,
-        run: |i| checks::findings_malformed(i.nodes(), i.classes(), i.sources()),
+        run: |i| checks::findings_malformed(i.nodes(), i.classes(), i.sources(), i.decisions()),
     },
     Entry {
         spec: &checks::MISSING_CLASS,
@@ -543,6 +544,11 @@ const ROSTER: &[Entry] = &[
                 i.catalog_dir(),
             )
         },
+    },
+    Entry {
+        spec: &edge_claims::SOURCE_DECISION_SUPERSEDED,
+        asked: Asked::Always,
+        run: |i| i.edge_claim_checks().source_decision_superseded.clone(),
     },
     Entry {
         spec: &citations::UNRESOLVED,
@@ -772,6 +778,11 @@ const ROSTER: &[Entry] = &[
         spec: &checks::CATALOG_UNCITED,
         asked: Asked::Always,
         run: |i| checks::catalog_uncited(i.sources(), i.cites()),
+    },
+    Entry {
+        spec: &supersedes::SUPERSEDES_UNRESOLVED,
+        asked: Asked::Always,
+        run: |i| supersedes::supersedes_unresolved(i.decisions()),
     },
     Entry {
         spec: &uncited::DECISION_UNCITED,

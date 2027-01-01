@@ -26,10 +26,13 @@ Each broken file is broken for one reason and is named for the check it is the p
 | `.yidam/corpus/concept/edge-standing-unheld.yml` | `edge-standing-unheld` |
 | `.yidam/corpus/concept/edge-source-unresolved.yml` | `edge-source-unresolved` |
 | `.yidam/corpus/concept/entry-source-unresolved.yml` | `entry-source-unresolved` |
+| `.yidam/corpus/concept/source-decision-superseded.yml` with `.yidam/decisions/walk-width.yml` | `source-decision-superseded` (`walk-depth.yml` replaces the record) |
+| `.yidam/decisions/supersedes-unresolved.yml` | `supersedes-unresolved` |
 | `.yidam/corpus/concept/source-unregistered.yml` | `source-unregistered` |
 | the record under `.yidam/decisions` that is named for its check | `decision-uncited` |
+| the record under `.yidam/decisions` whose name begins `3f9c1e07`, as `yidam backfill` writes one | `decision-uncited` (counted on the directory) |
 | `.yidam/capabilities/calculator-script.glu` with `.yidam/capabilities.toml` | `calculator-script` |
 
-This table names that decision record without its directory prefix on purpose: a mention of that path from any file would cite the record and silence its finding.
+This table names those two decision records without their directory prefix on purpose: a mention of the path from any file would cite the record and silence its finding.
 
 There are no incidental findings. The `catalog-expired` detail counts days to today, so it changes daily; match its check and node, not its text. `catalog-pin-ambiguous` has no case here: it needs two commits sharing a 7-digit prefix, which only a brute-forced commit could provide, and that would break on any edit to this directory.

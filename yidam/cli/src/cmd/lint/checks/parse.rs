@@ -145,8 +145,8 @@ pub const FINDINGS_MALFORMED: CheckSpec = CheckSpec {
          gap in a report: a document with no readable block looks like a document with nothing \
          outstanding, so `propose` opens every finding on it again with a fresh `opened_at`, and \
          the ids an author has already closed come back. The file itself parses — unknown \
-         top-level keys are carried, so neither the instance nor the catalog entry reports a \
-         parse failure — which is why this is reported apart from `malformed-yaml`. Nothing but \
+         top-level keys are carried, so no instance, class, catalog entry or decision record \
+         reports a parse failure — which is why this is reported apart from `malformed-yaml`. Nothing but \
          `propose` writes under this key, so a block of the wrong shape is never something a \
          corpus chose.",
 };
@@ -155,9 +155,9 @@ pub const FINDINGS_MALFORMED: CheckSpec = CheckSpec {
 ///
 /// The sibling of [`malformed_yaml`], and the reason it is a second check rather than a fifth
 /// arm of that one: **the file parses**. [`crate::corpus::CorpusInstance`] carries unknown
-/// top-level keys in a flattened mapping and a catalog entry's frontmatter ignores them, so a
-/// `yidam:` block that is well-formed YAML of the wrong shape leaves `Node::malformed` and
-/// `Source::malformed` both empty. Reporting it as "does not parse as YAML" would say something
+/// top-level keys in a flattened mapping, and a catalog entry's frontmatter and a decision record
+/// ignore them, so a `yidam:` block that is well-formed YAML of the wrong shape leaves every
+/// `malformed` empty. Reporting it as "does not parse as YAML" would say something
 /// false about the bytes.
 ///
 /// # What is lost, which is a baseline rather than a field
@@ -177,14 +177,29 @@ pub const FINDINGS_MALFORMED: CheckSpec = CheckSpec {
 ///
 /// # Every population findings live on
 ///
-/// Instances, class files and catalog entries: `propose` writes to all three, so a check over
-/// fewer would be part of a report. The catalog arm is what [`crate::corpus::Source::text`] was added for.
-pub fn findings_malformed(nodes: &[Node], classes: &[Class], sources: &[Source]) -> Check {
+/// Instances, class files, catalog entries and decision records: `propose` writes to all four, so
+/// a check over fewer would be part of a report. It was three until #3188, and `propose` has
+/// written into a decision record since #2963. The last two arms are what
+/// [`crate::corpus::Source::text`] and [`crate::corpus::DecisionRecord::text`] are kept for.
+pub fn findings_malformed(
+    nodes: &[Node],
+    classes: &[Class],
+    sources: &[Source],
+    decisions: &[DecisionRecord],
+) -> Check {
     let violations = nodes
         .iter()
         .map(|n| (n.rel.as_str(), n.text.as_str()))
         .chain(classes.iter().map(|c| (c.rel.as_str(), c.text.as_str())))
         .chain(sources.iter().map(|s| (s.rel.as_str(), s.text.as_str())))
+        // Most records name `yidam` in their prose and hold no block. Asking the parse that was
+        // made already spares each of those a second one.
+        .chain(
+            decisions
+                .iter()
+                .filter(|d| d.decision.yidam.is_some())
+                .map(|d| (d.rel.as_str(), d.text.as_str())),
+        )
         .filter_map(|(rel, text)| {
             let why = crate::findings::parse_reporting(text).1?;
             Some(Violation::new(
@@ -362,7 +377,7 @@ mod tests {
 
     // ── findings-malformed ───────────────────────────────────────────────────
 
-    /// Every population, and the shape that makes this a second check: the three documents below
+    /// Every population, and the shape that makes this a second check: the four documents below
     /// parse, so `malformed-yaml` reports none of them.
     #[test]
     fn a_findings_block_that_does_not_read_is_reported_on_every_population() {
@@ -377,10 +392,15 @@ mod tests {
         assert_eq!(bad_node.malformed, None, "the instance parses");
         assert_eq!(bad_class.malformed, None, "the class parses");
         assert_eq!(bad_entry.malformed, None, "the entry parses");
+        let bad_record = decision("dec/bad.yml", &format!("id: bad\n{BROKEN}"));
+        assert_eq!(bad_record.malformed, None, "the record parses");
 
-        let c = findings_malformed(&[bad_node], &[bad_class], &[bad_entry]);
+        let c = findings_malformed(&[bad_node], &[bad_class], &[bad_entry], &[bad_record]);
         let named: Vec<&str> = c.violations.iter().map(|v| v.node.as_str()).collect();
-        assert_eq!(named, vec!["c/x.yml", "c.ont.yml", "cat/bad.md"]);
+        assert_eq!(
+            named,
+            vec!["c/x.yml", "c.ont.yml", "cat/bad.md", "dec/bad.yml"]
+        );
         assert!(
             c.violations[0].detail.starts_with("`yidam:` block"),
             "{:?}",
@@ -402,6 +422,12 @@ mod tests {
             &[node("c/x.yml", "class: c\n"), node("c/y.yml", &written)],
             &[Class::parse("c.ont.yml", written.as_str())],
             &[catalog("cat/ok.md", "---\nobtained: true\n---\nbody\n")],
+            &[
+                decision("dec/plain.yml", "id: a\nsummary: what yidam keeps\n"),
+                decision("dec/asked.yml", &written.replace("class: c", "id: b")),
+                // Not YAML, and the block is not why. That file is `malformed-yaml`'s.
+                decision("dec/cut.yml", "id: \"c\nyidam: words\n"),
+            ],
         );
         assert!(c.violations.is_empty(), "{:?}", c.violations);
     }

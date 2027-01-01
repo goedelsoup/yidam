@@ -1,0 +1,8 @@
+id: walk-width
+summary: A walk in this corpus follows every link it meets.
+context: |
+  The findings corpus needs one record that a later one replaces.
+decision: |
+  A walk has no depth.
+rationale: |
+  So that source-decision-superseded has a positive case.
