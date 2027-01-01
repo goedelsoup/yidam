@@ -1,6 +1,6 @@
 # The files copied from https://github.com/rigpai/design. Written by
 # `mise run design-update <version>`. Do not edit it, or a file it names.
-version 0.7.0
+version 0.8.0
 ab8c3b460dc0f2c6dfa4e4719d60c634c6daaba4e1a103c2b527afff3524f960  yidam/design/SKILL.md
 2329b65f06001a22f00eb87a8f8e00c226845795e84d1c2dff1b5f856a6c8b96  yidam/design/_adherence.oxlintrc.json
 9f53aa865cc9845a4e023d3d3bb141955d224b8c56d0b57a85e14c64e564952a  yidam/design/assets/favicon.svg
@@ -103,7 +103,7 @@ a32e2508056af1e9ae45eded181d832559e266ee7c30e1feda4e792754e42e2c  yidam/design/g
 2266944c675a5b56b8ee738f6b52556480a5d8b691623c30889f1b76eb7a5497  yidam/design/readme.md
 ccf535ed4eaa7a4547224bcb572e7d68972e265c42ed13e5c2fa8f434931d193  yidam/design/styles.css
 b2ed37b4b4983cea19cb8e908c0f5acbb1331a7e3cf3115c55f3ed15e302797c  yidam/design/tokens.css
-83b7ea39e49a292bb1c65cf0687e9e54af7452992ee486c0e22b2901b29704ad  yidam/design/tokens.json
+2ba1de703795454559470393130a351df6ebcc8c819dd3c781a040701da3c1ca  yidam/design/tokens.json
 491413c2d53a362c26cee7010e20cf8cfffffffe13fcc13f1570d12ee1cb47db  yidam/design/tokens/borders.css
 53e10f3f017a14814e566deb3be047d99529fdf1b145ee5c58479d2558475473  yidam/design/tokens/colors.css
 36b7521205e8db67aabdf11666a655afadc7c0a521fc4af1c65b7765137878b0  yidam/design/tokens/fonts.css
