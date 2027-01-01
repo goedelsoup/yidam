@@ -51,13 +51,14 @@
 # index_after = 25
 
 # Days a node may cite a source that gained a new version before it is due a re-read. The
-# clock starts at the commit that recorded the new digest, and any commit touching the node
-# discharges it.
+# clock starts at the commit that recorded the new digest. A later commit changing the node
+# discharges it, unless its verb is operational, such as `fix:` or `regen:`. `extract:` counts,
+# and so does the commit that adds the node.
 # superseded_after = 14
 
 # The relationships by which a node rests on what it links to, as this corpus's classes name
 # them. With any named, the clock above also lists each node resting on one that cites a
-# changed source, until a commit touches it with or after the one that touched the citing node.
+# changed source, until it is read again with or after the citing node, by the same rule.
 # Name the few that carry support: every one named lengthens the list.
 # rests_on = ["depends-on"]
 
