@@ -167,10 +167,30 @@ table.corpus {
 
 .node-link:is(:hover, :focus-visible) > :first-child { text-decoration-color: currentColor; }
 
+/* Keep the filter compact on wider screens and fill the column on phones. */
+.node-filter {
+  max-width: 22rem;
+  margin-bottom: var(--stack-gap);
+}
+
 @media (width < 42rem) {
+  body.ds-page { padding-top: var(--space-3); }
+
+  .shell-header .ds-masthead {
+    gap: var(--space-1);
+    padding-bottom: var(--space-2);
+    margin-bottom: var(--space-2);
+  }
+
+  .shell-provenance { row-gap: 0; }
+  main { margin-top: var(--space-4); }
+  main .ds-title { margin-bottom: var(--space-2); }
+  .node-filter { margin-bottom: 0; }
+  .nodes tbody tr:first-child { padding-top: var(--space-3); }
+
   .shell-header nav {
     flex-basis: 100%;
-    gap: var(--space-1) var(--space-4);
+    gap: 0 var(--space-4);
   }
 
   /* Keep the native column headings for assistive technology. Repeat the
@@ -209,11 +229,12 @@ table.corpus {
 }
 
 @media (width < 30rem) {
+  .node-filter { max-width: none; }
   .shell-header nav {
     display: grid;
     grid-template-columns: auto auto auto;
     justify-content: space-between;
-    gap: var(--space-1) var(--space-2);
+    column-gap: var(--space-2);
   }
   .shell-header nav a { justify-self: start; }
   .status-grid { grid-template-columns: minmax(0, 1fr); gap: 0; }
@@ -241,22 +262,19 @@ main a {
 }
 
 .node-description {
+  margin-block: var(--stack-gap);
   max-width: var(--node-measure);
   font: var(--text-lg)/var(--leading-relaxed) var(--font-serif);
 }
+
+.node-description p { margin: 0; }
+.node-description p + p { margin-top: var(--node-gap); }
 
 /* An absence, said out loud. A node with no inbound edges and a page that renders nothing
  * where they would be are indistinguishable, which is the shape of the mistake this surface
  * keeps finding: an empty answer and a missing one look identical. */
 .node-empty {
   color: var(--text-secondary);
-}
-
-/* The filter above the browse table. Narrow, because it is a control and not a field somebody
- * is composing in — and the design system's `Input` is width-hungry by default. */
-.node-filter {
-  max-width: 22rem;
-  margin-bottom: var(--stack-gap);
 }
 
 ul.edges,

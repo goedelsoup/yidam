@@ -19,6 +19,7 @@
  * A rest route rather than a query parameter: a node's identity is a path, and a URL that
  * looks like the file is one a person can read, share and edit in the address bar.
  */
+import { NodeDescription } from '../../lib/NodeDescription.ts'
 import Shell from '../../layouts/Shell.astro'
 import { session } from '../../lib/session.ts'
 import { spawnReport } from '../../lib/cli.ts'
@@ -103,7 +104,7 @@ if (!node) {
           </dd>
         </dl>
 
-        {node.description && <p class="node-description">{node.description}</p>}
+        {node.description && <NodeDescription source={node.description} />}
 
         <section>
           <h2 class="ds-heading">Declared properties</h2>
