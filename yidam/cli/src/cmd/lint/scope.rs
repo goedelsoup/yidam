@@ -1,6 +1,6 @@
 //! Article V's node and edge clauses, decided against the tips a resolution said it read.
 //!
-//! HEAD selects the records. Each original record supplies the evidence for
+//! Reachable history selects the records. Each original record supplies the evidence for
 //! its settlement, including a legacy split across two commits. Later edits
 //! cannot supply new witnesses or retroactively license a question.
 //!
@@ -404,6 +404,8 @@ fn git_stdin(root: &Path, args: &[&str], input: &str) -> Result<String> {
 /// The evidence travels with the original commit, even across a rewritten rename.
 #[derive(Clone)]
 struct Settlement {
+    // Copies can share both a commit and an evolution. Moves keep this first path.
+    origin: String,
     commit: String,
     tips: Vec<String>,
     positions: Vec<String>,
@@ -411,6 +413,7 @@ struct Settlement {
 }
 
 struct Settlements {
+    audit_paths: BTreeSet<String>,
     records: HashMap<String, Settlement>,
     unpaired: BTreeSet<String>,
 }
@@ -475,10 +478,16 @@ fn settlements(root: &Path) -> Result<Settlements> {
             if !parent.is_empty() && !parent.contains(' ') {
                 parents.insert(sha.to_string(), parent.to_string());
             }
-            let changes = changes.into_iter().map(|c| {
-                let blob = if c.status == b'D' { c.src } else { c.dst };
-                (c.status, blob, c.path)
-            });
+            // Apply the same record boundary as ls-tree at HEAD. Replacing a
+            // regular file with a symlink also takes the record out of the tree.
+            let changes = changes
+                .into_iter()
+                .filter(|c| is_record(&c.path))
+                .filter_map(|c| match (c.regular_before, c.regular_after) {
+                    (true, false) => Some((b'D', c.src, c.path)),
+                    (false, true) => Some((b'A', c.dst, c.path)),
+                    _ => None,
+                });
             (sha.to_string(), changes.collect())
         })
         .collect();
@@ -486,7 +495,6 @@ fn settlements(root: &Path) -> Result<Settlements> {
     let wanted: Vec<String> = commits
         .iter()
         .flat_map(|(_, cs)| cs.iter())
-        .filter(|(status, _, _)| matches!(status, b'A' | b'D'))
         .map(|(_, blob, _)| blob.clone())
         .collect::<BTreeSet<_>>()
         .into_iter()
@@ -497,6 +505,8 @@ fn settlements(root: &Path) -> Result<Settlements> {
     };
 
     let mut adds: HashMap<String, Settlement> = HashMap::new();
+    // Keep the last name even after deletion. Only a continuation replaces it.
+    let mut latest = HashMap::new();
     // Evolutions whose record has left the tree, and the commit that first settled each.
     let mut departed: HashMap<String, Settlement> = HashMap::new();
     for (sha, changes) in &commits {
@@ -511,7 +521,7 @@ fn settlements(root: &Path) -> Result<Settlements> {
         }
         for (_, blob, path) in changes.iter().filter(|(s, _, _)| *s == b'A') {
             let settled = departed.remove(&evolution(path, blob));
-            adds.entry(path.clone()).or_insert_with(|| {
+            let first = adds.entry(path.clone()).or_insert_with(|| {
                 settled.unwrap_or_else(|| {
                     // Non-UTF-8 blobs carry no readable tips and get the usual warning.
                     let text = blobs.get(blob).map_or("", String::as_str);
@@ -529,6 +539,7 @@ fn settlements(root: &Path) -> Result<Settlements> {
                             .collect()
                     };
                     Settlement {
+                        origin: path.clone(),
                         commit: sha.clone(),
                         tips: head.tips,
                         positions,
@@ -536,10 +547,12 @@ fn settlements(root: &Path) -> Result<Settlements> {
                     }
                 })
             });
+            latest.insert(first.origin.clone(), path.clone());
         }
     }
     let unpaired = bind_splits(root, &mut adds, &parents)?;
     Ok(Settlements {
+        audit_paths: latest.into_values().collect(),
         records: adds,
         unpaired,
     })
@@ -874,8 +887,9 @@ fn previous_instance(change: &crate::git::RawChange) -> Option<&str> {
     (change.status != b'A' && is_instance(path)).then_some(path)
 }
 
-fn audit_history(root: &Path, files: &BTreeSet<String>) -> Result<Vec<ScopeAudit>> {
+fn audit_history(root: &Path, head: &BTreeSet<String>) -> Result<Vec<ScopeAudit>> {
     let Settlements {
+        audit_paths: mut files,
         records: mut adds,
         unpaired,
     } = settlements(root)?;
@@ -887,6 +901,8 @@ fn audit_history(root: &Path, files: &BTreeSet<String>) -> Result<Vec<ScopeAudit
             ..ScopeAudit::default()
         })
         .collect();
+    // Keep HEAD paths with no visible addition for the truncated-history warning.
+    files.extend(head.iter().cloned());
     if files.is_empty() {
         return Ok(out);
     }
@@ -940,7 +956,7 @@ fn audit_history(root: &Path, files: &BTreeSet<String>) -> Result<Vec<ScopeAudit
     let mut blobs = blobs(root, &want_blobs.into_iter().collect::<Vec<_>>())?;
     blobs.extend(files_at(root, &tip_blobs)?);
 
-    for file in files {
+    for file in &files {
         let Some(first) = adds.get(file) else {
             out.push(ScopeAudit {
                 file: file.clone(),
@@ -2281,6 +2297,98 @@ mod tests {
         let checks = run(root);
         assert!(checks.resolution_scope_unverifiable.passed());
         assert!(checks.resolution_scope_unheld.passed());
+    }
+
+    #[test]
+    fn committed_deletion_preserves_node_and_edge_findings_after_an_edit() {
+        let (tmp, tip) = repo();
+        let root = tmp.path();
+        let file = ".yidam/sangha/resolutions/e.md";
+        let tips = [format!("ma/one@{tip}")];
+        write(root, ".yidam/corpus/concept/c.yml", "class: concept\n");
+        write(
+            root,
+            ".yidam/corpus/concept/a.yml",
+            "class: concept\nlinks:\n  - target: ../concept/b.yml\n    relationship: rests-on\n",
+        );
+        write(root, file, &record(&tips, "Nothing."));
+        commit(root, "resolve: e");
+        let original = run(root).resolution_scope_unheld.violations;
+        assert_eq!(original.len(), 2, "{original:?}");
+        write(root, file, &record(&tips, "See `concept/c`."));
+        commit(root, "revise: add a late exception");
+        std::fs::remove_file(root.join(file)).unwrap();
+        commit(root, "retire: remove the last record");
+        let checks = run(root);
+        assert!(checks.resolution_scope_unverifiable.passed());
+        assert_eq!(checks.resolution_scope_unheld.violations, original);
+    }
+
+    #[test]
+    fn committed_deletion_keeps_one_warning_for_a_moved_split_record() {
+        let (tmp, _) = repo();
+        let root = tmp.path();
+        let file = ".yidam/sangha/resolutions/e.md";
+        let moved = ".yidam/sangha/resolutions/dated-e.md";
+        let text = record(&["ma/one@deadbee".into()], "Nothing.");
+        write(root, ".yidam/corpus/concept/c.yml", "class: concept\n");
+        commit(root, "resolve: e");
+        write(root, file, &text);
+        commit(root, "record: e");
+        git(root, &["mv", file, moved]);
+        commit(root, "rename: date the record");
+        let warnings = run(root).resolution_scope_unverifiable.violations;
+        assert_eq!(warnings.len(), 1);
+        assert!(warnings[0].detail.contains("deadbee"));
+        std::fs::remove_file(root.join(moved)).unwrap();
+        commit(root, "retire: remove the moved record");
+        assert_eq!(run(root).resolution_scope_unverifiable.violations, warnings);
+        write(root, file, &text);
+        commit(root, "record: restore the original name");
+        assert_eq!(run(root).resolution_scope_unverifiable.violations.len(), 1);
+    }
+
+    #[test]
+    fn committed_deletion_keeps_independent_records_from_one_commit() {
+        let (tmp, tip) = repo();
+        let root = tmp.path();
+        let file = ".yidam/sangha/resolutions/e.md";
+        let text = record(&[format!("ma/one@{tip}")], "Nothing.");
+        write(root, ".yidam/corpus/concept/c.yml", "class: concept\n");
+        write(root, file, &text);
+        write(root, ".yidam/sangha/resolutions/copy.md", &text);
+        commit(root, "synthesize: two independent records");
+        let original = run(root).resolution_scope_unheld.violations;
+        assert_eq!(original.len(), 2);
+        std::fs::remove_file(root.join(file)).unwrap();
+        commit(root, "retire: one record");
+        assert_eq!(run(root).resolution_scope_unheld.violations, original);
+        std::fs::remove_file(root.join(".yidam/sangha/resolutions/copy.md")).unwrap();
+        commit(root, "retire: the other record");
+        assert_eq!(run(root).resolution_scope_unheld.violations, original);
+    }
+
+    #[test]
+    fn committed_deletion_in_a_nested_corpus_only_tracks_direct_records() {
+        let (tmp, tip) = repo();
+        let root = tmp.path();
+        let nested = root.join("nested");
+        let text = record(&[format!("ma/one@{tip}")], "Nothing.");
+        let dir = ".yidam/sangha/resolutions";
+        write(&nested, ".yidam/corpus/concept/c.yml", "class: concept\n");
+        for path in ["README.md", "draft/e.md", "e.txt", "e.md"] {
+            write(&nested, &format!("{dir}/{path}"), &text);
+        }
+        #[cfg(unix)]
+        std::os::unix::fs::symlink("e.md", nested.join(dir).join("link.md")).unwrap();
+        commit(root, "synthesize: nested settlement");
+        git(root, &["rm", "-r", "nested/.yidam/sangha/resolutions"]);
+        commit(root, "retire: nested records");
+        let checks = run(&nested);
+        assert!(checks.resolution_scope_unverifiable.passed());
+        let findings = checks.resolution_scope_unheld.violations;
+        assert_eq!(findings.len(), 1, "{findings:?}");
+        assert_eq!(findings[0].node, format!("{dir}/e.md"));
     }
 
     /// A record deleted and restored is one resolution that happened once, and the commit

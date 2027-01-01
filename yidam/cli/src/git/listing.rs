@@ -8,6 +8,9 @@
 pub(crate) struct RawChange {
     /// The status letter, without the score a rename or a copy carries.
     pub status: u8,
+    /// Whether each side is a regular file (including executable files).
+    pub regular_before: bool,
+    pub regular_after: bool,
     /// The blob before, all zeroes for an addition.
     pub src: String,
     /// The blob after, all zeroes for a deletion.
@@ -40,7 +43,7 @@ pub(crate) fn raw_changes(fields: Vec<String>) -> Vec<(String, Vec<RawChange>)> 
             continue;
         };
         let meta: Vec<&str> = meta.split(' ').collect();
-        let [_, _, src, dst, status] = meta[..] else {
+        let [before, after, src, dst, status] = meta[..] else {
             continue;
         };
         let status = status.as_bytes().first().copied().unwrap_or_default();
@@ -55,6 +58,8 @@ pub(crate) fn raw_changes(fields: Vec<String>) -> Vec<(String, Vec<RawChange>)> 
         if let Some((_, changes)) = out.last_mut() {
             changes.push(RawChange {
                 status,
+                regular_before: before.starts_with("100"),
+                regular_after: after.starts_with("100"),
                 src: src.to_string(),
                 dst: dst.to_string(),
                 path,
@@ -172,6 +177,8 @@ mod tests {
         let heads: Vec<&str> = got.iter().map(|(h, _)| h.as_str()).collect();
         assert_eq!(heads, ["C one 5", "C two 6", "C three 7"]);
         assert_eq!(got[0].1[0].path, "s/b.yml");
+        assert!(!got[0].1[0].regular_before && got[0].1[0].regular_after);
+        assert!(got[2].1[0].regular_before && !got[2].1[0].regular_after);
         assert_eq!((got[0].1[0].src.as_str(), got[0].1[0].status), ("0", b'A'));
         // A path that reads like a header is still the rename's second path.
         assert_eq!(got[0].1[1].path, "C x.yml");
