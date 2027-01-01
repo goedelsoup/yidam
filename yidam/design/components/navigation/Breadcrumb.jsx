@@ -23,13 +23,10 @@ export function Breadcrumb({ items = [], mono = false }) {
               {isLast ? (
                 <span style={{ color: 'var(--text-primary)', fontWeight: 500 }}>{item.label}</span>
               ) : (
-                <a href={item.href || '#'} style={{
-                  color: 'var(--text-tertiary)', textDecoration: 'none',
+                <a data-ds-crumb="" href={item.href || '#'} style={{
+                  textDecoration: 'none',
                   transition: 'color var(--duration-fast)',
-                }}
-                  onMouseEnter={e => e.currentTarget.style.color = 'var(--text-secondary)'}
-                  onMouseLeave={e => e.currentTarget.style.color = 'var(--text-tertiary)'}
-                >
+                }}>
                   {item.label}
                 </a>
               )}

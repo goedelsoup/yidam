@@ -1,4 +1,4 @@
-import React, { useState, useRef } from 'react';
+import React from 'react';
 
 const POSITION_STYLE = {
   top:    { bottom: 'calc(100% + 7px)', left: '50%', transform: 'translateX(-50%)' },
@@ -8,29 +8,11 @@ const POSITION_STYLE = {
 };
 
 export function Tooltip({ content, children, position = 'top', delay = 400 }) {
-  const [visible, setVisible] = useState(false);
-  const timer = useRef(null);
-
-  function show() {
-    clearTimeout(timer.current);
-    timer.current = setTimeout(() => setVisible(true), delay);
-  }
-  function hide() {
-    clearTimeout(timer.current);
-    setVisible(false);
-  }
-
   return (
-    <span
-      style={{ position: 'relative', display: 'inline-flex' }}
-      onMouseEnter={show}
-      onMouseLeave={hide}
-      onFocus={show}
-      onBlur={hide}
-    >
+    <span data-ds-tooltip="" style={{ position: 'relative', display: 'inline-flex', transitionDelay: `${delay}ms` }}>
       {children}
-      {visible && content && (
-        <span style={{
+      {content && (
+        <span role="tooltip" style={{
           position: 'absolute', zIndex: 1000,
           // The inverse of the page, in both sets: a dark chip on light, a light chip on dark.
           background: 'var(--surface-inverse)',

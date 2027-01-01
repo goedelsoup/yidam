@@ -1,72 +1,45 @@
-# yidam Design System
+# yidam design system
 
-> This folder is built from [rigpai/design](https://github.com/rigpai/design), which combines the RigpAI parent system with yidam's own layer. Make changes there, not in a copy.
+This bundle combines shared RigpAI components with yidam’s themes, claim markers and knowledge components.
+The docs site and exported web pages use its CSS. React consumers import components from `index.js`.
 
-> What you commit to shapes you.
+Make changes in [rigpai/design](https://github.com/rigpai/design). After a release, run
+`mise run design-update <version>` in the yidam repository to refresh the bundle, icons and lockfile together.
 
-This design system serves yidam and the family of yidam-derived applications — living knowledge artifacts maintained collaboratively by humans and agents through git repositories.
+## Using the bundle
 
-**Sources consulted:** This design system was built entirely from the yidam design brief (provided as a text document). No external codebase, Figma file, or UI screenshots were available at time of authoring. All visual decisions are derived from the brief's aesthetic direction and vocabulary.
+Import the tokens once in your stylesheet. Adjust the path to the bundle from your file.
 
----
+```css
+@import "../yidam/design/tokens.css";
+```
 
-## What yidam is
+Import components through the public entry point. The consumer supplies React.
 
-A yidam-derived repository is a **living knowledge artifact** — a structured, evolving body of knowledge maintained collaboratively by humans and agents through a git repository. The repository's git history *is* the knowledge graph: every file is a node, every commit is an event, every markdown link is a directional edge.
+```js
+import { CoverageBar, Sparkline, StatusMeter } from '../yidam/design/index.js';
+```
 
-The system encompasses several surfaces:
-- **Bootstrap flow** — onboarding dialogue for new derived repositories
-- **Corpus browser** — web interface for navigating the knowledge graph
-- **Sangha resolution flow** — collective synthesis of individual positions
-- **Domain computer** — connectors and calculators for domain-specific computation
+See the [component index](#component-index) for the available exports. Each component has a
+`.d.ts` file for its props and a `.prompt.md` usage note beside its source.
 
----
+## Design and writing guidelines
 
-## Design Philosophy
+- Give human and agent electors equal visual weight. Show how nodes connect and how their history changes.
+- Use the terms *corpus*, *node*, *edge*, *elector* and *sangha* consistently.
+- Mark claims as `[verified]`, `[inference]` or `[open]`. Keep claim states distinct from test outcomes.
+- Use third person in documentation and direct address in onboarding and confirmation flows.
+- Use sentence case for headings and navigation. Write plain, precise sentences and avoid promotional language and emoji.
 
-**Restraint over ornamentation.** Every element has a reason.
+## Visual foundations
 
-**Slow over fast.** The system values deliberateness, not velocity. Motion is not decorative.
+### Colours
 
-**Legibility of history.** The graph's past is as important as its present state.
+Use the warm ink scale for surfaces, text and borders. Gold is the default accent for primary actions
+and active states. Rigpa blue signals settled understanding and identifies `rigpa/*` branches.
+Ma rose identifies individual voices and `ma/*` branches. See the [palette](tokens/colors.css).
 
-**Equality between participants.** The UI does not privilege one elector's view over another. Human and agent electors are visually equal.
-
-**Honesty at the edges.** Uncertainty is labeled, not hidden. `[open]`, `[inference]`, `[verified]` are first-class visual states.
-
-**Synthesis as a first-class act.** Edges and connections deserve the same visual weight as nodes.
-
----
-
-## Content Fundamentals
-
-**Register:** Serious, contemplative, precise. Neither clinical nor warm. The tone of a careful scholar.
-
-**Voice:** Third person for system documentation. Direct address ("you") only in onboarding and confirmation flows.
-
-**Technical vocabulary** is used exactly. "corpus", "node", "edge", "elector", "sangha" are proper terms, not metaphors. Never casually paraphrase them.
-
-**Commit messages are testimony** — not changelogs. They name what changed in the world of knowledge, not what files were edited.
-
-**Uncertainty is explicit.** Use "suggests", "may indicate", "according to [source]" — never overstate. The claim markers `[verified]`, `[inference]`, `[open]` are the system's epistemic vocabulary.
-
-**No marketing language.** No superlatives, no hype, no calls to action.
-
-**Sentence structure:** Plain, precise, complete. Favor specificity over brevity when both cannot coexist.
-
-**Casing:** Sentence case everywhere, including navigation labels. ALL CAPS only for monospace commit hashes. Never title case except for proper nouns.
-
-**Emoji:** Not used. Unicode typographic characters (→, ·, —, ×) are acceptable where semantically appropriate.
-
----
-
-## Visual Foundations
-
-### Colors
-
-**Ink** is the primary neutral — a warm, slightly brown-tinted gray scale that evokes aged paper and careful ink. Use for text, borders, and most UI surfaces. See `tokens/colors.css`.
-
-**Gold** (`--gold-500: #b88a00`) is the primary accent. Used sparingly and deliberately: primary buttons, active states, earned emphasis. It connotes value and permanence.
+### Logo
 
 **Cuttings** is the official [yidam logo](assets/logo.svg). The pine [shoot](assets/logo-mark.svg) forms a lowercase **y**.
 Use the full logo at 24 px high or larger. For a symbol at 16–20 px use [the small mark](assets/logo-mark-small.svg).
@@ -75,42 +48,31 @@ The custom serif [wordmark](assets/wordmark.svg) consists of paths and needs no 
 
 In [rigpai/design](https://github.com/rigpai/design), edit the geometry in `scripts/mark-generate.mjs` and run `mise run mark-generate` to update the lockups, docs, favicon and VS Code icons together. `mise run check` checks the results.
 
-**Rigpa blue** (`--rigpa-500: #2d6ac8`) signals settled understanding — resolved states, links, and the `rigpa/*` branch type. Cool, stable, trustworthy.
-
-**Ma rose** (`--ma-500: #b857a4`) signals individual voice — `ma/*` branches, elector indicators, inquiry in progress. Warm, provisional, personal.
-
 ### Themes
 
-The system ships four named accent themes applied via `data-theme` on `<html>` or any containing element. All themes share the ink neutral scale and the rigpa/ma supporting scales; only the primary accent and its derived semantic tokens change.
+Set `data-theme` on `<html>` to choose a theme. Omit it to follow the reader’s system preference.
 
-| Theme | Deity | Accent scale | Character |
-|-------|-------|--------------|-----------| 
-| `sid` | Siddharta | gold | warm, deliberate, earned — the default |
-| `tara` | Green Tara | jade | emerald, compassionate, open |
-| `kal` | Mahakala | crimson | deep red, protective, wrathful |
-| `manny` | Manjushri | saffron | orange-amber, incisive, illuminating |
+| Theme | Accent | Surfaces |
+| --- | --- | --- |
+| `light` or `sid` | Gold | Warm light backgrounds |
+| `tara` | Jade | Warm light backgrounds |
+| `kal` | Crimson | Tinted base and overlay |
+| `manny` | Saffron | Warm light backgrounds |
+| `dark` | Gold | Dark backgrounds |
 
-Usage: add `data-theme="tara"` (or `kal`, `manny`) to `<html>`. The `sid` theme is the `:root` fallback; the attribute is not required for sid. The attribute may also be scoped to a sub-tree, which is useful for comparing themes within a single view.
+The named accents change primary buttons, links, focus and accent borders, and phase colours.
+Gold, rigpa and ma chips keep their own hues. Reserve verified, inference and open colours for claim markers.
 
-Tokens that change per theme: `--surface-accent`, `--surface-base` (kal only), `--text-accent`, `--text-link`, `--text-link-hover`, `--border-focus`, `--border-accent`, `--action-bg/hover/active`, `--action-fg`, and all `--phase-*` tokens. All other semantic tokens inherit unchanged from `:root`.
+### Dark mode
 
-**Claim state colors** are reserved strictly for epistemic markers:
-- Verified: muted forest green
-- Inference: warm amber
-- Open: slate blue
+A dark system preference applies only when the root has no `data-theme`. A nested
+`data-theme="dark"` switches a section to dark mode. To return to light mode, set the theme
+on `<html>`. A nested light theme inherits the surrounding surfaces and cannot reset the full palette.
 
-### Dark
-
-The dark set re-colours every semantic and border-alias token; no token is renamed, so a component that spends the semantic tokens needs no edit. It applies two ways:
-
-- **Following the reader.** Under `@media (prefers-color-scheme: dark)`, on a page whose `<html>` carries no `data-theme`.
-- **Forced.** `data-theme="dark"` on `<html>` or any containing element, whatever the reader's system says. `data-theme="light"` on `<html>` keeps the light set. Starlight sets one of the two on the docs site, so its toggle drives the docs pages.
-
-The named accent themes (`sid`, `tara`, `kal`, `manny`) are light themes. On `<html>`, choosing one opts out of the dark set rather than combining with it. Light is not a block of its own, so `data-theme="light"` or a named theme on a sub-tree inside a dark page does not restore the light set there; only `data-theme="dark"` works on a sub-tree.
-
-The set is written twice in `tokens/semantic.css` and `tokens/borders.css`, once per route. `test/tokens.test.mjs` in rigpai/design fails if the two copies differ or if a colour token at `:root` has no dark value.
-
-A component that pairs a raw primitive (`--ink-100`, `--gold-50`) with a semantic token does not follow the set, because primitives do not change. Pair semantic tokens with semantic tokens. In rigpai/design, `test/components.test.mjs` fails on a primitive colour token read in `components/`. In yidam, `cli/tests/gates/primitive_colours.rs` does the same for the exported page's `assets/web/` and for the docs site's `web/docs/src/styles/` outside its two theme blocks, beyond its short, reasoned exception list. The guideline previews are not scanned. The `--tone-gold-*`, `--tone-rigpa-*` and `--tone-ma-*` tokens are the brand-hue chip colours for that reason; unlike `--phase-*` they do not follow the accent theme.
+Use semantic roles such as `--text-primary` and `--surface-raised` together so both colours follow the theme.
+[semantic.css](tokens/semantic.css) defines the themed roles, including `--border-accent` and `--border-focus`.
+[borders.css](tokens/borders.css) defines border sizes, radii and the subtle, default and strong border aliases.
+Both files cover automatic and explicit dark mode. The token tests compare the two routes.
 
 Measured contrast in the dark set (WCAG 2.x relative luminance, lowest across `--surface-base`, `--surface-raised` and `--surface-overlay` where a row names "surfaces"):
 
@@ -138,75 +100,42 @@ Measured contrast in the dark set (WCAG 2.x relative luminance, lowest across `-
 
 `--text-disabled` is exempt from the contrast minimum and measures 1.93 to 2.60.
 
-**Reduced motion.** Under `@media (prefers-reduced-motion: reduce)`, `tokens/motion.css` sets every `--duration-*` to `0ms`. The `--transition-*` tokens are built from them, so they collapse too. A component stops animating only if it asks for a token; a hand-written `120ms` keeps moving. `test/components.test.mjs` fails on a duration spelled in a component.
-
 ### Typography
 
-Four families, each carrying meaning:
-- **Cormorant Garamond** — display headings and titles. Scholarly and elegant. Use at 24px+ with generous line-height, which is also why it is not the wordmark: at 22px tall it holds 37.5% of its ink above half opacity against Spectral's 47.0%.
-- **Spectral** — body prose, node content and long-form text. Highly readable serif. Use at 14–18px.
-- **DM Sans** — UI labels, controls, navigation, metadata. Clean and neutral. Use at 11–16px.
-- **IBM Plex Mono** — node paths, branch refs, commit hashes, code. Precise and technical. Use at 11–14px.
+Use Cormorant Garamond for display headings, Spectral for prose, DM Sans for controls and labels,
+and IBM Plex Mono for paths, branch names, commit hashes and code.
 
 > **Fonts are vendored.** All four families ship as woff2 files under `tokens/fonts/`, from Fontsource 5.3.0, in the latin and latin-ext subsets. `tokens/fonts.css` declares one `@font-face` per file, so nothing that loads the system requests a font host. Each family is under the SIL Open Font License 1.1, and its `LICENSE` sits beside its files and must travel with them. DM Sans is the static cut, without the optical-size axis. To add a weight, vendor its two subset files and add their rules.
 
-### Spacing
+### Layout and interaction
 
-4px base unit. Layouts should breathe — prefer `--space-6` and above for component gaps. Tight spacing (`--space-1` to `--space-2`) only for within-element micro-gaps.
+See the bundled specimens for [spacing](guidelines/spacing.card.html), [type sizes](guidelines/type-scale.card.html)
+and [motion](guidelines/motion.card.html). Use the duration tokens so reduced motion can set them to zero.
 
-### Backgrounds
-
-- **Page base:** `--surface-base` (`--ink-0: #faf8f4`) — warm near-white, parchment-like
-- **Raised surfaces:** pure white (`#ffffff`) with `--shadow-xs` or `--shadow-sm`
-- **Recessed/overlay:** `--surface-overlay` (`--ink-50`)
-- **No full-bleed images, no gradients, no textures.** The corpus's content is the visual.
-
-### Borders & Radius
-
-1px borders in `--border-ui` (ink-200). Radii are deliberately small:
-- Inline elements (badges, markers): `--radius-sm` (3px)
-- Controls (inputs, buttons): `--radius-md` (4px) to `--radius-lg` (6px)
-- Cards and panels: `--radius-lg` (6px) to `--radius-xl` (8px)
-- No fully-rounded cards; the system favors precision over softness.
-
-### Shadows
-
-Minimal. Most surfaces need no shadow. Cards: `--shadow-xs`. Panels: `--shadow-sm`. Modals: `--shadow-lg`. Never use shadows for decoration.
-
-### Motion
-
-Slow and deliberate. Standard transitions: `var(--duration-base)` (200ms) with `var(--ease-standard)`. Entry animations: `var(--duration-slow)` (350ms) with `var(--ease-decelerate)`. No infinite loops. No bounce. Motion should feel like turning a page.
-
-### Hover and press states
-
-- **Ghost/subtle buttons:** background fills to `--ink-50` on hover, `--ink-100` on press
-- **Primary (gold) buttons:** background lightens to `--gold-400` on hover
-- **Links:** color deepens (rigpa-700) — no underline on hover unless inline text link
-- **Cards (interactive):** border color strengthens from `--border-ui` to `--border-strong` (`--ink-300` in light); no transform/lift
-
-### Cards
-
-White background, `--border-ui` border (1px), `--radius-xl` (8px), `--shadow-xs`. Padding: `--space-inset-lg`. No colored left-border accent. No heavy shadow.
-
-### Iconography
-
-See **Iconography** section below.
-
----
+- Use `--surface-base` for the page, `--surface-raised` for cards and `--surface-overlay` for recessed areas.
+- A default `Card` uses `--radius-xl` (8 px), `--shadow-xs` and a 1 px `--border-ui` border.
+  Interactive cards switch to `--border-strong` on hover.
+- Hover, press and tooltip visibility work in static HTML through `tokens.css`. React callbacks still need JavaScript.
+- Primary buttons use `--action-bg`, `--action-bg-hover` and `--action-bg-active`.
+  Ghost and subtle buttons share the ghost hover and active backgrounds.
+- Reserve `--danger-*` for irreversible actions. Use `--field-error-text` for validation errors.
 
 ## Iconography
 
-**Icon library:** [Lucide Icons](https://lucide.dev/) via CDN. Stroke icons, 1.5px stroke-width, 16px and 20px sizes. No filled icons.
+Bundle any [Lucide](https://lucide.dev/) icons with the consuming application. Use icons at 16 or 20 px with a 1.5 px stroke.
+Decorative icons beside visible labels can be hidden from assistive technology.
+Give an icon-only control an accessible name.
 
-**Usage in HTML:**
 ```html
-<script src="https://unpkg.com/lucide@latest/dist/umd/lucide.min.js"></script>
-<!-- then: -->
-<i data-lucide="circle" style="width:16px;height:16px;stroke-width:1.5"></i>
-<script>lucide.createIcons();</script>
+<button type="button">
+  <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24"
+       fill="none" stroke="currentColor" stroke-width="1.5">
+    <circle cx="11" cy="11" r="7"></circle>
+    <path d="m16 16 5 5"></path>
+  </svg>
+  Search
+</button>
 ```
-
-**Key icons used in yidam:**
 
 | Intent | Lucide name |
 |--------|-------------|
@@ -225,18 +154,13 @@ See **Iconography** section below.
 | Phase: Synthesis | `layers` |
 | Phase: Assessment | `scale` |
 
-> ⚠ **Substitution notice:** No custom icon set exists in the yidam codebase at time of authoring. Lucide was chosen for its stroke-weight consistency and sparse aesthetic. If yidam develops a custom icon set, replace CDN references and update this section.
+## Bundle files
 
-No emoji used anywhere in the system.
-
----
-
-## File Structure
-
-```
+```text
 index.js                ← the entry point importers use — every component, re-exported
-styles.css              ← global entry point (imports only)
+styles.css              ← shared token imports and component interaction styles
 tokens.css              ← the token bundle a consumer imports; its @import order is the load order
+tokens.json             ← resolved token values by theme, generated from CSS
 tokens/                 ← design tokens
   colors.css
   typography.css
@@ -268,14 +192,14 @@ components/
   navigation/           ← Tabs, Breadcrumb, Tooltip
   feedback/             ← Dialog, Toast
   knowledge/            ← ClaimMarker, NodeCard, PhaseTag, BranchRef
-  measurement/          ← StatusMeter, CoverageBar
+  measurement/          ← StatusMeter, CoverageBar, Sparkline
 ui_kits/
   web-agent/DESIGN.md   ← the design contract for `export --format web`
 ```
 
 ---
 
-## Component Index
+## Component index
 
 | Component | Group | Description |
 |-----------|-------|-------------|
@@ -298,44 +222,14 @@ ui_kits/
 | ClaimMarker | knowledge | [verified] / [inference] / [open] inline marker |
 | NodeCard | knowledge | Corpus node summary card |
 | PhaseTag | knowledge | Phase type indicator |
-| BranchRef | knowledge | ma/* and rigpa/* branch reference |
+| BranchRef | knowledge | `ma/*` and `rigpa/*` branch reference |
 | StatusMeter | measurement | A test run as a bar — asserted / failed / skipped |
-| CoverageBar | measurement | Line coverage with a third state: unmeasured |
+| CoverageBar | measurement | Line coverage, including the unmeasured state |
+| Sparkline | measurement | Shows a trend and the latest value. A trend needs at least two records. |
 
-**Component previews live in the Design System artifact, not in this tree.** The claude.ai
-artifact ([claude.ai/artifact/HnyAyhDWgAFRTeVx6f2CPr](https://claude.ai/artifact/HnyAyhDWgAFRTeVx6f2CPr))
-is generated from [rigpai/design](https://github.com/rigpai/design), read-only and code-synced. The
-steps to update it are in that repository's README. `test/layers.test.mjs` there fails if
-design-tool output lands in the sources.
+## Previews and web export
 
----
+The [Design System artifact](https://claude.ai/artifact/HnyAyhDWgAFRTeVx6f2CPr) shows component previews.
+The [design repository](https://github.com/rigpai/design#the-claudeai-artifact) explains how to refresh it.
 
-## Importing
-
-```js
-import { StatusMeter, CoverageBar } from '../path/to/yidam/design/index.js';
-```
-
-`index.js` is the door, and `_adherence.oxlintrc.json` forbids reaching past it into
-`components/<group>/`. Both halves are recent: the rule had been in the config since it was
-written and there was no `index.js` to point at, and the rule was disabled everywhere by an
-`overrides` block besides. The quality pages (goedelsoup/yidam#467) are the system's first consumer.
-
-A third half, and the last one that mattered: the task ran that config over `yidam/design` only,
-so the rule against reaching in could not fire on any code in a position to reach. goedelsoup/yidam#611 pointed
-it at the repository. A deep import from a consumer is now an error where it is written, in any
-of `ts`, `tsx`, `js`, `jsx`, `mjs` or `astro`.
-
-Tokens come separately and are plain CSS:
-
-```css
-@import "../path/to/yidam/design/tokens.css";
-```
-
----
-
-## UI Kit Index
-
-| Kit | Path | Description |
-|-----|------|-------------|
-| Web agent | `ui_kits/web-agent/` | Design contract for the page `export --format web` writes |
+For pages generated by `yidam export --format web`, see the [web agent design contract](ui_kits/web-agent/DESIGN.md).

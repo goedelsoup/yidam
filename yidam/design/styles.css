@@ -1,8 +1,4 @@
-/* ─────────────────────────────────────────────────────────────────
-   yidam Design System — Global Stylesheet Entry Point
-   Import this single file to receive all tokens and font-faces.
-   Do not add inline rules here; keep as @import declarations only.
-   ───────────────────────────────────────────────────────────────── */
+/* Tokens, fonts and interaction styles shared by every bundle. */
 
 @import './tokens/fonts.css';
 @import './tokens/colors.css';
@@ -12,3 +8,61 @@
 @import './tokens/shadows.css';
 @import './tokens/motion.css';
 @import './tokens/semantic.css';
+
+/* Keep the stateful colours here so inline style overrides still win.
+   Only enabled buttons and links with addresses respond to a press. */
+[data-ds-button="primary"] {
+  background: var(--action-bg);
+  border-color: var(--action-bg);
+  color: var(--action-fg);
+}
+[data-ds-button="primary"]:is(:enabled, a[href]):hover {
+  background: var(--action-bg-hover);
+  border-color: var(--action-bg-hover);
+}
+[data-ds-button="primary"]:is(:enabled, a[href]):active {
+  background: var(--action-bg-active);
+  border-color: var(--action-bg-active);
+}
+
+[data-ds-button="danger"] {
+  background: var(--danger-bg);
+  border-color: transparent;
+  color: var(--danger-fg);
+}
+[data-ds-button="danger"]:is(:enabled, a[href]):hover { background: var(--danger-bg-hover); }
+[data-ds-button="danger"]:is(:enabled, a[href]):active { background: var(--danger-bg-active); }
+
+[data-ds-button="ghost"] {
+  background: var(--action-ghost-bg);
+  border-color: var(--action-ghost-border);
+  color: var(--action-ghost-fg);
+}
+[data-ds-button="subtle"] {
+  background: var(--action-ghost-bg);
+  border-color: transparent;
+  color: var(--text-secondary);
+}
+:is([data-ds-button="ghost"], [data-ds-button="subtle"]):is(:enabled, a[href]):hover {
+  background: var(--action-ghost-bg-hover);
+}
+:is([data-ds-button="ghost"], [data-ds-button="subtle"]):is(:enabled, a[href]):active {
+  background: var(--action-ghost-bg-active);
+}
+
+[data-ds-card] { border-color: var(--border-ui); }
+[data-ds-card="interactive"]:is(:hover, :active) { border-color: var(--border-strong); }
+
+[data-ds-remove] { background: transparent; }
+[data-ds-remove]:enabled:is(:hover, :active) { background: var(--border-ui); }
+
+[data-ds-crumb] { color: var(--text-tertiary); }
+[data-ds-crumb]:is(:hover, :active) { color: var(--text-secondary); }
+
+/* Inherit the configured delay only on entry. Leaving cancels a pending reveal. */
+[data-ds-tooltip] > [role="tooltip"] { visibility: hidden; }
+[data-ds-tooltip]:is(:hover, :focus-within) > [role="tooltip"] {
+  visibility: visible;
+  transition-property: visibility;
+  transition-delay: inherit;
+}

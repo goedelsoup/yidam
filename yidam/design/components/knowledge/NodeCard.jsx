@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React from 'react';
 
 const CLAIM_STYLES = {
   verified:  { bg: 'var(--status-verified-bg)',  fg: 'var(--status-verified-fg)',  border: 'var(--status-verified-border)'  },
@@ -11,17 +11,15 @@ export function NodeCard({
   lineCount, lastModified, markers = [],
   isOpenQuestion = false, onClick, style: styleProp,
 }) {
-  const [hovered, setHovered] = useState(false);
   const isInteractive = typeof onClick === 'function';
 
   return (
     <div
       onClick={onClick}
-      onMouseEnter={() => isInteractive && setHovered(true)}
-      onMouseLeave={() => isInteractive && setHovered(false)}
+      data-ds-card={isInteractive ? 'interactive' : 'static'}
       style={{
         background: 'var(--surface-raised)',
-        border: `1px solid ${hovered ? 'var(--border-strong)' : 'var(--border-ui)'}`,
+        borderWidth: '1px', borderStyle: 'solid',
         borderRadius: 'var(--radius-xl)',
         padding: 'var(--space-5) var(--space-6)',
         cursor: isInteractive ? 'pointer' : 'default',
