@@ -106,7 +106,7 @@ if (!node) {
         {node.description && <p class="node-description">{node.description}</p>}
 
         <section>
-          <h2>Declared properties</h2>
+          <h2 class="ds-heading">Declared properties</h2>
           {properties.length === 0 ? (
             <p class="node-empty">
               {declaration
@@ -116,13 +116,13 @@ if (!node) {
           ) : (
             <>
               {/* The contract, not a checklist against this instance — see above. */}
-              <table class="corpus">
+              <table class="corpus" aria-label="Declared properties">
                 <thead>
                   <tr>
-                    <th>Property</th>
-                    <th>Type</th>
-                    {hasRequired && <th>Omitting it</th>}
-                    <th>Description</th>
+                    <th scope="col">Property</th>
+                    <th scope="col">Type</th>
+                    {hasRequired && <th scope="col">Omitting it</th>}
+                    <th scope="col">Description</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -131,17 +131,20 @@ if (!node) {
                       <td>
                         <code>{property.name}</code>
                       </td>
-                      <td>{property.type || '—'}</td>
+                      <td data-label="Type">{property.type || '—'}</td>
                       {/* The column says what happens, not what the property is called.
                           "required" and "optional" are the ontology's words for a distinction
                           whose whole content here is which findings fail CI, and a reader
                           looking at a node wants that rather than the vocabulary. */}
                       {hasRequired && (
-                        <td class={omissionOf(property) === 'gates' ? 'gates' : undefined}>
+                        <td
+                          data-label="Omitting it"
+                          class={omissionOf(property) === 'gates' ? 'gates' : undefined}
+                        >
                           {OMISSION_LABEL[omissionOf(property) ?? 'ungated']}
                         </td>
                       )}
-                      <td>{property.description || '—'}</td>
+                      <td data-label="Description">{property.description || '—'}</td>
                     </tr>
                   ))}
                 </tbody>
@@ -158,7 +161,7 @@ if (!node) {
         </section>
 
         <section>
-          <h2>Edges out</h2>
+          <h2 class="ds-heading">Edges out</h2>
           {(node.links ?? []).length === 0 ? (
             <p class="node-empty">This node carries no edges.</p>
           ) : (
@@ -186,7 +189,7 @@ if (!node) {
         </section>
 
         <section>
-          <h2>Edges in</h2>
+          <h2 class="ds-heading">Edges in</h2>
           {inbound.length === 0 ? (
             <p class="node-empty">
               Nothing in this corpus points at this node. <code>orphan-in</code> on the reports

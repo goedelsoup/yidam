@@ -148,11 +148,11 @@ holding the palette it was copying — correctly, because a committed copy of th
 exactly what that gate exists to stop. And the packing worry did not apply: `files` publishes
 `bin` and `dist`, and Vite has inlined the CSS before either exists.
 
-So the escape rule is two rules, and [`test/boundary.mjs`](test/boundary.mjs) states both:
-`bin/` ships unbundled and may not reach outside the package root at all; `src/` may reach
-`yidam/design/` for its stylesheets and its `index.js`, and nowhere else — never
-`components/<group>/**`, which the design system's own adherence lint has forbidden since
-before it had a consumer.
+[`test/boundary.mjs`](test/boundary.mjs) enforces separate rules for source and runtime files.
+`bin/` ships unbundled and stays inside the package root. `src/` may import stylesheets and
+the `index.js` entry point from `yidam/design/`. Only [Shell.astro](src/layouts/Shell.astro)
+may also import the favicon and the light and dark logos as URLs. Vite bundles all three
+with the editor. Component internals remain off limits.
 
 Every colour in `app.css` and in the island is a `var(--…)` and none is a literal, and
 `design_tokens.rs`'s scan holds that. Its extension list was `css`, `astro` and `jsx`, which is
