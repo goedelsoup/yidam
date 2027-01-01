@@ -26,7 +26,7 @@ const BASELINE_STALE: Rule = Rule {
 };
 const BASELINE_EXPIRY_UNARGUED: Rule = Rule {
     id: "baseline-expiry-unargued",
-    title: "The baseline's expiry is not the one its record argues",
+    title: "No decision record argues the baseline's expiry",
     rationale: "`expire_after` is how long this corpus lets a violation stand. The decision \
          record named by `expire_record` has to state the same number, so raising it takes an \
          argument and not an edit.",
@@ -78,6 +78,7 @@ pub(super) fn run(root: Option<&Path>, opts: &Options) -> Result<Run> {
         notes.extend(super::carried_lines(&d));
         notes.extend(d.argument.line());
         notes.extend(d.unaged_line());
+        notes.extend(d.lost_lines());
     }
     let passed = opts.warn_only || d.is_clean();
     Ok(Run {

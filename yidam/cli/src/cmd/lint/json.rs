@@ -50,6 +50,12 @@ pub struct Gate {
     /// deal with and has not, and a consumer telling somebody they introduced a finding
     /// that has sat in their baseline for two hundred commits would be wrong.
     pub expired_baseline_entries: Vec<ExpiredEntry>,
+    /// Entries still in force whose `since` names no commit in this history, after a squash or a
+    /// rebase (#3270). They never expire, and `lint --bless` starts their clock again. These fail
+    /// nothing, so `passed` can be `true` beside them. Absent when there are none, and in a
+    /// shallow clone, which cannot say.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub lost_baseline_clocks: Vec<LostClock>,
     /// Whether the decision record named by `expire_record` argues `expire_after`
     /// (RFC-0066 §5.2). Absent when the baseline declares no `expire_after` and names no
     /// record — nothing expires, and there is nothing to argue.
@@ -97,8 +103,8 @@ impl LintReport {
 
 #[derive(Debug, Serialize)]
 pub struct ExpiryRecord {
-    /// `argued` | `unargued` | `disagrees` | `not_held`. The last two fail the gate;
-    /// `unargued` is a warning for one minor release.
+    /// `argued` | `unargued` | `disagrees` | `not_held`. Every one but the first fails the gate.
+    /// `unargued` was a warning before `cli/v0.40.0` (#3356).
     pub state: &'static str,
     /// The record's id, as the baseline names it. Absent when `unargued`.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -158,6 +164,14 @@ pub struct ExpiredEntry {
     pub node: String,
     /// Corpus-touching commits it has stood for.
     pub commits: usize,
+}
+
+#[derive(Debug, Serialize)]
+pub struct LostClock {
+    pub check: String,
+    pub node: String,
+    /// The `since` as the baseline has it.
+    pub since: String,
 }
 
 #[derive(Debug, Serialize)]
@@ -426,6 +440,15 @@ pub fn build(root: &Path, all: &[Check], baseline: &Baseline, d: &Diff) -> LintR
                     check: e.check.clone(),
                     node: e.node.clone(),
                     commits: e.commits,
+                })
+                .collect(),
+            lost_baseline_clocks: d
+                .lost
+                .iter()
+                .map(|l| LostClock {
+                    check: l.check.clone(),
+                    node: l.node.clone(),
+                    since: l.since.clone(),
                 })
                 .collect(),
             expiry_record: expiry_record(&d.argument),

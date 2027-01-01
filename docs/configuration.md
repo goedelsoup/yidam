@@ -1354,7 +1354,8 @@ Keep credentials out of policy files. Git tracks these rules.
 
 The lint baseline records existing findings. `yidam lint` compares the current results with that record to identify new problems.
 
-The CLI identifies entries by node path and message. It sorts the generated entries for review.
+An entry is matched to a finding by its check and node. Where one node has several, equal messages
+pair first, and the rest pair the oldest entry first. Entries are sorted for review.
 Use the commands below to update them. `--bless` preserves four kinds of manual edits.
 
 - **The argument block.** Everything after the line
@@ -1369,8 +1370,32 @@ Use the commands below to update them. `--bless` preserves four kinds of manual 
 `expire_after:` in its YAML, or in its frontmatter for a Markdown record. `lint` reads the two
 and names the record when they agree. When they disagree it fails and names both numbers: a
 raise changes the record too. It also fails when `expire_record` names a record this
-repository does not hold. A baseline with `expire_after` and no `expire_record` prints a
-warning for now.
+repository does not hold. From `cli/v0.40.0` it fails when a baseline has `expire_after` and no
+`expire_record`. Write the record and name it:
+
+```yaml
+# .yidam/decisions/baseline-expiry.yml
+id: baseline-expiry
+summary: A baselined finding may stand for 40 commits that touch the corpus.
+rationale: Why this repository gives a finding that long, and no longer.
+expire_after: 40
+```
+
+```yaml
+# .yidam/lint-baseline.yml
+expire_after: 40
+expire_record: baseline-expiry
+```
+
+Each entry's `since:` is the commit its clock counts from. `--bless` writes it for a new entry and
+keeps it for an old one. It starts the clock at the newest corpus commit in two more cases:
+
+- **The entry has no `since:`.** Until then it never expires.
+- **Its `since:` names no commit in this history.** A squash, a rebase or a filtered copy does that.
+  `lint` names each such entry. The gate still passes, and none of them expires until you bless.
+
+A shallow clone cannot tell whether a commit is gone. There `lint` names none, and `--bless` keeps
+every `since:` it finds.
 
 ```sh
 yidam lint --init-baseline   # write it only if absent — the adoption path, safe to re-run

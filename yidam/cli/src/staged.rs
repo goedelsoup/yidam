@@ -63,6 +63,7 @@ pub(crate) fn rerun(
         .run()
         .context("checking the staged tree out into the scratch worktree")?;
     let mut unread = scratch.fill_submodules(&tree, Fetch::Never)?;
+    scratch.open_merge()?;
 
     let below = canonical(&resolved)
         .strip_prefix(&top)
@@ -531,6 +532,25 @@ impl Scratch {
             .context("checking out the commit to generate its REGEN blocks")?;
         scratch.fill_submodules(rev, Fetch::AsConfigured)?;
         Ok(scratch)
+    }
+
+    /// Say in this checkout that the merge open in the one it was made from is open. `MERGE_HEAD`
+    /// belongs to one worktree, and [`crate::git::next_parents`] reads it. Without it a gate here
+    /// would take every commit of the other branch for one that is gone (#3270).
+    fn open_merge(&self) -> Result<()> {
+        let file = |dir: &Path| -> Result<PathBuf> {
+            let said = Git::new(dir)
+                .args(["rev-parse", "--git-path", "MERGE_HEAD"])
+                .run()?;
+            Ok(dir.join(said.trim_end_matches(['\r', '\n'])))
+        };
+        // Copied as a file, since git refuses to write this one through `update-ref`.
+        match std::fs::read(file(&self.top)?) {
+            Ok(theirs) => std::fs::write(file(&self.path)?, theirs)
+                .context("opening the merge in the scratch worktree"),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
+            Err(e) => Err(e).context("reading the merge that is open"),
+        }
     }
 
     /// Put the files of each submodule that is checked out here into this checkout, at the commit

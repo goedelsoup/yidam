@@ -350,8 +350,8 @@ laundering a regression the easiest thing on the screen.
 work. `--bless` carries an entry's `since` forward rather than restamping it — otherwise the
 command the clock constrains would be the command that clears it — so the click would rewrite
 the file, report success, and leave the gate exactly as red. The row states the age instead,
-and the two ways out are to fix the finding or to raise `expire_after` in a diff somebody
-reviews.
+and the two ways out are to fix the finding or to raise `expire_after`, in the baseline and in
+the decision record it names.
 
 ### Why two cached groups
 

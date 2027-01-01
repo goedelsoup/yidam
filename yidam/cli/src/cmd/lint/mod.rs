@@ -1216,7 +1216,7 @@ fn today_iso() -> String {
 }
 
 /// Write the baseline for this run, carrying forward the clock on entries that already
-/// stood.
+/// stood, and starting one on each that has none this history can read.
 ///
 /// One place, so `--bless` and `--init-baseline` cannot come to disagree about what a
 /// blessing preserves — and what it preserves is the part that constrains it.
@@ -1236,7 +1236,8 @@ fn bless(root: &Path, all: &[Check]) -> Result<baseline::Baseline> {
             None => Vec::new(),
         },
     };
-    let b = baseline::Baseline::blessed(all, &previous, &commits, &unasked(all));
+    let lost = baseline::lost_clocks(root, [&previous], &commits);
+    let b = baseline::Baseline::blessed(all, &previous, &commits, &lost, &unasked(all));
     b.write(root)?;
     Ok(b)
 }
@@ -1266,7 +1267,7 @@ fn verdict(d: &baseline::Diff) -> String {
         d.resolved.len()
     );
     if d.argument.fails() {
-        format!("{counts}, expire_after not argued by its record")
+        format!("{counts}, expire_after not argued by a decision record")
     } else {
         counts
     }
@@ -1452,6 +1453,12 @@ pub fn lint(root: Option<&std::path::Path>, opts: Options) -> Result<()> {
                  decide them — quotation-unchecked says why"
             );
         }
+        if b.clocks_started > 0 {
+            println!(
+                "{} of them had no `since` that this history holds, so their clock starts now",
+                b.clocks_started
+            );
+        }
         println!(
             "this records the corpus's current state as its inherited debt — it does not fix it"
         );
@@ -1474,7 +1481,7 @@ pub fn lint(root: Option<&std::path::Path>, opts: Options) -> Result<()> {
     }
 
     let d = baseline::gate(&root, &all)?.diff;
-    if let Some(line) = d.unaged_line() {
+    for line in d.unaged_line().into_iter().chain(d.lost_lines()) {
         crate::stderr::log_line!("{line}");
     }
 
@@ -1576,8 +1583,10 @@ fn lint_json(root: &Path, all: &[Check], opts: &Options) -> Result<()> {
 
     let (report, d) = gated_report(root, all, opts.warn_only)?;
     crate::report::emit(root, report)?;
-    if let Some(line) = d.unaged_line().filter(|_| !opts.warn_only) {
-        crate::stderr::log_line!("{line}");
+    if !opts.warn_only {
+        for line in d.unaged_line().into_iter().chain(d.lost_lines()) {
+            crate::stderr::log_line!("{line}");
+        }
     }
 
     // Same verdict as the text path, and the same silence about it on success.

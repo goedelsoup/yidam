@@ -286,7 +286,9 @@ Two branches that each bless a finding can conflict in `.yidam/lint-baseline.yml
 blessing again restarts the other side's `since` and drops its notes. `--resolve` keeps both sides:
 
 - An entry either side recorded stays while its finding still occurs. The rest are dropped and named.
-- An entry on both sides keeps the older `since`. Two different notes are both kept, ours first.
+- An entry on both sides keeps the older `since`. One that names no commit in either history gives way
+  to one that does. Two different notes are both kept, ours first.
+- A finding whose words changed takes the entry that `lint` matches it to. No clock is started.
 - A finding neither side recorded is not written. The lint that follows reports it as introduced.
 - Sides that differ on `expire_after`, `expire_record` or the argument block are not chosen between.
   Only that part stays in conflict, and the run fails until you settle it.
@@ -593,8 +595,12 @@ reported 26 active phases against a true count of 1.
 carrying two hundred blessed error-severity findings. It is not blocked by them: it agreed to
 them, and `yidam lint` is green over it.
 
-What appears here is what `lint` itself gates on. Three things do. A finding introduced against
-the baseline; an entry past its expiry; a stale entry the run no longer reproduces.
+What appears here is what `lint` itself gates on. Four things do:
+
+- a finding introduced against the baseline;
+- an entry past its expiry;
+- a stale entry the run no longer reproduces;
+- an `expire_after` that no decision record argues.
 
 **The order under `next` is the command's, not a kuten's.** No kuten profile declares a phase
 order. The `phases` slot is a *set* of four type names and a commit-share band. Nothing reads
@@ -2645,7 +2651,7 @@ means the second. Nothing is pushed, and the proposal branch is not touched.
 | A draft that lowers `escalate_after` or `expire_after`, so that a finding fails | Takes the drafts, and says that they brought it |
 | A baselined finding that a draft fixes | Takes the drafts, and says to run `yidam lint --bless`. It names each expired finding a blessing leaves red |
 | A finding that a draft moves to another line | Takes the drafts, and names both lines. If the baseline holds the finding, blessing it drops its `note` and restarts its `since` |
-| An `expire_record` that does not argue `expire_after` | Takes the drafts and says so, unless a draft caused it |
+| An `expire_after` that no decision record argues | Takes the drafts and says so, unless a draft caused it |
 
 It says `The gate passes` only where `yidam lint` exits 0 on the same tree.
 

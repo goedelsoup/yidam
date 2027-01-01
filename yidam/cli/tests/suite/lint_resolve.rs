@@ -232,7 +232,17 @@ fn a_disagreement_about_expiry_is_the_only_conflict_left() {
     let text = read(root, BASELINE);
     let start = text.find("<<<<<<< ").unwrap();
     let end = text.find(">>>>>>> theirs\n").unwrap() + ">>>>>>> theirs\n".len();
-    let settled = format!("{}expire_after: 90\n{}", &text[..start], &text[end..]);
+    let settled = format!(
+        "{}expire_after: 90\nexpire_record: ninety\n{}",
+        &text[..start],
+        &text[end..]
+    );
+    std::fs::create_dir_all(root.join(".yidam/decisions")).unwrap();
+    write(
+        root,
+        ".yidam/decisions/ninety.yml",
+        "id: ninety\nsummary: Ninety.\nrationale: Enough.\nexpire_after: 90\n",
+    );
     assert_eq!(entry(&settled, "bbb"), held(&a, "why bbb stands"));
     assert_eq!(entry(&settled, "ccc"), held(&b, "why ccc stands"));
     write(root, BASELINE, &settled);

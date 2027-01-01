@@ -1,18 +1,9 @@
 import React from 'react';
+import { coverage } from './measurementText.js';
 
-// Three states, not two, and the third is neutral.
-//
-// `covered` and `uncovered` are lines a test could have executed. `unmeasured` is lines in
-// files the build did not compile at all — a statement about the build, not about the tests.
-// Adding them to `uncovered` produces a number that calls a whole feature-gated path untested because the
-// build being measured does not include it.
-//
-// So the percentage is computed over `covered + uncovered` only, and `unmeasured` is drawn
-// in the neutral family beside it with the feature set that explains it. A page that has
-// nothing to put in `features` is a page that cannot say which build a number is about,
-// which is why it is required rather than defaulted.
-
+// The bar shows the whole population. Only measured items enter the percentage.
 export function CoverageBar({ covered, uncovered, unmeasured = 0, features, label }) {
+  const scope = features.length ? features.join(', ') : coverage.fallback;
   const measured = covered + uncovered;
   const total = measured + unmeasured;
   const pct = measured > 0 ? Math.round((covered / measured) * 100) : null;
@@ -36,7 +27,7 @@ export function CoverageBar({ covered, uncovered, unmeasured = 0, features, labe
         role="img"
         aria-label={
           pct === null
-            ? 'no lines were measured'
+            ? coverage.empty
             : `${covered} covered, ${uncovered} uncovered, ${unmeasured} unmeasured`
         }
         style={{
@@ -67,12 +58,13 @@ export function CoverageBar({ covered, uncovered, unmeasured = 0, features, labe
         <span style={{ color: 'var(--run-unmeasured-fg)' }}>{unmeasured} unmeasured</span>
       </div>
       <div style={{ marginTop: 'var(--space-1)', color: 'var(--run-unmeasured-fg)' }}>
-        Measured under{' '}
-        <span style={{ fontFamily: 'var(--font-mono)' }}>
-          {features.length > 0 ? features.join(', ') : 'an unstated feature set'}
-        </span>
-        . Unmeasured lines were not compiled into this build and are not a claim that they
-        are untested.
+        {scope !== null && (
+          <>
+            {coverage.prefix}{' '}
+            <span style={{ fontFamily: 'var(--font-mono)' }}>{scope}</span>.{' '}
+          </>
+        )}
+        {coverage.note}
       </div>
     </div>
   );

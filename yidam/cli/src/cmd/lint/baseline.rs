@@ -39,7 +39,7 @@
 //! typed calculator checks only in a build with a typechecker (#1099). A run that did not
 //! ask one has no news about its entries, good or bad, so [`diff`] takes the ids the roster
 //! holds but this invocation left out and **carries** their entries: neither compared nor
-//! reported stale. The same list keeps [`Baseline::from_checks`] from dropping them on a
+//! reported stale. The same list keeps [`Baseline::blessed`] from dropping them on a
 //! blessing, so a baseline written by one build survives being read, and re-written, by
 //! the other (#1114).
 //!
@@ -59,7 +59,7 @@
 //! are about neither is stale.
 
 use std::cmp::Reverse;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result};
@@ -68,6 +68,52 @@ use serde::{Deserialize, Serialize};
 use super::model::{Check, Undecided, Violation};
 
 const HEADER: &str = "\
+# Known error-severity lint violations — this corpus's inherited debt.
+#
+# GENERATED. Rewritten by `yidam lint --bless`. A person writes four things here, and each
+# is kept: `expire_after`, `expire_record`, each entry's `note`, and the argument block
+# below this header's last line. Everything else is generated.
+#
+# `yidam lint` fails on any error-severity violation NOT listed here, and also when
+# something listed here no longer occurs — an exact baseline is the only kind that keeps
+# its meaning. Neither failure means the corpus got worse on its own; both mean this file
+# and the corpus disagree.
+#
+# Listing a violation here is not absolution. It records that the corpus was already in
+# this state when the ratchet was installed, so that the next one is attributable to the
+# commit that introduced it.
+#
+# `since` is the corpus commit at which an entry was first recorded, and it is CARRIED
+# FORWARD by later blessings rather than restamped — otherwise re-blessing would forgive
+# the debt again and the clock below would never run out. An entry with no `since`, or with
+# one that names a commit this history no longer holds, has no clock: a blessing starts one.
+#
+# `expire_after` is how many corpus-touching commits an entry may survive before it stops
+# forgiving and the violation gates again. Absent means never, which is where a repository
+# starts. `expire_record` names the decision record that argues the number, and the record
+# states the same `expire_after`: a raise changes the record too, so the argument lands in
+# a file somebody reviews rather than in a commit message. A number with no record fails.
+#
+# `detail` is informational. Violations are identified by check id and node, so rewording
+# a message does not make the baseline stale. Where a node has several entries under one
+# check, a finding takes the one whose `detail` quotes it, and else the oldest. `note` is a
+# person's. It stays with its entry and is never compared.
+#
+# ── this repository's argument: kept by --bless, written by people ──
+";
+
+/// The last line of [`HEADER`]. Every comment line after it and before the first key is the
+/// repository's argument, kept verbatim by a bless (RFC-0066 §5.1).
+const ARGUMENT_LINE: &str =
+    "# ── this repository's argument: kept by --bless, written by people ──";
+
+/// Every [`HEADER`] an earlier release shipped, newest first.
+///
+/// The first has [`ARGUMENT_LINE`], so a file it wrote is split on that. It is here for a file
+/// whose line somebody deleted, or its words would be kept as this repository's. The others are
+/// from before the line existed, and the argument is whatever follows the match.
+const PREVIOUS_HEADERS: &[&str] = &[
+    "\
 # Known error-severity lint violations — this corpus's inherited debt.
 #
 # GENERATED. Rewritten by `yidam lint --bless`. A person writes four things here, and each
@@ -98,16 +144,7 @@ const HEADER: &str = "\
 # check and node, and never compared.
 #
 # ── this repository's argument: kept by --bless, written by people ──
-";
-
-/// The last line of [`HEADER`]. Every comment line after it and before the first key is the
-/// repository's argument, kept verbatim by a bless (RFC-0066 §5.1).
-const ARGUMENT_LINE: &str =
-    "# ── this repository's argument: kept by --bless, written by people ──";
-
-/// Every [`HEADER`] a release shipped before [`ARGUMENT_LINE`] existed, newest first. A file
-/// one of these wrote has no line to split on, so its argument is whatever follows the match.
-const PREVIOUS_HEADERS: &[&str] = &[
+",
     "\
 # Known error-severity lint violations — this corpus's inherited debt.
 #
@@ -169,13 +206,14 @@ pub struct Entry {
     /// would be cleared by the same command that is supposed to be constrained by it, and
     /// the baseline would be a permanent exemption wearing a deadline.
     ///
-    /// Absent on an entry written before this field existed, and on a hand-written one.
-    /// Such an entry never expires — it has no clock, and inventing one by stamping it
-    /// with today would restart every clock in the file the first time anyone blessed.
+    /// Absent on an entry written before this field existed, and on a hand-written one. Such an
+    /// entry has no clock and does not expire, and nor does one whose commit is gone from the
+    /// history ([`lost_clocks`]). The next blessing starts its clock. That forgives nothing a
+    /// clock was holding it to, and an entry left without one would never be owed (#2891, #3270).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub since: Option<String>,
-    /// A person's words about this entry, carried across blessings the way `since` is and
-    /// matched to it by check and node. Nothing compares it (RFC-0066 §5.1).
+    /// A person's words about this entry. They stay with it, and [`pair`] says which finding
+    /// takes it at the next blessing. Nothing compares them (RFC-0066 §5.1).
     ///
     /// A field rather than a YAML comment because a comment inside the mapping does not
     /// survive a parse and a re-serialize, and a bless is exactly that.
@@ -218,6 +256,10 @@ pub struct Baseline {
     /// theirs; after that the file carries [`ARGUMENT_LINE`] and nothing is unmatched.
     #[serde(skip)]
     pub kept_unmatched: Vec<String>,
+    /// How many entries that already stood were given a clock by [`Self::blessed`], for having
+    /// none this history can read.
+    #[serde(skip)]
+    pub clocks_started: usize,
 }
 
 /// The leading comment block of a baseline, split into the repository's argument and the
@@ -250,7 +292,7 @@ fn split_argument(text: &str) -> (String, Vec<String>) {
     if let Some(h) = PREVIOUS_HEADERS.iter().find(|h| lead.starts_with(**h)) {
         return (terminated(&lead[h.len()..]), Vec::new());
     }
-    let known: std::collections::HashSet<&str> = std::iter::once(HEADER)
+    let known: HashSet<&str> = std::iter::once(HEADER)
         .chain(PREVIOUS_HEADERS.iter().copied())
         .flat_map(str::lines)
         .map(str::trim_end)
@@ -394,18 +436,24 @@ impl Baseline {
     /// Build a baseline from the violations of a run that gate.
     ///
     /// `previous` is the baseline being replaced. `corpus_commits` is the corpus's history,
-    /// oldest first, and its last is the `head` this run stands at. An entry that already existed keeps the `since` it already had; only a
-    /// genuinely new one is stamped with `head`. That asymmetry is the mechanism: a
-    /// blessing records new debt without forgiving old debt a second time, so the clock on
-    /// an entry runs from the first time anyone accepted it and not from the last.
+    /// oldest first, and its last is the `head` this run stands at. An entry that already
+    /// existed keeps the `since` it already had, and a new one is stamped with `head`. That
+    /// asymmetry is the mechanism: a blessing records new debt without forgiving old debt a
+    /// second time, so the clock on an entry runs from the first time anyone accepted it and not
+    /// from the last.
     ///
-    /// `head` empty — a repository with no commits, or a git call that failed — stamps
-    /// nothing. An entry with no clock never expires, which fails toward the ratchet's
-    /// existing behaviour rather than toward a deadline nobody set.
+    /// An entry whose clock nobody can read is stamped as a new one is: it has no `since`, or one
+    /// that is in `lost`, which is [`lost_clocks`]. That holds for every entry the blessing
+    /// leaves in the file, one it did not compare included. A commit that is gone is gone
+    /// whichever checks ran, and [`Diff::lost`] names all of them.
+    ///
+    /// No commits — a repository that has none, or a git call that failed — stamps nothing. An
+    /// entry with no clock never expires, which fails toward the ratchet's existing behaviour
+    /// rather than toward a deadline nobody set.
     ///
     /// `unasked` is every check id the roster holds that this run did not ask (#1114).
-    /// Entries `previous` carries under one of those ids are copied forward as they stand,
-    /// clock included: a blessing from a light build has no view of the typed calculator
+    /// Entries `previous` carries under one of those ids are copied forward, a clock that can be
+    /// read included: a blessing from a light build has no view of the typed calculator
     /// checks, and one without `--commits` none of the log, and neither is grounds to
     /// forget what a fuller run recorded. An id in neither `checks` nor `unasked` is one
     /// the roster no longer has, and its entries are dropped as they always were.
@@ -419,13 +467,24 @@ impl Baseline {
         checks: &[Check],
         previous: &Self,
         corpus_commits: &[String],
+        lost: &BTreeSet<String>,
         unasked: &[&str],
     ) -> Self {
         let head = corpus_commits.last();
+        let mut clocks_started = 0;
+        let mut stand = |mut e: Entry| {
+            let unread = e.since.as_ref().is_none_or(|since| lost.contains(since));
+            if let (true, Some(head)) = (unread, head) {
+                e.since = Some(head.clone());
+                clocks_started += 1;
+            }
+            e
+        };
         let mut violations: BTreeMap<String, Vec<Entry>> = BTreeMap::new();
         for (id, entries) in &previous.violations {
             if unasked.contains(&id.as_str()) {
-                violations.insert(id.clone(), entries.clone());
+                let entries = entries.iter().cloned().map(&mut stand).collect();
+                violations.insert(id.clone(), entries);
             }
         }
         for check in checks {
@@ -436,26 +495,33 @@ impl Baseline {
             //
             let held = previous.entries(check.id);
             let pairs = pair(check, held, corpus_commits);
-            let kept = pairs.kept.into_iter().map(|(at, e)| (at, e.clone()));
             let mut entries: Vec<(usize, Entry)> = pairs
                 .found
                 .into_iter()
                 .filter(|(v, _)| check.gates(v))
-                .map(|(v, carried)| {
-                    let at = carried.map_or(usize::MAX, |(at, _)| at);
-                    let carried = carried.map(|(_, e)| e);
-                    let entry = Entry {
-                        node: v.node.clone(),
-                        detail: v.detail.clone(),
-                        since: carried
-                            .and_then(|e| e.since.clone())
-                            .or_else(|| head.cloned()),
-                        note: carried.and_then(|e| e.note.clone()),
-                    };
-                    (at, entry)
+                .map(|(v, carried)| match carried {
+                    Some((at, e)) => {
+                        let detail = v.detail.clone();
+                        (
+                            at,
+                            stand(Entry {
+                                detail,
+                                ..e.clone()
+                            }),
+                        )
+                    }
+                    None => {
+                        let entry = Entry {
+                            node: v.node.clone(),
+                            detail: v.detail.clone(),
+                            since: head.cloned(),
+                            note: None,
+                        };
+                        (usize::MAX, entry)
+                    }
                 })
-                .chain(kept)
                 .collect();
+            entries.extend(pairs.kept.into_iter().map(|(at, e)| (at, stand(e.clone()))));
             if entries.is_empty() {
                 continue;
             }
@@ -474,6 +540,7 @@ impl Baseline {
             violations,
             argument: previous.argument.clone(),
             kept_unmatched: previous.kept_unmatched.clone(),
+            clocks_started,
         }
     }
 
@@ -496,7 +563,7 @@ impl Baseline {
             .filter(|h| !h.is_empty())
             .into_iter()
             .collect();
-        Self::blessed(checks, previous, &commits, unasked)
+        Self::blessed(checks, previous, &commits, &BTreeSet::new(), unasked)
     }
 }
 
@@ -548,7 +615,7 @@ pub fn pair<'a>(check: &'a Check, held: &'a [Entry], corpus_commits: &[String]) 
         left.entry(&e.node).or_default().push((at, e));
     }
     for entries in left.values_mut() {
-        entries.sort_by_cached_key(|(_, e)| Reverse(age(e, corpus_commits)));
+        oldest_first(entries, |(_, e)| age(e, corpus_commits));
     }
     let mut found: Vec<_> = check.violations.iter().map(|v| (v, None)).collect();
     let mut kept = Vec::new();
@@ -576,11 +643,77 @@ pub fn pair<'a>(check: &'a Check, held: &'a [Entry], corpus_commits: &[String]) 
     Pairs { found, kept }
 }
 
-/// How many corpus-touching commits `entry` has stood for. `None` where its clock cannot be
-/// read, which [`Reverse`] orders as the newest: such an entry never expires, so taking it
-/// first would let it stand in for one that has.
-fn age(entry: &Entry, corpus_commits: &[String]) -> Option<usize> {
+/// Put `entries` in the order a finding takes them in. `lint --resolve` orders both sides'
+/// entries by this too, so it keeps the one the gate would have taken (#2891).
+///
+/// One with no `age` goes last, as the newest: it never expires, so taking it first would let it
+/// stand in for one that has. Two of one age stay in the order they were in.
+pub(super) fn oldest_first<T>(entries: &mut [T], age: impl Fn(&T) -> Option<usize>) {
+    entries.sort_by_cached_key(|e| Reverse(age(e)));
+}
+
+/// How many corpus-touching commits `entry` has stood for. `None` where its `since` is not one
+/// of them.
+pub(super) fn age(entry: &Entry, corpus_commits: &[String]) -> Option<usize> {
     super::history::commits_since(corpus_commits, entry.since.as_deref()?)
+}
+
+/// Each `since` in `held` that names no commit of this history, after a squash or a rebase.
+///
+/// The history is what the next commit will have, so while a merge is open it is both sides'.
+///
+/// A `since` that is not in `corpus_commits` need not be gone. git leaves out of that list a
+/// commit whose corpus came to nothing in a merge, and one outside the corpus. A hand-written one
+/// can be abbreviated, or a tag. git can still read each of those, so none of them is here.
+///
+/// Nothing is gone where git could not say. In a shallow clone every older commit looks gone, and
+/// a blessing that took that for an answer would restart every clock in the file.
+pub(super) fn lost_clocks<'a>(
+    root: &Path,
+    held: impl IntoIterator<Item = &'a Baseline>,
+    corpus_commits: &[String],
+) -> BTreeSet<String> {
+    let listed: HashSet<&str> = corpus_commits.iter().map(String::as_str).collect();
+    let mut asked: BTreeSet<String> = held
+        .into_iter()
+        .flat_map(|b| b.violations.values().flatten())
+        .filter_map(|e| e.since.clone())
+        .filter(|since| !listed.contains(since.as_str()))
+        .collect();
+    if listed.is_empty() || asked.is_empty() || crate::git::is_shallow(root) {
+        return BTreeSet::new();
+    }
+    let walked = crate::git::Git::new(root)
+        .arg("rev-list")
+        .revs(crate::git::next_parents(root))
+        .run();
+    let Ok(walked) = walked else {
+        return BTreeSet::new();
+    };
+    let history: HashSet<&str> = walked.lines().collect();
+    asked.retain(|since| !history.contains(since.as_str()) && !reads(root, since, &history));
+    asked
+}
+
+/// Whether `since`, which is not a whole hash of `history` as written, is another name for a
+/// commit there. `true` also where git fails to say, such as for a prefix two commits share.
+fn reads(root: &Path, since: &str, history: &HashSet<&str>) -> bool {
+    let whole = matches!(since.len(), 40 | 64) && since.bytes().all(|b| b.is_ascii_hexdigit());
+    if whole {
+        return history.contains(since.to_ascii_lowercase().as_str());
+    }
+    let named = crate::git::Git::new(root)
+        .args(["rev-parse", "--verify", "--quiet"])
+        .rev(format!("{since}^{{commit}}"))
+        .output();
+    match named {
+        // `--quiet` exits 1 where there is no such commit, and that is the one answer it is.
+        Ok(out) if out.status.code() == Some(1) => false,
+        Ok(out) if out.status.success() => {
+            history.contains(String::from_utf8_lossy(&out.stdout).trim())
+        }
+        _ => true,
+    }
 }
 
 /// One baseline entry that has outlived the expiry the corpus declared.
@@ -601,6 +734,14 @@ pub struct Introduced {
     pub node: String,
     /// The finding's words, which tell it from one on the node that the baseline forgives.
     pub detail: String,
+}
+
+/// One baseline entry whose `since` names no commit of this history (#3270).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Lost {
+    pub check: String,
+    pub node: String,
+    pub since: String,
 }
 
 /// What a run and the committed baseline disagree about.
@@ -628,6 +769,11 @@ pub struct Diff {
     /// finding that has been sitting in their baseline for two hundred commits would be a
     /// lie, and a confusing one.
     pub expired: Vec<Expired>,
+    /// Entries still in force whose clock is gone, so that [`Self::expired`] can never hold them.
+    ///
+    /// Not a disagreement: a rewritten history is not something the corpus did, so it fails
+    /// nothing. A stale entry is not here, because a blessing takes that out.
+    pub lost: Vec<Lost>,
     /// What `expire_record` says about `expire_after`, read by [`gate`].
     pub argument: Argument,
     /// Why git could not say how long the entries have stood, where the baseline declares an
@@ -649,6 +795,24 @@ impl Diff {
         ))
     }
 
+    /// Each entry whose clock is gone, under a line that says what to do about them, or nothing.
+    ///
+    /// Said whether or not the baseline sets an `expire_after`: one it sets later would not hold
+    /// them either.
+    pub fn lost_lines(&self) -> Vec<String> {
+        if self.lost.is_empty() {
+            return Vec::new();
+        }
+        let said = format!(
+            "lint: warning: {} baseline entry(ies) have a `since` that names no commit in this \
+             history, so they never expire. `yidam lint --bless` starts their clock again:",
+            self.lost.len()
+        );
+        let entries = self.lost.iter();
+        let entries = entries.map(|l| format!("  [{}] {} — since {}", l.check, l.node, l.since));
+        std::iter::once(said).chain(entries).collect()
+    }
+
     pub fn is_clean(&self) -> bool {
         self.introduced.is_empty()
             && self.resolved.is_empty()
@@ -665,8 +829,8 @@ pub enum Argument {
     Unset,
     /// The named record states the same number. Honoured.
     Argued { record: String, expire_after: usize },
-    /// A number and no record. Honoured, with one warning line — for one minor release,
-    /// then a failure (RFC-0066 Migration).
+    /// A number and no record. Fails since `cli/v0.40.0` (#3356). It was a warning from
+    /// `cli/v0.27.0`, which RFC-0066 meant to last one minor release.
     Unargued { expire_after: usize },
     /// The record states another number, or none. Fails.
     Disagrees {
@@ -684,7 +848,7 @@ pub enum Argument {
 
 impl Argument {
     pub fn fails(&self) -> bool {
-        matches!(self, Self::Disagrees { .. } | Self::NotHeld { .. })
+        !matches!(self, Self::Unset | Self::Argued { .. })
     }
 
     /// The line the ratchet prints about it, or none when there is nothing to say.
@@ -696,9 +860,9 @@ impl Argument {
                 expire_after,
             } => format!("lint: expire_after {expire_after} is argued in {record}"),
             Self::Unargued { expire_after } => format!(
-                "lint: warning: no decision record argues expire_after {expire_after} — write \
-                 one that states `expire_after: {expire_after}` and name it in the baseline's \
-                 `expire_record`; a later release fails the ratchet without it"
+                "lint: no decision record argues the baseline's expire_after {expire_after} — \
+                 write one in .yidam/decisions/ that states `expire_after: {expire_after}`, and \
+                 name it in the baseline's `expire_record`"
             ),
             Self::Disagrees {
                 record,
@@ -822,7 +986,9 @@ pub fn judge(root: &Path, checks: &[Check], baseline: Baseline) -> Gated {
         Ok(commits) => (commits, None),
         Err(why) => (Vec::new(), super::unread::reason(root, &why)),
     };
-    let mut diff = compare(checks, &baseline, &corpus_commits, &super::unasked(checks));
+    let lost = lost_clocks(root, [&baseline], &corpus_commits);
+    let unasked = super::unasked(checks);
+    let mut diff = compare(checks, &baseline, &corpus_commits, &lost, &unasked);
     diff.argument = argument(root, &baseline);
     diff.unaged = unaged.filter(|_| baseline.expire_after.is_some());
     Gated { baseline, diff }
@@ -837,7 +1003,7 @@ pub(super) fn diff(
     corpus_commits: &[String],
     unasked: &[&str],
 ) -> Diff {
-    compare(checks, baseline, corpus_commits, unasked)
+    compare(checks, baseline, corpus_commits, &BTreeSet::new(), unasked)
 }
 
 /// Compare a run against the baseline as a multiset of `(check id, node)`.
@@ -855,15 +1021,32 @@ pub(super) fn diff(
 /// An entry about something a check that ran could not decide is [`Diff::undecided`], and is not
 /// aged: nothing here says that its finding still occurs.
 ///
+/// `lost` is [`lost_clocks`]. An entry with one of those is [`Diff::lost`] beside whatever else
+/// it is, unless it is stale.
+///
 /// The argument is left [`Argument::Unset`]: reading it needs the repository, which
 /// [`gate`] has.
 fn compare(
     checks: &[Check],
     baseline: &Baseline,
     corpus_commits: &[String],
+    lost: &BTreeSet<String>,
     unasked: &[&str],
 ) -> Diff {
     let mut out = Diff::default();
+    let clock = |gone: &mut Vec<Lost>, check: &str, entry: &Entry| {
+        gone.extend(
+            entry
+                .since
+                .as_ref()
+                .filter(|s| lost.contains(*s))
+                .map(|s| Lost {
+                    check: check.to_string(),
+                    node: entry.node.clone(),
+                    since: s.clone(),
+                }),
+        );
+    };
 
     // Multiset accounting: each finding consumes one entry of its node. Whatever is left on
     // either side is a disagreement. A plain set would hide a node that starts tripping the
@@ -879,6 +1062,7 @@ fn compare(
         for (at, entry) in pairs.kept {
             out.undecided
                 .push((check.id.to_string(), entry.node.clone()));
+            clock(&mut out.lost, check.id, entry);
             if let Some(entries) = remaining.get_mut(check.id) {
                 entries[at] = None;
             }
@@ -897,6 +1081,7 @@ fn compare(
             if let Some(entries) = remaining.get_mut(check.id) {
                 entries[at] = None;
             }
+            clock(&mut out.lost, check.id, entry);
             // On this entry's own clock, and no other entry's on the node.
             let Some(commits) = baseline.out_of_time(entry, corpus_commits) else {
                 continue;
@@ -913,13 +1098,15 @@ fn compare(
     for (id, leftover) in &remaining {
         // A check that ran consumes its entries above, so an unasked id's are all still here,
         // and they are here because nothing looked, not because nothing matched.
-        let side = if unasked.contains(id) {
-            &mut out.carried
-        } else {
-            &mut out.resolved
-        };
+        let carried = unasked.contains(id);
         for entry in leftover.iter().flatten() {
-            side.push((id.to_string(), entry.node.clone()));
+            let row = (id.to_string(), entry.node.clone());
+            if carried {
+                out.carried.push(row);
+                clock(&mut out.lost, id, entry);
+            } else {
+                out.resolved.push(row);
+            }
         }
     }
 
@@ -929,6 +1116,8 @@ fn compare(
     out.resolved.sort();
     out.carried.sort();
     out.undecided.sort();
+    out.lost
+        .sort_by(|a, b| (&a.check, &a.node).cmp(&(&b.check, &b.node)));
     out.expired
         .sort_by(|a, b| (&a.check, &a.node).cmp(&(&b.check, &b.node)));
     out
@@ -1332,8 +1521,7 @@ mod tests {
         assert!(d.is_clean(), "{d:?}");
     }
 
-    /// An entry written before `since` existed. Stamping it with today would restart every
-    /// clock in the file the first time anyone blessed.
+    /// An entry written before `since` existed, until a blessing starts its clock.
     #[test]
     fn an_entry_with_no_clock_does_not_expire() {
         let checks = [err_check("dangling-edge", &["a.yml"])];
@@ -1470,8 +1658,9 @@ mod tests {
         );
         for held in [[a, b, c], [c, b, a], [b, c, a], [a, c, b]] {
             let previous = holding(6, &held);
-            let bless =
-                |found: &[&str]| Baseline::blessed(&saying(found), &previous, &commits(), &[]);
+            let bless = |found: &[&str]| {
+                Baseline::blessed(&saying(found), &previous, &commits(), &BTreeSet::new(), &[])
+            };
             assert_eq!(bless(&["a", "b", "c"]), previous);
             assert_eq!(bless(&["c", "b", "a"]), previous);
             assert_eq!(bless(&["b"]), holding(6, &[b]));
@@ -1480,6 +1669,230 @@ mod tests {
                 bless(&["reworded"]),
                 holding(6, &[("reworded", "c1", Some("why b"))])
             );
+        }
+    }
+
+    /// `check` with findings under these messages on `n`, and what it left undecided there.
+    fn mixed(found: &[&str]) -> Check {
+        let found = found.iter().map(|d| Violation::new("n", *d)).collect();
+        Check::unregistered("c", "t", Severity::Error, "r", found)
+            .leaving(vec![undecided("n", "memo", "x")])
+    }
+
+    /// Entries on `n` for a finding, for one nobody could decide and for one that is fixed, and
+    /// one under a check that was not asked, all with `since`.
+    fn each_kind(since: Option<&str>) -> Baseline {
+        let entry = |node: &str, detail: &str| Entry {
+            node: node.into(),
+            detail: detail.into(),
+            since: since.map(str::to_string),
+            note: Some("why".into()),
+        };
+        let asked = vec![
+            entry("n", "found"),
+            entry("n", &quoted("memo", "x")),
+            entry("n", "fixed"),
+        ];
+        Baseline {
+            expire_after: Some(1),
+            violations: BTreeMap::from([
+                ("c".into(), asked),
+                ("unasked".into(), vec![entry("m", "")]),
+            ]),
+            ..Baseline::default()
+        }
+    }
+
+    /// The `since` of each entry, in the file's order.
+    fn stamps(b: &Baseline) -> Vec<Option<&str>> {
+        let entries = b.violations.values().flatten();
+        entries.map(|e| e.since.as_deref()).collect()
+    }
+
+    /// A blessing with nothing changed starts the clock of each entry it leaves in the file that
+    /// has none, one it did not compare included, and moves no other (#2891, #3270).
+    #[test]
+    fn a_bless_starts_the_clock_of_an_entry_that_has_none() {
+        let lost = BTreeSet::from(["gone".to_string()]);
+        let bless = |held: &Baseline| {
+            Baseline::blessed(&[mixed(&["found"])], held, &commits(), &lost, &["unasked"])
+        };
+        for (since, after, started) in [
+            (None, "c6", 3),
+            (Some("gone"), "c6", 3),
+            (Some("c1"), "c1", 0),
+            // git can read it, and it is not one of the corpus's own commits.
+            (Some("elsewhere"), "elsewhere", 0),
+        ] {
+            let b = bless(&each_kind(since));
+            assert_eq!(stamps(&b), [Some(after); 3], "{since:?}");
+            assert_eq!(b.clocks_started, started, "{since:?}");
+            let notes = b.violations.values().flatten();
+            assert!(notes.clone().all(|e| e.note.as_deref() == Some("why")));
+            // A second one finds every clock running.
+            let again = bless(&b);
+            assert_eq!(again.violations, b.violations);
+            assert_eq!(again.clocks_started, 0);
+        }
+        // A new finding is stamped and is not one whose clock was started.
+        let b = Baseline::blessed(
+            &[mixed(&["found"])],
+            &Baseline::default(),
+            &commits(),
+            &lost,
+            &[],
+        );
+        assert_eq!((stamps(&b), b.clocks_started), (vec![Some("c6")], 0));
+    }
+
+    /// With no commit to stamp it with, an entry keeps what it has.
+    #[test]
+    fn a_bless_with_no_commits_takes_no_since_away() {
+        let lost = BTreeSet::from(["gone".to_string()]);
+        let held = each_kind(Some("gone"));
+        let b = Baseline::blessed(&[mixed(&["found"])], &held, &[], &lost, &["unasked"]);
+        assert_eq!(stamps(&b), [Some("gone"); 3]);
+        assert_eq!(b.clocks_started, 0);
+    }
+
+    /// Each entry a blessing would leave in the file is named, and none of them fails the gate.
+    /// The one that is fixed is stale, and a blessing takes it out.
+    #[test]
+    fn a_clock_that_is_gone_is_named_and_fails_nothing() {
+        let checks = [mixed(&["found"])];
+        let held = each_kind(Some("gone"));
+        let lost = BTreeSet::from(["gone".to_string()]);
+        let d = compare(&checks, &held, &commits(), &lost, &["unasked"]);
+        let named: Vec<_> = d.lost.iter().map(|l| (&*l.check, &*l.node)).collect();
+        assert_eq!(named, [("c", "n"), ("c", "n"), ("unasked", "m")]);
+        assert_eq!(d.resolved.len(), 1);
+        assert!(d.expired.is_empty() && d.introduced.is_empty(), "{d:?}");
+        let said = d.lost_lines();
+        assert_eq!(said.len(), 4, "{said:?}");
+        assert!(said[0].contains("3 baseline entry(ies)") && said[0].contains("--bless"));
+        assert_eq!(said[3], "  [unasked] m — since gone");
+
+        let d = Diff {
+            lost: d.lost,
+            ..Diff::default()
+        };
+        assert!(d.is_clean());
+        let none = compare(&checks, &held, &commits(), &BTreeSet::new(), &["unasked"]);
+        assert!(none.lost_lines().is_empty());
+    }
+
+    /// What a `since` can be, asked of a real history whose corpus sits at `at`.
+    ///
+    /// Gone is only what names no commit there: not one the corpus's own list leaves out, and not
+    /// one written another way.
+    #[test]
+    fn only_a_since_that_names_no_commit_here_is_gone() {
+        use crate::git::fixture::{commit_at, git, git_out, init, write};
+        for at in ["", "below/"] {
+            let tmp = tempfile::tempdir().unwrap();
+            let top = tmp.path();
+            let node = |name: &str| format!("{at}.yidam/corpus/concept/{name}.yml");
+            let day = std::cell::Cell::new(1);
+            let commit = |subject: &str| {
+                day.set(day.get() + 1);
+                let date = format!("2026-01-{:02}T00:00:00Z", day.get());
+                git(top, &["add", "-A"]);
+                commit_at(top, subject, &date);
+                git_out(top, &["rev-parse", "HEAD"]).trim().to_string()
+            };
+            init(top);
+            write(top, &node("a"), "class: concept\n");
+            let first = commit("genesis: a");
+            // Both branches make one change, so the merge takes the corpus whole from `main`, and
+            // git follows only that parent.
+            git(top, &["switch", "-q", "-c", "side"]);
+            write(top, &node("b"), "class: concept\n");
+            let side = commit("establish: b, there");
+            git(top, &["switch", "-q", "main"]);
+            write(top, &node("b"), "class: concept\n");
+            commit("establish: b, here");
+            git(top, &["merge", "-q", "--no-edit", "side"]);
+            let merge = git_out(top, &["rev-parse", "HEAD"]).trim().to_string();
+            write(top, "notes.md", "outside\n");
+            let outside = commit("revise: notes");
+            git(top, &["tag", "-a", "-m", "t", "marked", &first]);
+            // Made here and left behind, as a rebase leaves one.
+            git(top, &["switch", "-q", "--detach", &first]);
+            write(top, &node("c"), "class: concept\n");
+            let behind = commit("establish: c");
+            git(top, &["switch", "-q", "main"]);
+
+            let root = top.join(at);
+            let listed = super::super::history::read_corpus_commits(&root).unwrap();
+            for left_out in [&side, &merge, &outside] {
+                assert!(!listed.contains(left_out), "{at}: {left_out}");
+            }
+            let held = |since: &[&str]| Baseline {
+                violations: BTreeMap::from([(
+                    "c".to_string(),
+                    since
+                        .iter()
+                        .map(|s| Entry {
+                            since: Some(s.to_string()),
+                            ..Entry::default()
+                        })
+                        .collect(),
+                )]),
+                ..Baseline::default()
+            };
+            let absent = "0123456789012345678901234567890123456789";
+            let lost = |root: &Path, since: &[&str]| -> Vec<String> {
+                let listed = super::super::history::read_corpus_commits(root).unwrap();
+                let lost = lost_clocks(root, [&held(since)], &listed);
+                lost.into_iter().collect()
+            };
+            let upper = first.to_ascii_uppercase();
+            let readable = [
+                &*first,
+                &side,
+                &merge,
+                &outside,
+                &first[..9],
+                &side[..9],
+                "marked",
+                &upper,
+            ];
+            assert_eq!(lost(&root, &readable), Vec::<String>::new(), "{at}");
+            for gone in [
+                absent,
+                &absent[..9],
+                &behind,
+                &behind[..9],
+                "by hand",
+                "",
+                "-n",
+            ] {
+                assert_eq!(lost(&root, &[gone, &first]), [gone], "{at}");
+            }
+
+            // While the branch it is on is being merged, it will be in the history.
+            git(top, &["merge", "-q", "--no-commit", "--no-ff", &behind]);
+            assert!(lost(&root, &[&behind, &behind[..9]]).is_empty(), "{at}");
+            assert_eq!(lost(&root, &[absent]), [absent], "{at}");
+            // And it has an age there, so its entry can expire and is paired by it.
+            let listed = super::super::history::read_corpus_commits(&root).unwrap();
+            assert!(listed.contains(&behind), "{at}");
+            git(top, &["merge", "--abort"]);
+
+            // A shallow clone holds none of them, and cannot say that any is gone.
+            let shallow = tmp.path().join("shallow");
+            let from = format!("file://{}", top.display());
+            let to = shallow.display().to_string();
+            git(top, &["clone", "-q", "--depth", "1", &from, &to]);
+            assert!(crate::git::is_shallow(&shallow));
+            assert!(
+                lost(&shallow.join(at), &[absent, &first]).is_empty(),
+                "{at}"
+            );
+
+            // Nor can a repository whose history git fails to walk.
+            crate::git::fixture::lose(top, &first);
+            assert!(lost_clocks(&root, [&held(&[absent])], &listed).is_empty());
         }
     }
 
@@ -1645,11 +2058,29 @@ mod tests {
         }
     }
 
+    /// The header before this one has the argument line, and somebody deleted it. Its words are
+    /// still a release's and not this repository's.
+    #[test]
+    fn a_header_that_lost_its_argument_line_is_still_a_releases() {
+        let old = PREVIOUS_HEADERS[0];
+        assert!(old.ends_with(&format!("{ARGUMENT_LINE}\n")) && old != HEADER);
+        let without = old.replace(&format!("{ARGUMENT_LINE}\n"), "");
+        let ours = ARGUMENT.lines().filter(|l| !matches!(*l, "" | "#"));
+        for first in ["# Known", "# Formerly"] {
+            let text = without.replacen("# Known", first, 1);
+            let (argument, mut kept) =
+                split_argument(&format!("{text}{ARGUMENT}violations: {{}}\n"));
+            assert!(argument.ends_with(ARGUMENT), "{argument}");
+            kept.retain(|l| !l.starts_with("# Formerly"));
+            assert_eq!(kept, ours.clone().collect::<Vec<_>>());
+        }
+    }
+
     /// A header no release wrote keeps every comment line that is not a known header line,
     /// and lists them — so a lightly edited old header is not carried forward as argument.
     #[test]
     fn an_unmatched_header_keeps_its_lines_and_lists_them() {
-        let edited = PREVIOUS_HEADERS[0].replacen("# Known", "# Formerly known", 1);
+        let edited = PREVIOUS_HEADERS[1].replacen("# Known", "# Formerly known", 1);
         let tmp = tempfile::TempDir::new().unwrap();
         std::fs::create_dir_all(tmp.path().join(".yidam")).unwrap();
         rewrite(
@@ -1787,9 +2218,10 @@ mod tests {
         );
     }
 
-    /// Only the two disagreements fail the ratchet; a missing record is a warning for now.
+    /// Only a number its record states, or no number at all, passes the ratchet. One with no
+    /// record was a warning before `cli/v0.40.0` (#3356).
     #[test]
-    fn only_a_disagreeing_record_fails_the_ratchet() {
+    fn only_an_argued_expiry_passes_the_ratchet() {
         let clean = |argument| {
             Diff {
                 argument,
@@ -1798,11 +2230,11 @@ mod tests {
             .is_clean()
         };
         assert!(clean(Argument::Unset));
-        assert!(clean(Argument::Unargued { expire_after: 80 }));
         assert!(clean(Argument::Argued {
             record: "r".into(),
             expire_after: 80
         }));
+        assert!(!clean(Argument::Unargued { expire_after: 80 }));
         assert!(!clean(Argument::NotHeld {
             record: "r".into(),
             expire_after: None
@@ -1812,10 +2244,16 @@ mod tests {
             expire_after: 80,
             states: None
         }));
-        assert!(Argument::Unargued { expire_after: 80 }
-            .line()
-            .unwrap()
-            .contains("warning"));
+        let said = Argument::Unargued { expire_after: 80 }.line().unwrap();
+        for words in [
+            "no decision record argues",
+            ".yidam/decisions/",
+            "`expire_after: 80`",
+            "`expire_record`",
+        ] {
+            assert!(said.contains(words), "{words}: {said}");
+        }
+        assert!(!said.contains("warning"), "{said}");
     }
 
     /// A Markdown record states the number in its frontmatter.
