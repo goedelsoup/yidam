@@ -424,6 +424,10 @@
     "rationale": "Whether Article V's node and edge clauses can be decided depends on what the clone holds. A `ma/*` tip need not be an ancestor of the baseline — transport copies a file and `adopt` merges the rigpa into the elector's branch, not the reverse — so 15 of the 70 tips measured are reachable only through the `ma/*` branches themselves, which a single-branch checkout does not fetch; and a depth-1 checkout cannot see what a resolution's own commit changed. That makes this a Warn: the record may be sound and the clone merely thin. What it must not do is pass silently. A gate that judges nothing while reporting nothing is indistinguishable from a gate that found nothing wrong, and this check is the difference."
   },
   {
+    "id": "resolution-tip-unreachable",
+    "rationale": "Article III asks the resolution to name the tips it read. A readable commit can belong to an unrelated branch. When no available ref for the named elector contains it, check the recorded hash and fetch the branch history. A stale ref or rewritten branch can also explain the mismatch. Scope still uses the recorded commit."
+  },
+  {
     "id": "elector-baseline-unmet",
     "rationale": "A declared baseline is a claim — *this position is measured against that evolution* — and a claim about the branch's own history is one the branch either satisfies or does not. There is no state of the world in which an elector is measured against a settlement their branch has never seen, so this gates. What it deliberately does not gate on is a baseline that is merely *old*: divergence from the baseline is what an elector's branch is for, and Article VI says so in as many words, so a position several resolutions behind is a position doing its job."
   },

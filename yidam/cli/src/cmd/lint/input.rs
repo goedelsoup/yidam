@@ -487,9 +487,9 @@ impl<'a> Input<'a> {
 
     /// Article V's node and edge clauses, decided against the original settlement records.
     ///
-    /// The git reading happens here, where there is a repository; the two checks that consume
-    /// it are pure, which is what lets the arm that has never fired in a real corpus be tested
-    /// at all. Even the first `resolve:` may be missing its record.
+    /// The two scope checks use these historical facts alone. Article III's
+    /// separate warning compares readable citations with current elector refs.
+    /// Even the first `resolve:` may be missing its record.
     pub(crate) fn scope_audits(&self) -> &[scope::ScopeAudit] {
         self.scope_audits
             .get_or_init(|| scope::audit(self.root, &self.sangha().resolutions))

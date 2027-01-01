@@ -82,6 +82,12 @@ const EXEMPT: &[(&str, &str)] = &[
          `cmd::lint::articles::tests::a_shallow_clone_evaluates_nothing_and_says_so`",
     ),
     (
+        "resolution-tip-unreachable",
+        "covered elsewhere: every readable pin in the staged history names its first commit, \
+         which every staged branch contains. Produced by \
+         `cmd::lint::scope::tests::tip_provenance_warns_without_disabling_the_scope_gate`",
+    ),
+    (
         "catalog-pin-ambiguous",
         "no positive case: it needs a pin whose abbreviation two commits share, and a commit's \
          hash moves with every byte of the corpus, so a colliding pair found by search would \

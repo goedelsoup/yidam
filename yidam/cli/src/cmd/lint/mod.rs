@@ -922,6 +922,11 @@ const ROSTER: &[Entry] = &[
         run: |i| i.scope_checks().resolution_scope_unverifiable.clone(),
     },
     Entry {
+        spec: &scope::RESOLUTION_TIP_UNREACHABLE,
+        asked: Asked::Always,
+        run: |i| scope::tip_unreachable(i.root(), i.scope_audits()),
+    },
+    Entry {
         spec: &lineage::ELECTOR_BASELINE_UNMET,
         asked: Asked::Always,
         run: |i| i.lineage_checks().elector_baseline_unmet.clone(),

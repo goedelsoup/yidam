@@ -266,6 +266,12 @@ after one pass. The loop is not a quota.
    onto another branch cannot speak for the author. Name the node by its full ID or
    link to its corpus file. An edge still needs its own witness in the corpus.
 
+   If `resolution-tip-unreachable` warns, fetch the named elector branch and
+   check the original citation. The commit exists outside every available
+   local or remote-tracking ref for that branch. A stale ref can explain this.
+   Missing branches and shallow history skip the warning. The recorded
+   commit still supplies evidence for scope.
+
    Article V's third object, a *claim*, is deliberately not checked: a node and an edge carry an
    identity of their own and a claim does not, so that judgement stays with the synthesizer
    under Article II. See the commentary under Article V in
