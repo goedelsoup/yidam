@@ -32,6 +32,10 @@
 //!
 //! `status` has nothing to be a multiple of, so it has a ceiling in seconds.
 //!
+//! A missed bound or ceiling does not stop the journey. Each is printed when it is found, so it
+//! is in the output however the journey ends, and [`Scale::finish`] fails once and names them all
+//! (#3209). A command that fails, or a wrong result, still stops the journey where it happens.
+//!
 //! What was measured is beside each multiple below.
 //!
 //! Tagged `full`, by the name. They are skipped in `ci (cli)` and run by `cli-full`.
@@ -116,8 +120,10 @@ struct Scale {
     wrote: yidam::WrittenScalingCorpus,
     status: Duration,
     bounds: Bounds,
-    /// Each bounded step's multiple, for the line a passing journey prints.
+    /// Each bounded step's multiple, for the line `finish` prints.
     took: Vec<String>,
+    /// Each bound or ceiling missed so far, as a sentence.
+    missed: Vec<String>,
 }
 
 impl Scale {
@@ -140,34 +146,50 @@ impl Scale {
         // bound below it.
         let first = j.ok_cpu(&["status"]).1;
         let status = j.ok_cpu(&["status"]).1.max(first);
-        j.expect(
-            status < ceiling,
-            &format!("`status` took {status:?} of CPU, over its {ceiling:?} ceiling"),
-        );
-        Self {
+        let mut s = Self {
             j,
             graph,
             wrote,
             status,
             bounds,
             took: vec![format!("status {:.1}s", status.as_secs_f64())],
+            missed: Vec::new(),
+        };
+        s.hold(
+            status < ceiling,
+            format!("`status` took {status:?} of CPU, over its {ceiling:?} ceiling"),
+        );
+        s
+    }
+
+    /// Keep a missed bound for `finish`, and print it now, for a journey that stops before that.
+    fn hold(&mut self, holds: bool, missed: String) {
+        if !holds {
+            eprintln!("over its bound: {missed}");
+            self.missed.push(missed);
         }
     }
 
-    /// Run a bounded step, and hold it to its bound.
+    /// Run a bounded step, and note whether it kept to its bound.
     #[track_caller]
     fn step(&mut self, args: &[&str]) -> Run {
         let name = args[0];
         let Some((_, most)) = self.bounds.iter().find(|(step, _)| *step == name) else {
             panic!("`{name}` has no bound over this corpus");
         };
+        // `regen` and `regen --check` share a bound, and the report has to tell them apart.
+        let label = if args.contains(&"--check") {
+            format!("{name} --check")
+        } else {
+            name.to_string()
+        };
         let (r, cpu) = self.j.ok_cpu(args);
         let times = cpu.as_secs_f64() / self.status.as_secs_f64();
-        self.took.push(format!("{name} {times:.2}x"));
-        self.j.expect(
+        self.took.push(format!("{label} {times:.2}x"));
+        self.hold(
             times < *most,
-            &format!(
-                "`{name}` took {cpu:?} of CPU, {times:.1} times `status`, and its bound is \
+            format!(
+                "`{label}` took {cpu:?} of CPU, {times:.1} times `status`, and its bound is \
                  {most} times"
             ),
         );
@@ -221,15 +243,24 @@ impl Scale {
     }
 
     /// Every bound was used, so a step dropped from a journey does not leave one behind that
-    /// reads as held.
-    fn finish(self) {
+    /// reads as held. Then every bound was kept, or the journey fails naming each that was not.
+    #[track_caller]
+    fn finish(mut self) {
+        println!("cost over `status`, in CPU: {}", self.took.join(" · "));
         for (step, _) in self.bounds {
             assert!(
                 self.took.iter().any(|t| t.starts_with(step)),
                 "`{step}` has a bound and never ran"
             );
         }
-        println!("cost over `status`, in CPU: {}", self.took.join(" · "));
+        self.j.expect(
+            self.missed.is_empty(),
+            &format!(
+                "{} missed bound(s):\n  {}",
+                self.missed.len(),
+                self.missed.join("\n  ")
+            ),
+        );
     }
 }
 

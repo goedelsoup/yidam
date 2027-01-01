@@ -142,6 +142,22 @@ behind a feature, `vector-read` included. Its `#[cfg(not(...))]` arms compile on
 Prefer taking gated facts as arguments, so the logic around them stays testable from every
 build.
 
+That job also runs the only tests that bound what a command costs at thousands of nodes, in
+`yidam/cli/tests/suite/scale_journey.rs`. Before you merge a change to how the corpus is loaded,
+run the job on your branch. That means a change under `yidam/cli/src/`, to `corpus/`, `walk.rs`,
+`cmd/lint/`, `cmd/status.rs`, `cmd/regen.rs` or `cmd/regen/`. Push the branch, then:
+
+```sh
+gh workflow run ci.yml --ref <branch>
+gh run list --workflow ci.yml --event workflow_dispatch   # the run's id
+gh run view <run-id> --log | grep "cost over"             # once it has finished
+```
+
+It takes about 25 minutes, and longer when runners are busy. The dispatch cannot start that job
+alone: it runs about twenty, most of them the ones your pull request already ran. Leave the `mutants`
+input off, because it adds up to three hours. Quote the five "cost over `status`, in CPU" lines in
+the pull request. A failed journey prints its line too, and names every bound it missed.
+
 ## What a change needs
 
 **Every behaviour change needs a test.** Prefer testing library functions directly; use the
