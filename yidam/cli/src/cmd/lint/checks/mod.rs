@@ -13,8 +13,8 @@ use super::model::{Check, CheckSpec, FixEdit, Severity, Violation};
 use super::quotations::Declared;
 use crate::corpus::{
     authored_relationships, edge_views, normalize, sink_classes, source_classes, value_kind,
-    written_links, Class, DecisionIndex, DecisionRecord, EdgePolicy, Edges, Node, Omission,
-    Qualifiers, Source, EDGE_KEYS,
+    written_links, Class, DecisionIndex, DecisionRecord, EdgePolicy, Edges, LinkBounds, Node,
+    Omission, Qualifiers, Source, EDGE_KEYS,
 };
 
 mod bounds;

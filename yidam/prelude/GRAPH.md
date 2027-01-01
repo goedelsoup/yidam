@@ -90,6 +90,9 @@ counting a node once every open claim on it is marked.
 An edge is a `links:` entry: a `target:` relative to the node's file, and a
 `relationship:` its class declares. A link in prose cites; it is not an edge.
 
+**An edge stays in its corpus**: to a node, class file, catalog entry or decision record.
+For another corpus, use `cites:`.
+
 Edges are **directional**, written once, read from both ends: `query` walks one backwards
 as `<-rel-`.
 
@@ -103,7 +106,7 @@ against it:
 |---|---|---|
 | `undeclared-property` | a property the class never declared | yes |
 | `property-type` | a value contradicting the declared `type` | yes |
-| `unlicensed-edge` | a relationship the class does not declare | only under `edge_policy: exhaustive` |
+| `unlicensed-edge` | a relationship neither end's class declares | only under `edge_policy: exhaustive` |
 | `edge-key-undeclared` | an edge key beyond `target`, `relationship`, `note`, `claim_tag` and `source` that no class declares under `qualifiers:` | no |
 | `edge-target-class` | an edge resolving to a node of the wrong class | yes |
 | `interval-overlap` | more instances holding one target at once than it seats, or an end before its start | only where the class declares `interval:` |
@@ -117,6 +120,7 @@ against it:
 | `metric-sums-a-ratio` | a `sum` metric over a property whose `unit` is a percentage or ratio | no |
 | `edge-cardinality-invalid` | an edge `cardinality:` outside the four, or entries of one relationship and direction disagreeing | yes |
 | `edge-target-not-a-string` | an edge `target:` that is a number, a boolean, a list or a mapping, which names no class | yes |
+| `edge-target-unknown-class` | an edge `target:` naming a class with no `.ont.yml` here | yes |
 | `edge-cardinality-exceeded` | an instance reaching multiple nodes through a `one` or `zero-or-one` edge | yes |
 | `edge-cardinality-unmet` | an instance reaching no node through a `one` or `one-or-more` edge | no |
 | `edge-qualifier-invalid` | an edge `qualifiers:` entry that is not a `name` and a closed list of string `values`, or two ends listing different values | yes |
@@ -190,7 +194,8 @@ edges:
 is a statement that gages point at concepts, so `concept` is a class something is meant to
 point at — whether or not `concept.ont.yml` also says so from its own side. `target` is *the
 class at the other end, whichever end authors the link*, and either end may author it. **You do
-not need to declare an edge from both ends**, and declaring it twice is not an error.
+not need to declare an edge from both ends**, and declaring it twice is not an error. An entry
+on the receiving class alone licenses the link, onto that class, under every `edge_policy:`.
 [why](GRAPH.evidence.md#both-ends-are-read)
 
 Two cases the derivation deliberately leaves alone:

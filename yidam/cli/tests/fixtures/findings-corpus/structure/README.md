@@ -13,6 +13,7 @@ A lint positive-case fixture for `yidam/cli/tests/suite/findings_corpus.rs`: eve
 | `.yidam/corpus/concept/orphan-in.yml` | `orphan-in` |
 | `.yidam/corpus/measure/only-instance-of.yml` | `only-instance-of` |
 | `.yidam/corpus/concept/dangling-edge.yml` | `dangling-edge` |
+| `.yidam/corpus/concept/edge-leaves-the-corpus.yml` | `edge-leaves-the-corpus` (its target is this file) |
 | `.yidam/corpus/concept/undeclared-property.yml` | `undeclared-property` |
 | `.yidam/corpus/measure/missing-property.yml` | `missing-property` |
 | `.yidam/corpus/concept/edge-key-undeclared.yml` | `edge-key-undeclared` |
@@ -22,6 +23,7 @@ A lint positive-case fixture for `yidam/cli/tests/suite/findings_corpus.rs`: eve
 | `.yidam/corpus/device.ont.yml` | `unimplemented-class` |
 | `.yidam/corpus/concept/Name_Not_A_Slug.yml` | `name-not-a-slug` |
 | `.yidam/corpus/concept/reference-not-in-the-grammar.yml` | `reference-not-in-the-grammar` |
+| `.yidam/corpus/concept/reference-unresolved.yml` | `reference-unresolved` |
 | `.yidam/corpus/concept/missing-label.yml` | `missing-label` |
 | `.yidam/corpus/concept/missing-description.yml` | `missing-description` |
 | `.yidam/corpus/concept/label-shared-a.yml`, `label-shared-b.yml` | `label-shared` (one finding on each) |

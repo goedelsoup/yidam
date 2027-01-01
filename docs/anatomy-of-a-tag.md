@@ -368,6 +368,9 @@ Each `references:` entry is a string in the [RFC-0032 reference grammar](rfcs/00
 The [reference check](../yidam/cli/src/cmd/lint/checks/instances.rs#reference_not_in_the_grammar) checks segment counts, slug spelling and permitted fragments.
 Free text such as `issue 362` triggers `reference-not-in-the-grammar`. A valid spelling alone cannot tell you whether the issue exists.
 
+`reference-unresolved` warns on a `node` entry when this corpus has no such node. It does not check
+an entry of another kind, one that names another corpus, or one pinned with `@<revision>`.
+
 Use `type: ref` when a class gives a reference a specific role. For example, declare a field for the issue that tracks the review.
 
 ```yaml
@@ -570,6 +573,7 @@ These are the default severities. An informational finding or warning can still 
 |---|---|---|
 | `claim-tag-malformed` | Warning | Move a citation outside, split two standings or repair an unanswerable reason |
 | `reference-not-in-the-grammar` | Warning | Check the kind, path and fragment in each [reference string](#reference-strings-and-typed-properties) |
+| `reference-unresolved` | Warning | Write the node's present id, or remove the entry |
 | `verified-unsourced` | Warning | Link the node to supporting catalog evidence or a relevant decision, or reconsider its standing |
 | `class-claim-uncounted` | Info | Move assertions that need counting from the class definition to an instance |
 | `claim-property-undeclared` | Info | Check where the value occurs. Declare a claim field for a genuine property. Leave a citation's `tag` in `cites:` |

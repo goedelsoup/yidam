@@ -100,6 +100,14 @@
       ]
     },
     {
+      "id": "edge-leaves-the-corpus",
+      "title": "Edge to a file outside the corpus",
+      "severity": "error",
+      "rationale": "<RATIONALE>",
+      "escalation_eligible": false,
+      "violations": []
+    },
+    {
       "id": "undeclared-property",
       "title": "Instance property the class never declared",
       "severity": "error",
@@ -225,6 +233,14 @@
     {
       "id": "edge-target-not-a-string",
       "title": "Class declares an edge whose target is not a string",
+      "severity": "error",
+      "rationale": "<RATIONALE>",
+      "escalation_eligible": false,
+      "violations": []
+    },
+    {
+      "id": "edge-target-unknown-class",
+      "title": "Class declares an edge to a class nothing declares",
       "severity": "error",
       "rationale": "<RATIONALE>",
       "escalation_eligible": false,
@@ -535,6 +551,14 @@
     {
       "id": "reference-not-in-the-grammar",
       "title": "A `references:` entry that is not a reference",
+      "severity": "warn",
+      "rationale": "<RATIONALE>",
+      "escalation_eligible": false,
+      "violations": []
+    },
+    {
+      "id": "reference-unresolved",
+      "title": "A `references:` entry naming a node that is not here",
       "severity": "warn",
       "rationale": "<RATIONALE>",
       "escalation_eligible": false,

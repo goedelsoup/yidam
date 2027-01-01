@@ -1,0 +1,16 @@
+class: report
+label: Report
+description: A dated count in the edge-target-unknown-class conformance case.
+properties:
+  - name: cases
+    type: number
+    description: Cases the report counts.
+edges:
+  - relationship: counted-in
+    target: region
+    direction: out
+    description: The region the count covers, to a class this corpus has no file for.
+  - relationship: relates-to
+    target: report
+    direction: out
+    description: A bare association between two reports.

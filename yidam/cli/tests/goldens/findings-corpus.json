@@ -277,6 +277,13 @@
       "severity": "warn"
     }
   ],
+  "edge-leaves-the-corpus": [
+    {
+      "corpus": "structure",
+      "node": ".yidam/corpus/concept/edge-leaves-the-corpus.yml",
+      "severity": "error"
+    }
+  ],
   "edge-qualifier-invalid": [
     {
       "corpus": "declarations",
@@ -316,6 +323,13 @@
     {
       "corpus": "declarations",
       "node": ".yidam/corpus/edge-target-not-a-string.ont.yml",
+      "severity": "error"
+    }
+  ],
+  "edge-target-unknown-class": [
+    {
+      "corpus": "declarations",
+      "node": ".yidam/corpus/edge-target-unknown-class.ont.yml",
       "severity": "error"
     }
   ],
@@ -719,6 +733,13 @@
     {
       "corpus": "structure",
       "node": ".yidam/corpus/concept/reference-not-in-the-grammar.yml",
+      "severity": "warn"
+    }
+  ],
+  "reference-unresolved": [
+    {
+      "corpus": "structure",
+      "node": ".yidam/corpus/concept/reference-unresolved.yml",
       "severity": "warn"
     }
   ],

@@ -86,6 +86,7 @@ mod dispatch;
 mod doctor;
 mod domain_articles;
 mod due;
+mod edges_that_point_nowhere;
 mod editor_configs;
 mod elector_commitments;
 mod embed_dry_run;

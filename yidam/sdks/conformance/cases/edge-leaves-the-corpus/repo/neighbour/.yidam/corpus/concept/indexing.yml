@@ -1,0 +1,6 @@
+class: concept
+label: Indexing
+description: A node of another corpus, which an edge may not reach.
+links:
+  - target: ../concept.ont.yml
+    relationship: instance-of

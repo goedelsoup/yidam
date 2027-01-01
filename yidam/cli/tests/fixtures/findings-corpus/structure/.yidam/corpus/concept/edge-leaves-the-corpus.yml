@@ -1,0 +1,8 @@
+class: concept
+label: Edge Leaves The Corpus
+description: A concept whose edge names a file that exists outside the corpus, its catalog and its decisions.
+links:
+  - target: ../concept/retrieval.yml
+    relationship: relates-to
+  - target: ../../../README.md
+    relationship: relates-to

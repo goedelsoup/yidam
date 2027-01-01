@@ -11,6 +11,7 @@ A deliberately broken lint positive-case fixture for `yidam/cli/tests/suite/find
 | `.yidam/corpus/edge-cardinality-invalid.ont.yml` | `edge-cardinality-invalid` |
 | `.yidam/corpus/edge-qualifier-invalid.ont.yml` | `edge-qualifier-invalid` |
 | `.yidam/corpus/edge-target-not-a-string.ont.yml` | `edge-target-not-a-string` |
+| `.yidam/corpus/edge-target-unknown-class.ont.yml` | `edge-target-unknown-class` |
 | `.yidam/corpus/report/unlicensed-edge.yml` | `unlicensed-edge` |
 | `.yidam/corpus/concept/edge-target-class.yml` | `edge-target-class` |
 | `.yidam/corpus/report/edge-cardinality-exceeded.yml` | `edge-cardinality-exceeded` |

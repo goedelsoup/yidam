@@ -28,6 +28,10 @@
     "rationale": "A broken edge is worse than a missing one: it asserts a relationship to something that is not there, so a reader following it learns nothing and a traversal counting it overstates the graph's connectivity. Renaming a node severs every edge into it, which is why node filenames are meant to be stable."
   },
   {
+    "id": "edge-leaves-the-corpus",
+    "rationale": "An edge joins two nodes of one corpus, and a link may also name a class file, a catalog entry or a decision record. A target anywhere else resolves to a file, so `dangling-edge` passes it, and then nothing follows it: the file is no node here, so no query walks to it and no export carries it. It also breaks when the other directory is not checked out beside this one. Name a node of another corpus under `cites:`, which pins the commit it was read at, and any other file from prose. A target that does not exist is `dangling-edge`'s finding alone."
+  },
+  {
     "id": "undeclared-property",
     "rationale": "A property absent from the class is invisible to everything that reads the corpus through the ontology — schemas, exports, queries. It reads as data to a human and as nothing to a machine, which is the failure mode worth gating on. A class that declares no `properties:` has said nothing and is not checked, and a property `.yidam/corpus/universal.yml` declares — by name or by pattern — may be carried by any class without being declared on each."
   },
@@ -84,12 +88,16 @@
     "rationale": "An edge's `target:` names a class, and a class is named by a string. A number, a boolean, a list or a mapping names none, and the readers of the file do not agree on what it means instead: this gate holds links to a class spelled as the value is written, which no class is, while the SDKs and `licensed_edges` hold the target as empty, which licenses a link to any class. Quote the value if a class really has that name. An absent target is not reported."
   },
   {
+    "id": "edge-target-unknown-class",
+    "rationale": "An edge's `target:` names the class at the other end, and a class is a `<class>.ont.yml` of this corpus. A name with no such file is a typo, or what a rename left behind, and no link can satisfy the entry: a link that should is reported as landing on the wrong class, at the node and not at the line that is wrong. Until an instance links by the edge, nothing else says anything. Write the class's name, add the class, or remove the entry. An absent target names no class and is not reported, and nor is an entry with a `package:`, whose class is in a dependency (RFC-0100)."
+  },
+  {
     "id": "unimplemented-class",
     "rationale": "A class declaring `implemented_by:` has stated a fact about `crates/`, and a tree with no type of that name contradicts it — which is what this check's siblings gate on, and an omission is not. A class that declares nothing is not checked, and that silence is measured rather than timid: across twelve derived corpora 129 of 157 declared classes have no type bearing their name, and matching every language in the tree raises it to 88%. Their ontologies model a domain and their code models the pipeline that gathers evidence about it, so a class without a type is the normal case and reporting it would call four fifths of every ontology debt. A rename is invisible: the tree is scanned rather than a diff, so a class implemented under a new name is simply found."
   },
   {
     "id": "unlicensed-edge",
-    "rationale": "An edge is licensed by the class that authors it, and `edge_policy:` says whether that list bounds the vocabulary or describes it. `exhaustive` closes it and makes anything outside an error; `characteristic` says an undeclared relationship is a deliberate coinage, and none are reported. A class that has said neither is warned about but not gated — a relationship in no declaration is worth seeing, because a traversal that walks by relationship will not find it, but a non-empty `edges:` on its own never claimed to be complete. Only links landing on another instance are read: a link to the class file or into the catalog is a citation, not a relationship. A class that declares no `edges:` has said nothing and is not checked."
+    "rationale": "An edge is licensed by the class that authors it, or by the class it lands on with a `direction: in` entry naming the author. `edge_policy:` says whether those entries bound the author's vocabulary or describe it. `exhaustive` closes it and makes anything outside an error; `characteristic` says an undeclared relationship is a deliberate coinage, and none are reported. A class that has said neither is warned about but not gated — a relationship in no declaration is worth seeing, because a traversal that walks by relationship will not find it, but a non-empty `edges:` on its own never claimed to be complete. Only links landing on another instance are read: a link to the class file or into the catalog is a citation, not a relationship. A class that declares no `edges:` has said nothing and is not checked."
   },
   {
     "id": "edge-key-undeclared",
@@ -101,7 +109,7 @@
   },
   {
     "id": "edge-target-class",
-    "rationale": "`dangling-edge` catches an edge to nothing. This catches an edge to the wrong thing — which resolves, traverses, and exports, and is simply false. The class names the target class for each relationship it declares; a declaration that names none licenses any target."
+    "rationale": "`dangling-edge` catches an edge to nothing. This catches an edge to the wrong thing — which resolves, traverses, and exports, and is simply false. The class names the target class for each relationship it declares; a declaration that names none licenses any target. A `direction: in` entry on the class the edge lands on licenses it too."
   },
   {
     "id": "edge-cardinality-exceeded",
@@ -222,6 +230,10 @@
   {
     "id": "reference-not-in-the-grammar",
     "rationale": "`references:` is where a node names something that is not a node — an issue, a crate, a catalog entry, a decision — and every entry is a reference in RFC-0032's grammar, written as a string. `yidam_core::uri` is the one parser, so an entry it cannot resolve is an entry no surface can: not the MCP resource namespace, not the RDF export, not a rendered citation.\n\nThe finding names which rule the entry missed, because \"not a reference\" is not actionable and the three causes have three different fixes: a segment count that does not match the kind, a segment that cannot survive being put in a URI, or a fragment that does not name what its kind's fragment names.\n\nWarn rather than Error because the field is new and nothing writes it yet: 496 references across five corpora were still inside evidence-tag brackets when it was added. A finding here is a typo in a file somebody is already editing, and the baseline is what keeps it from going quiet."
+  },
+  {
+    "id": "reference-unresolved",
+    "rationale": "A `references:` entry such as `node/concept/low-flow` keeps its words when the node is renamed or deleted, and then names nothing. `reference-not-in-the-grammar` reads only how an entry is spelled. This reads whether the node is in this corpus. Write the node's present id, or remove the entry. Warn rather than Error, as that check is: a reference is a pointer for a reader and not an edge, so no traversal breaks. An entry of another kind, one that names another corpus, and one pinned to a revision are not read, because this tree does not answer for them."
   },
   {
     "id": "missing-label",

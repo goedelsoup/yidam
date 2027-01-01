@@ -1,0 +1,8 @@
+class: edge-target-unknown-class
+label: Edge target unknown class
+description: A class whose edge target is a class no file declares.
+edges:
+  - relationship: precedes
+    target: nowhere
+    direction: out
+    description: A target with no class file.

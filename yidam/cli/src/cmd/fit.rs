@@ -207,6 +207,15 @@ pub(crate) fn undeclared_since(root: &Path) -> Result<HashMap<(String, String), 
                 if class.edges.iter().any(|e| e.relationship == *relationship) {
                     continue;
                 }
+                // Or the class it lands on does, from the receiving end: `undeclared_links`.
+                let received = f.classes.get(&history::class_of(target)).is_some_and(|c| {
+                    c.edges
+                        .iter()
+                        .any(|e| e.relationship == *relationship && e.receives_from(&name))
+                });
+                if received {
+                    continue;
+                }
                 holding.insert((name.clone(), relationship.clone()));
             }
         }

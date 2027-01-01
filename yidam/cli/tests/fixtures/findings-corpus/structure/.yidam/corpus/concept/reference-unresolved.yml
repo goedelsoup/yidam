@@ -1,0 +1,8 @@
+class: concept
+label: Reference Unresolved
+description: A concept whose references entry is well formed and names a node that is not here.
+references:
+  - node/concept/nowhere
+links:
+  - target: ../concept/retrieval.yml
+    relationship: relates-to

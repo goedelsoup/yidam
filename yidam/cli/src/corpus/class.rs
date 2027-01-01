@@ -456,6 +456,21 @@ impl ClassEdge {
         }
     }
 
+    /// Whether this entry says instances of its [`Self::target`] may author the link onto the
+    /// class that declares it: the receiving end's declaration (#3169).
+    ///
+    /// The arms of [`authored_relationships`]: `in` says so, `out` does not, and an entry with no
+    /// direction names both ends as authors.
+    pub fn is_received(&self) -> bool {
+        self.direction.as_deref() != Some("out")
+    }
+
+    /// Whether this entry licenses an instance of `author` to link onto the declaring class. An
+    /// entry with no `target` names no class, so it licenses every one.
+    pub fn receives_from(&self, author: &str) -> bool {
+        self.is_received() && (self.target.is_empty() || self.target == author)
+    }
+
     /// Whether this entry declares its relationship loop-free, by `true` or by a group.
     pub fn declares_acyclic(&self) -> bool {
         self.acyclic_declared().is_some()
