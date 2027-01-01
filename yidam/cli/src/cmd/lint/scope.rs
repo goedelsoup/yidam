@@ -1,7 +1,7 @@
 //! Article V's node and edge clauses, decided against the tips a resolution said it read.
 //!
-//! HEAD selects the records. The commit that first added each record supplies
-//! both the corpus diff and the evidence for it. Later edits to the record
+//! HEAD selects the records. Each original record supplies the evidence for
+//! its settlement, including a legacy split across two commits. Later edits
 //! cannot supply new witnesses or retroactively license a question.
 //!
 //! > A resolution may not introduce nodes, edges, or claims that were not held by at least
@@ -107,6 +107,8 @@ pub(crate) struct ScopeAudit {
     /// is left. Reporting a clean gate instead is the decorative outcome the whole check
     /// exists to avoid.
     pub history_truncated: bool,
+    /// A corpus-changing resolve commit without a unique record.
+    pub unpaired: Option<String>,
     /// Why git could not be asked about this record, where it could not (#2703).
     ///
     /// A failed call used to read as an empty answer, and an empty answer is what a draft
@@ -120,8 +122,7 @@ pub(crate) struct ScopeAudit {
 impl ScopeAudit {
     /// Why the scope clauses were not decided for this resolution, if they were not.
     ///
-    /// Four ways to be undecidable and one to be decided, and the difference matters at the
-    /// severity that gates: partial evidence is not evidence. A record naming no tips is
+    /// Partial evidence cannot support a gating error. A record naming no tips is
     /// included deliberately — everything such a resolution introduces is trivially held by
     /// nobody, and reporting that as a scope violation would blame the synthesis for a
     /// malformed record.
@@ -130,6 +131,11 @@ impl ScopeAudit {
             return Some(format!(
                 "git could not be asked what this resolution changed, so nothing here was \
                  checked — {why}"
+            ));
+        }
+        if let Some(sha) = &self.unpaired {
+            return Some(format!(
+                "`resolve:` commit {sha} changed the corpus without a uniquely associated resolution record"
             ));
         }
         if self.history_truncated {
@@ -403,14 +409,20 @@ struct Settlement {
     remains_open: String,
 }
 
+struct Settlements {
+    records: HashMap<String, Settlement>,
+    unpaired: BTreeSet<String>,
+}
+
 pub(super) fn adding_commits(root: &Path) -> Result<HashMap<String, String>> {
     Ok(settlements(root)?
+        .records
         .into_iter()
         .map(|(file, first)| (file, first.commit))
         .collect())
 }
 
-/// The commit that first added each path under `.yidam/sangha/resolutions`.
+/// Start with the first addition of each record, then identify legacy splits.
 ///
 /// The record, not the branch. `rigpa/<evolution>` is the obvious handle and it is the wrong
 /// one: of the 29 resolutions measured, the branch tip is the record-adding commit for only
@@ -435,7 +447,7 @@ pub(super) fn adding_commits(root: &Path) -> Result<HashMap<String, String>> {
 ///
 /// Shared with [`super::lineage`], which needs the same commit to say which settlements a branch
 /// holds. Two readings of *when did this resolution happen* would be two answers.
-fn settlements(root: &Path) -> Result<HashMap<String, Settlement>> {
+fn settlements(root: &Path) -> Result<Settlements> {
     let listing = crate::git::Git::new(root)
         .args([
             "log",
@@ -445,7 +457,7 @@ fn settlements(root: &Path) -> Result<HashMap<String, Settlement>> {
             "--no-renames",
             // Named from `root`, as every record's `file` is (#2826).
             "--relative",
-            "--format=%H",
+            "--format=%H %P",
         ])
         .paths([RESOLUTIONS])
         .nul_fields()
@@ -453,14 +465,20 @@ fn settlements(root: &Path) -> Result<HashMap<String, Settlement>> {
     // (status, blob, path). The blob is the pre-image for a deletion and the post-image
     // otherwise — the revision whose evolution is the question.
     type RecordChange = (u8, String, String);
+    let mut parents = HashMap::new();
     let commits: Vec<(String, Vec<RecordChange>)> = crate::git::raw_changes(listing)
         .into_iter()
-        .map(|(sha, changes)| {
+        .map(|(header, changes)| {
+            let (sha, parent) = header.split_once(' ').unwrap_or((&header, ""));
+            // Only an immediate, single parent can identify a split settlement.
+            if !parent.is_empty() && !parent.contains(' ') {
+                parents.insert(sha.to_string(), parent.to_string());
+            }
             let changes = changes.into_iter().map(|c| {
                 let blob = if c.status == b'D' { c.src } else { c.dst };
                 (c.status, blob, c.path)
             });
-            (sha, changes.collect())
+            (sha.to_string(), changes.collect())
         })
         .collect();
 
@@ -505,7 +523,82 @@ fn settlements(root: &Path) -> Result<HashMap<String, Settlement>> {
             });
         }
     }
-    Ok(adds)
+    let unpaired = bind_splits(root, &mut adds, &parents)?;
+    Ok(Settlements {
+        records: adds,
+        unpaired,
+    })
+}
+
+/// The old protocol committed the corpus first, then wrote the record.
+/// Accept only a unique, record-only child of an otherwise unrecorded
+/// `resolve:`. Never search back through intervening work or reuse a
+/// settlement already accounted for by an atomic record. Group by original
+/// commit so later moves of a record keep the same association.
+fn bind_splits(
+    root: &Path,
+    records: &mut HashMap<String, Settlement>,
+    parents: &HashMap<String, String>,
+) -> Result<BTreeSet<String>> {
+    // --grep includes the body. Check the subject itself before attributing
+    // a resolution to this corpus, especially in a repository with siblings.
+    let mut missing: BTreeSet<String> = git(root, &["log", "--grep=^resolve:", "--format=%H %s"])?
+        .lines()
+        .filter_map(|line| {
+            let (sha, subject) = line.split_once(' ')?;
+            subject.starts_with("resolve:").then(|| sha.to_string())
+        })
+        .collect();
+    for (path, first) in records.iter() {
+        if is_record(path) {
+            missing.remove(&first.commit);
+        }
+    }
+    if missing.is_empty() {
+        return Ok(missing);
+    }
+
+    let mut children: HashMap<&str, Vec<&str>> = HashMap::new();
+    let mut inspect = missing.clone();
+    for (child, parent) in parents {
+        if missing.contains(parent) {
+            children.entry(parent).or_default().push(child);
+            inspect.insert(child.clone());
+        }
+    }
+    let diffs = corpus_changes(root, &inspect)?;
+    let mut paired = HashMap::new();
+    missing.retain(|sha| {
+        if !diffs.get(sha).is_some_and(|diff| {
+            diff.iter().any(|c| {
+                c.path.starts_with(".yidam/corpus/") || c.before().starts_with(".yidam/corpus/")
+            })
+        }) {
+            return false;
+        }
+        let Some([child]) = children.get(sha.as_str()).map(Vec::as_slice) else {
+            return true;
+        };
+        let Some([change]) = diffs.get(*child).map(Vec::as_slice) else {
+            return true;
+        };
+        if change.status != b'A'
+            || !is_record(&change.path)
+            || records
+                .get(&change.path)
+                .is_none_or(|first| first.commit != *child)
+        {
+            return true;
+        }
+        paired.insert(*child, sha.clone());
+        false
+    });
+    for first in records.values_mut() {
+        if let Some(parent) = paired.get(first.commit.as_str()) {
+            first.commit.clone_from(parent);
+        }
+    }
+    Ok(missing)
 }
 
 /// Which of `shas` have no parent — a real genesis, or a shallow clone's boundary.
@@ -660,6 +753,13 @@ fn named_in_a_position(root: &Path, rev: &str, node: &str) -> Result<bool> {
     }
 }
 
+fn is_record(file: &str) -> bool {
+    let path = Path::new(file);
+    path.parent() == Some(Path::new(RESOLUTIONS))
+        && path.extension().is_some_and(|ext| ext == "md")
+        && path.file_name().is_some_and(|name| name != "README.md")
+}
+
 /// Match the direct Markdown files read by sangha, but from HEAD. A draft
 /// has no corpus diff, and a local deletion must not hide a committed record.
 fn committed_records(root: &Path) -> Result<BTreeSet<String>> {
@@ -672,12 +772,7 @@ fn committed_records(root: &Path) -> Result<BTreeSet<String>> {
         .into_iter()
         .filter_map(|entry| {
             let (meta, file) = entry.split_once('\t')?;
-            let path = Path::new(file);
-            (meta.starts_with("100")
-                && path.parent() == Some(Path::new(RESOLUTIONS))
-                && path.extension().is_some_and(|ext| ext == "md")
-                && path.file_name().is_some_and(|name| name != "README.md"))
-            .then(|| file.to_string())
+            (meta.starts_with("100") && is_record(file)).then(|| file.to_string())
         })
         .collect())
 }
@@ -685,8 +780,7 @@ fn committed_records(root: &Path) -> Result<BTreeSet<String>> {
 /// The working tree can name affected records if Git cannot list HEAD.
 /// It never supplies evidence for a scope decision.
 pub(crate) fn audit(root: &Path, records: &[Resolution]) -> Vec<ScopeAudit> {
-    let (files, why) = match committed_records(root) {
-        Ok(files) if files.is_empty() => return Vec::new(),
+    let (mut files, why) = match committed_records(root) {
         Ok(files) => match audit_history(root, &files) {
             Ok(audits) => return audits,
             Err(why) => (files, why),
@@ -696,6 +790,10 @@ pub(crate) fn audit(root: &Path, records: &[Resolution]) -> Vec<ScopeAudit> {
     let Some(why) = super::unread::reason(root, &why) else {
         return Vec::new();
     };
+    // A failed history walk can also hide a resolution with no record.
+    if files.is_empty() {
+        files.insert(RESOLUTIONS.to_string());
+    }
     files
         .into_iter()
         .map(|file| ScopeAudit {
@@ -707,7 +805,21 @@ pub(crate) fn audit(root: &Path, records: &[Resolution]) -> Vec<ScopeAudit> {
 }
 
 fn audit_history(root: &Path, files: &BTreeSet<String>) -> Result<Vec<ScopeAudit>> {
-    let mut adds = settlements(root)?;
+    let Settlements {
+        records: mut adds,
+        unpaired,
+    } = settlements(root)?;
+    let mut out: Vec<_> = unpaired
+        .into_iter()
+        .map(|sha| ScopeAudit {
+            file: RESOLUTIONS.to_string(),
+            unpaired: Some(sha),
+            ..ScopeAudit::default()
+        })
+        .collect();
+    if files.is_empty() {
+        return Ok(out);
+    }
     adds.retain(|path, _| files.contains(path));
     // A shallow clone's boundary commit has no parents, so git reports it as a root and every
     // path in it as *added*. That is the one shape that could turn a thin checkout into a
@@ -757,7 +869,6 @@ fn audit_history(root: &Path, files: &BTreeSet<String>) -> Result<Vec<ScopeAudit
     let mut blobs = blobs(root, &want_blobs.into_iter().collect::<Vec<_>>())?;
     blobs.extend(files_at(root, &tip_blobs)?);
 
-    let mut out = Vec::new();
     for file in files {
         let Some(first) = adds.get(file) else {
             out.push(ScopeAudit {
@@ -877,6 +988,7 @@ mod tests {
             tips: 2,
             unreadable_tips: Vec::new(),
             history_truncated: false,
+            unpaired: None,
             unread: None,
             introduced,
             remains_open: String::new(),
@@ -1387,6 +1499,178 @@ mod tests {
         for id in ["concept/outside", "concept/later", "concept/wh"] {
             assert!(!named_in_a_position(&nested, &tip, id).unwrap(), "{id}");
         }
+    }
+
+    #[test]
+    fn a_split_resolution_uses_the_parent_diff_and_the_first_record() {
+        let (tmp, tip) = repo();
+        let root = tmp.path();
+        let file = ".yidam/sangha/resolutions/e.md";
+        write(root, ".yidam/corpus/concept/c.yml", "class: concept\n");
+        write(root, ".yidam/corpus/concept/q.yml", "class: concept\n");
+        commit(root, "resolve: which concepts belong");
+        let settled = full_head(root);
+        write(
+            root,
+            file,
+            &record(&[format!("ma/one@{tip}")], "See `concept/q`."),
+        );
+        commit(root, "revise: record the settlement");
+        // Later edits can neither supply witnesses nor change the open question.
+        write(
+            root,
+            file,
+            &record(&[format!("ma/one@{settled}")], "Nothing."),
+        );
+        commit(root, "revise: edit the record");
+
+        let checks = run(root);
+        assert!(checks.resolution_scope_unverifiable.passed());
+        let findings = checks.resolution_scope_unheld.violations;
+        assert_eq!(findings.len(), 1, "{findings:?}");
+        assert!(findings[0].detail.contains("`concept/c`"));
+        assert_eq!(adding_commits(root).unwrap().get(file), Some(&settled));
+    }
+
+    #[test]
+    fn a_resolve_without_a_record_is_unverifiable_even_before_the_first_record() {
+        let (tmp, _) = repo();
+        let root = tmp.path();
+        write(root, ".yidam/corpus/concept/c.yml", "class: concept\n");
+        commit(root, "resolve: unrecorded");
+        let checks = run(root);
+        assert!(checks.resolution_scope_unheld.passed());
+        let warnings = checks.resolution_scope_unverifiable.violations;
+        assert_eq!(warnings.len(), 1, "{warnings:?}");
+        assert!(warnings[0].detail.contains(&head(root)));
+    }
+
+    #[test]
+    fn a_split_resolution_needs_one_unambiguous_record() {
+        for case in ["intervening", "multiple", "mixed"] {
+            let (tmp, tip) = repo();
+            let root = tmp.path();
+            write(root, ".yidam/corpus/concept/c.yml", "class: concept\n");
+            commit(root, "resolve: which concepts belong");
+            let unresolved = head(root);
+            if case == "intervening" {
+                write(root, "notes.md", "A later change.");
+                commit(root, "revise: notes");
+            }
+            let text = record(&[format!("ma/one@{tip}")], "Nothing.");
+            write(root, ".yidam/sangha/resolutions/e.md", &text);
+            if case == "multiple" {
+                write(root, ".yidam/sangha/resolutions/other.md", &text);
+            }
+            if case == "mixed" {
+                write(
+                    root,
+                    ".yidam/corpus/concept/a.yml",
+                    "class: concept\nlabel: A\n",
+                );
+            }
+            commit(root, "revise: add the record");
+            let checks = run(root);
+            assert!(checks.resolution_scope_unheld.passed(), "{case}");
+            let warnings = checks.resolution_scope_unverifiable.violations;
+            assert_eq!(warnings.len(), 1, "{case}: {warnings:?}");
+            assert!(warnings[0].detail.contains(&unresolved));
+        }
+    }
+
+    #[test]
+    fn a_nested_split_resolution_uses_only_its_own_corpus() {
+        let (tmp, tip) = repo();
+        let root = tmp.path();
+        let nested = root.join("nested");
+        write(root, ".yidam/corpus/concept/other.yml", "class: concept\n");
+        write(&nested, "notes.md", "Outside the corpus.");
+        commit(root, "resolve: outside the nested corpus");
+        write(&nested, ".yidam/corpus/concept/c.yml", "class: concept\n");
+        commit(root, "resolve: nested settlement");
+        write(
+            &nested,
+            ".yidam/sangha/resolutions/e.md",
+            &record(&[format!("ma/one@{tip}")], "Nothing."),
+        );
+        commit(root, "revise: record it");
+        let checks = run(&nested);
+        assert!(checks.resolution_scope_unverifiable.passed());
+        assert_eq!(checks.resolution_scope_unheld.violations.len(), 1);
+    }
+
+    #[test]
+    fn a_record_only_resolution_cannot_borrow_an_already_recorded_parent() {
+        let (tmp, tip) = repo();
+        let root = tmp.path();
+        let text = record(&[format!("ma/one@{tip}")], "Nothing.");
+        write(root, ".yidam/corpus/concept/c.yml", "class: concept\n");
+        write(root, ".yidam/sangha/resolutions/e.md", &text);
+        commit(root, "resolve: e");
+        write(
+            root,
+            ".yidam/sangha/resolutions/f.md",
+            &text.replace("evolution: e", "evolution: f"),
+        );
+        commit(root, "resolve: f");
+        let checks = run(root);
+        assert!(checks.resolution_scope_unverifiable.passed());
+        assert_eq!(checks.resolution_scope_unheld.violations.len(), 1);
+    }
+
+    #[test]
+    fn a_split_resolution_at_the_shallow_boundary_is_unverifiable() {
+        let (tmp, tip) = repo();
+        let root = tmp.path();
+        write(root, ".yidam/corpus/concept/c.yml", "class: concept\n");
+        commit(root, "resolve: e");
+        write(
+            root,
+            ".yidam/sangha/resolutions/e.md",
+            &record(&[format!("ma/one@{tip}")], "Nothing."),
+        );
+        commit(root, "revise: record it");
+        let thin = tempfile::TempDir::new().unwrap();
+        let url = format!("file://{}", root.display());
+        git(
+            thin.path(),
+            &[
+                "clone",
+                "-q",
+                "--depth",
+                "2",
+                "--no-single-branch",
+                "--branch",
+                "main",
+                &url,
+                ".",
+            ],
+        );
+        let checks = run(thin.path());
+        assert!(checks.resolution_scope_unheld.passed());
+        let warnings = checks.resolution_scope_unverifiable.violations;
+        assert_eq!(warnings.len(), 1, "{warnings:?}");
+        assert!(warnings[0].detail.contains("not in this clone"));
+    }
+
+    #[test]
+    fn quoting_resolve_in_a_message_cannot_settle_a_later_record() {
+        let (tmp, tip) = repo();
+        let root = tmp.path();
+        write(root, ".yidam/corpus/concept/c.yml", "class: concept\n");
+        commit(
+            root,
+            "revise: explain the verb\n\nresolve: a sample subject",
+        );
+        write(
+            root,
+            ".yidam/sangha/resolutions/e.md",
+            &record(&[format!("ma/one@{tip}")], "Nothing."),
+        );
+        commit(root, "resolve: e");
+        let checks = run(root);
+        assert!(checks.resolution_scope_unheld.passed());
+        assert!(checks.resolution_scope_unverifiable.passed());
     }
 
     /// A tip held the source, and the record licenses the question as a new

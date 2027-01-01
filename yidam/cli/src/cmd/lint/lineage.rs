@@ -22,8 +22,8 @@
 //!
 //! # So this reads the settlements, not the branches
 //!
-//! A resolution's settlement is the commit that added its record, which is on the baseline and
-//! which [`super::scope::adding_commits`] already finds for Article V. *Holds through* is the
+//! [`super::scope::adding_commits`] finds the same settlement as Article V: the commit
+//! adding the record or, for a legacy split, its resolving parent. *Holds through* is the
 //! latest such commit a branch contains. That is derivable today, for every branch, with no
 //! convention adopted and nothing declared — which is why [`baseline_undeclared`] can tell an
 //! elector what to write rather than only that something is missing.

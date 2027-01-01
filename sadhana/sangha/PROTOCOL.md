@@ -290,8 +290,16 @@ after one pass. The loop is not a quota.
    so the record stays the authority and the marker stays a courtesy to whoever reads the
    corpus next.
 
-6. **Commit** — Create the `rigpa/<evolution>` branch and commit the synthesis with the
-   `resolve:` verb. The commit message must include:
+6. **Record** — Run `git switch -c rigpa/<evolution>` and write
+   `resolutions/<evolution>.md` using the format below. Record the number of rounds in
+   `rounds:` and every position file the loop read in `positions:`, including those the
+   synthesis declined. Name each unresolved question by its full node ID under
+   `What remains open`. Leave the record and the synthesis uncommitted until step 7.
+
+7. **Commit together** — Stage the corpus changes from steps 4 and 5 and the new record
+   in **one** `resolve:` commit. This gives the scope audit the exact diff to check against
+   the tips and questions in the record. Include the following in the commit message:
+
    - What domain question was resolved
    - Which `ma/*` tips were read (branch name + short hash)
    - How many rounds the loop ran, and what the last one changed
@@ -299,14 +307,14 @@ after one pass. The loop is not a quota.
    - What open questions remain, if any
 
    ```
-   git switch -c rigpa/<evolution>
-   git add <the corpus files step 4 wrote>
-   git commit -m "resolve: <what was settled, and what it cost>"
+   git add -- <corpus files changed in steps 4 and 5>
+   git add -- .yidam/sangha/resolutions/<evolution>.md
+   git diff --cached --stat
+   git commit
    ```
 
-7. **Record** — Add a file to `resolutions/<evolution>.md` using the format below. Write
-   `rounds:` as the count from step 6, and list under `positions:` every position file the
-   loop read — every one, not just the ones the synthesis adopted.
+   Start the subject with `resolve:` and use the body for the details above. Link each
+   unresolved question from the message. Check the staged paths before committing.
 
 ## When to stop
 
