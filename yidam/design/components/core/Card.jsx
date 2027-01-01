@@ -15,7 +15,7 @@ export function Card({
   const paddingSizes = {
     none: '0',
     sm:   'var(--space-4)',
-    md:   'var(--space-5) var(--space-6)',
+    md:   'var(--panel-inset)',
     lg:   'var(--space-6) var(--space-8)',
   };
 

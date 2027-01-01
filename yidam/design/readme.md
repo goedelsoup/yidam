@@ -105,6 +105,11 @@ Measured contrast in the dark set (WCAG 2.x relative luminance, lowest across `-
 Use Cormorant Garamond for display headings, Spectral for prose, DM Sans for controls and labels,
 and IBM Plex Mono for paths, branch names, commit hashes and code.
 
+Use `ds-title` for a page title and `ds-heading` for a section. At the default text size, page titles
+scale from 36 to 60 px. Section headings and node titles use 24 px semibold Cormorant Garamond.
+Node excerpts use 16 px Spectral with a 60ch measure and a three-line limit. Use `ClaimMarker` for both
+inline claims and summaries so the same brackets and colours carry through the corpus.
+
 > **Fonts are vendored.** All four families ship as woff2 files under `tokens/fonts/`, from Fontsource 5.3.0, in the latin and latin-ext subsets. `tokens/fonts.css` declares one `@font-face` per file, so nothing that loads the system requests a font host. Each family is under the SIL Open Font License 1.1, and its `LICENSE` sits beside its files and must travel with them. DM Sans is the static cut, without the optical-size axis. To add a weight, vendor its two subset files and add their rules.
 
 ### Layout and interaction
@@ -112,6 +117,10 @@ and IBM Plex Mono for paths, branch names, commit hashes and code.
 See the bundled specimens for [spacing](guidelines/spacing.card.html), [type sizes](guidelines/type-scale.card.html)
 and [motion](guidelines/motion.card.html). Use the duration tokens so reduced motion can set them to zero.
 
+- Use `ds-stack` for vertical groups and `ds-row` for actions and references that can wrap.
+  Use `ds-grid` for related fields or neighbouring nodes. Node cards align their edge counts along the bottom.
+- Medium buttons, inputs and selects share a 2.5rem minimum height. Keep labels and hints close to the field
+  with `--field-gap` and leave `--stack-gap` between fields.
 - Use `--surface-base` for the page, `--surface-raised` for cards and `--surface-overlay` for recessed areas.
 - A default `Card` uses `--radius-xl` (8 px), `--shadow-xs` and a 1 px `--border-ui` border.
   Interactive cards switch to `--border-strong` on hover.

@@ -4,10 +4,10 @@ import { tagStyles } from './labelStyles.js';
 export function Tag({ children, onRemove, variant = 'default', disabled = false }) {
   return (
     <span style={{
-      display: 'inline-flex', alignItems: 'center', gap: '5px',
-      padding: '3px 8px', borderRadius: 'var(--radius-full)',
+      display: 'inline-flex', alignItems: 'center', gap: 'var(--space-1)',
+      padding: 'var(--label-inset)', borderRadius: 'var(--radius-full)',
       fontFamily: 'var(--font-ui)', fontSize: 'var(--text-xs)', fontWeight: 400,
-      lineHeight: 1.4, whiteSpace: 'nowrap',
+      lineHeight: 'var(--leading-normal)', whiteSpace: 'nowrap',
       ...(tagStyles[variant] || tagStyles.default),
     }}>
       {children}

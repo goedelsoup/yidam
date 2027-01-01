@@ -9,7 +9,7 @@ Action button. Renders a `<button>`, or an `<a>` when it has an `href`, with CSS
 
 **Variants:** `primary` (action colour fill) · `ghost` (outlined) · `subtle` (transparent) · `danger` (red fill)
 
-**Sizes:** `sm` 30px · `md` 36px · `lg` 42px
+Minimum heights follow `--control-height-sm`, `--control-height-md` and `--control-height-lg` in the active layer.
 
 **Notes:**
 - Always pair a primary with no more than one ghost on the same surface

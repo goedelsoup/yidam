@@ -4,7 +4,7 @@ import { CSSProperties } from 'react';
  * Summary card for a single corpus node. Displays path, title, excerpt,
  * claim markers, and edge counts. Becomes interactive when `onClick` is provided.
  *
- * @startingPoint section="Knowledge" subtitle="Corpus node summary card" viewport="560x240"
+ * @startingPoint section="Knowledge" subtitle="Corpus node summary card" viewport="560x320"
  */
 export interface NodeCardProps {
   /** Relative path within the corpus (monospace display) */
@@ -19,7 +19,7 @@ export interface NodeCardProps {
   lastModified?: string;
   /** Array of claim types present in the node */
   markers?: ('verified' | 'inference' | 'open')[];
-  /** Prepends ? to path and title */
+  /** Shows a question mark before the path */
   isOpenQuestion?: boolean;
   onClick?: () => void;
   style?: CSSProperties;

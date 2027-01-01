@@ -1,7 +1,7 @@
 import { ReactNode, CSSProperties, ElementType } from 'react';
 
 /**
- * Raised content container. White background, 1px border, small radius.
+ * Raised content container with a themed surface and responsive default padding.
  * Becomes interactive (border strengthens on hover) when `onClick` is provided.
  *
  * @startingPoint section="Core" subtitle="Content container card" viewport="500x180"
@@ -16,6 +16,7 @@ export interface CardProps {
   onClick?: () => void;
   /** Rendered HTML element or component (default div) */
   as?: ElementType;
+  className?: string;
   style?: CSSProperties;
 }
 
