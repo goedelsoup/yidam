@@ -420,6 +420,7 @@ fn git_stdin(root: &Path, args: &[&str], input: &str) -> Result<String> {
 /// The evidence travels with the original commit, even across a rewritten rename.
 #[derive(Clone)]
 struct Settlement {
+    survived: Option<Items>,
     commit: String,
     tips: Vec<String>,
     positions: Vec<String>,
@@ -577,10 +578,79 @@ fn introduced_changes(listing: Vec<String>) -> HashMap<String, CommitChanges> {
     commits
 }
 
+/// Exact paths and resolved triples, before display IDs discard extensions.
+type Items = BTreeSet<(String, Option<(String, String)>)>;
+
+/// A record unique to one parent may disappear during integration. Only
+/// charge that settlement for its own introductions still on that parent
+/// and in the result, minus anything another parent already supplied.
+fn surviving_items(
+    root: &Path,
+    first: &Settlement,
+    owner: &str,
+    result: &str,
+    inputs: &[&str],
+    parents: &HashMap<String, String>,
+    evidence: &[Settlement],
+) -> Result<Items> {
+    let mut changes = corpus_changes(root, &BTreeSet::from([first.commit.clone()]))?;
+    let Some(mut diff) = changes.remove(&first.commit) else {
+        return Ok(Items::new());
+    };
+    // A legacy record-only child speaks for its unique resolve: parent.
+    if let [record] = diff.paths.as_slice() {
+        if is_record(&record.first.path) && parents.contains_key(&first.commit) {
+            let mut candidate = HashMap::from([(record.first.path.clone(), first.clone())]);
+            bind_splits(root, &mut candidate, parents, evidence)?;
+            let commit = &candidate[&record.first.path].commit;
+            if commit != &first.commit {
+                let mut original = corpus_changes(root, &BTreeSet::from([commit.clone()]))?;
+                let Some(parent) = original.remove(commit) else {
+                    return Ok(Items::new());
+                };
+                diff = parent;
+            }
+        }
+    }
+    diff.paths
+        .retain(|p| p.first.regular_after && is_instance(&p.first.path));
+    let paths = diff.paths.iter().map(|p| p.first.path.clone()).collect();
+    let mut trees = Vec::new();
+    let mut objects: BTreeSet<_> = diff.paths.iter().flat_map(PathChange::objects).collect();
+    for rev in inputs.iter().copied().chain([result]) {
+        let files = regular_files(root, rev, &paths)?;
+        objects.extend(files.values().cloned());
+        trees.push((rev, files));
+    }
+    let texts = blobs(root, &objects.into_iter().collect::<Vec<_>>())?;
+    let mut items = Items::new();
+    for path in &diff.paths {
+        let name = &path.first.path;
+        let mut node = path.prior.is_empty();
+        let mut edges = path.added_edges(&texts, &diff.renames);
+        for (rev, files) in &trees {
+            let required = *rev == owner || *rev == result;
+            node &= files.contains_key(name) == required;
+            let held = files
+                .get(name)
+                .and_then(|id| texts.get(id))
+                .map(|text| links_of(name, text))
+                .unwrap_or_default();
+            edges.retain(|edge| held.contains(edge) == required);
+        }
+        if node {
+            items.insert((name.clone(), None));
+        }
+        items.extend(edges.into_iter().map(|edge| (name.clone(), Some(edge))));
+    }
+    Ok(items)
+}
+
 /// The index into the evidence table identifies a settlement across moves.
 /// A deleted record stays auditable at its last name.
 #[derive(Clone)]
 struct Location {
+    survived: Option<Items>,
     path: String,
     evolution: String,
     live: bool,
@@ -602,7 +672,7 @@ impl RecordHistory {
     }
 
     /// A side branch can carry a settlement deleted before integration.
-    /// A live draft dropped by this merge never entered the receiving branch.
+    /// Live records omitted at integration need a separate contribution check.
     fn inherit_deleted(&mut self, side: &Self) {
         for (&id, at) in &side.latest {
             if !at.live && !self.latest.contains_key(&id) && !self.by_path.contains_key(&at.path) {
@@ -651,6 +721,7 @@ fn settlement(sha: &str, path: &str, text: &str) -> Settlement {
             .collect()
     };
     Settlement {
+        survived: None,
         commit: sha.to_string(),
         tips: head.tips,
         positions,
@@ -715,9 +786,15 @@ fn settlements(root: &Path) -> Result<Settlements> {
     let blobs = blobs(root, &wanted.into_iter().collect::<Vec<_>>())?;
     let mut parents = HashMap::new();
     let mut last_child = HashMap::new();
-    for (header, _) in &commits {
-        if let Some((sha, parents)) = header.split_once(' ') {
-            for parent in parents.split_whitespace() {
+    for (header, changes) in &commits {
+        if let Some((sha, parent)) = header.split_once(' ') {
+            if !parent.is_empty()
+                && !parent.contains(' ')
+                && changes.iter().any(|c| is_record(&c.path))
+            {
+                parents.insert(sha.to_string(), parent.to_string());
+            }
+            for parent in parent.split_whitespace() {
                 last_child.insert(parent, sha);
             }
         }
@@ -738,8 +815,24 @@ fn settlements(root: &Path) -> Result<Settlements> {
         let mut state = inputs.next().unwrap_or_default();
         let sides: Vec<_> = inputs.collect();
         if changes.iter().any(|c| is_record(&c.path)) || !sides.is_empty() {
-            if !parent_list.is_empty() && !parent_list.contains(' ') {
-                parents.insert(sha.to_string(), parent_list.to_string());
+            // A shared record already entered the common history. Keep
+            // ordinary deletion semantics for it, whichever parent is first.
+            let mut candidates = Vec::new();
+            if !sides.is_empty() {
+                let histories: Vec<_> = std::iter::once(&state).chain(&sides).collect();
+                for (owner, history) in parent_list.split_whitespace().zip(&histories) {
+                    for (&id, at) in &history.latest {
+                        if at.live
+                            && histories
+                                .iter()
+                                .filter(|h| h.latest.contains_key(&id))
+                                .count()
+                                == 1
+                        {
+                            candidates.push((owner, id, at.clone()));
+                        }
+                    }
+                }
             }
             for side in &sides {
                 state.inherit_deleted(side);
@@ -774,15 +867,56 @@ fn settlements(root: &Path) -> Result<Settlements> {
                         evidence.push(settlement(sha, &c.path, text));
                         evidence.len() - 1
                     });
+                // Restoring the metadata cannot bring rejected items back.
+                let survived = std::iter::once(&state)
+                    .chain(&sides)
+                    .find_map(|h| h.latest.get(&id))
+                    .and_then(|loc| loc.survived.clone());
                 state.by_path.insert(c.path.clone(), id);
                 state.latest.insert(
                     id,
                     Location {
+                        survived,
                         path: c.path.clone(),
                         evolution,
                         live: true,
                     },
                 );
+            }
+            if !sides.is_empty() {
+                let revisions: Vec<_> = parent_list.split_whitespace().collect();
+                for (owner, id, mut at) in candidates {
+                    // A move or copy that kept this identity is already handled.
+                    if state.latest.get(&id).is_some_and(|loc| loc.live)
+                        || state
+                            .by_path
+                            .get(&at.path)
+                            .is_some_and(|other| *other != id)
+                    {
+                        continue;
+                    }
+                    let mut items = surviving_items(
+                        root,
+                        &evidence[id],
+                        owner,
+                        sha,
+                        &revisions,
+                        &parents,
+                        &evidence,
+                    )?;
+                    if let Some(earlier) = &at.survived {
+                        items.retain(|item| earlier.contains(item));
+                    }
+                    if items.is_empty() {
+                        state.latest.remove(&id);
+                        state.by_path.retain(|_, known| *known != id);
+                    } else {
+                        at.live = false;
+                        at.survived = Some(items);
+                        state.by_path.insert(at.path.clone(), id);
+                        state.latest.insert(id, at);
+                    }
+                }
             }
         }
         history.insert(sha, state);
@@ -792,7 +926,11 @@ fn settlements(root: &Path) -> Result<Settlements> {
     let mut records = result
         .by_path
         .iter()
-        .map(|(path, &id)| (path.clone(), evidence[id].clone()))
+        .map(|(path, &id)| {
+            let mut first = evidence[id].clone();
+            first.survived.clone_from(&result.latest[&id].survived);
+            (path.clone(), first)
+        })
         .collect();
     let unpaired = bind_splits(root, &mut records, &parents, &evidence)?;
     Ok(Settlements {
@@ -1321,7 +1459,13 @@ fn audit_history(root: &Path, head: &BTreeSet<String>) -> Result<Vec<ScopeAudit>
                 continue;
             }
             let id = node_id(&c.path);
-            if path.prior.is_empty() {
+            let kept = |edge| {
+                first
+                    .survived
+                    .as_ref()
+                    .is_none_or(|items| items.contains(&(c.path.clone(), edge)))
+            };
+            if path.prior.is_empty() && kept(None) {
                 let mut held = tips
                     .iter()
                     .any(|t| at_tip.contains(&(t.clone(), c.path.clone())));
@@ -1340,6 +1484,9 @@ fn audit_history(root: &Path, head: &BTreeSet<String>) -> Result<Vec<ScopeAudit>
                 });
             }
             for edge in path.added_edges(&blobs, &diff.renames) {
+                if !kept(Some(edge.clone())) {
+                    continue;
+                }
                 let held = tips.iter().any(|t| {
                     diff.renames.iter().any(|names| {
                         // If both subjects exist, only the destination can
@@ -2304,6 +2451,114 @@ mod tests {
             Some(&original)
         );
         assert!(run(root).resolution_scope_unheld.passed());
+    }
+
+    #[test]
+    fn omitted_record_only_keeps_the_contributions_unique_to_its_parent() {
+        for reverse in [false, true] {
+            for keep in ["node", "edge", "neither", "already-held", "different-verb"] {
+                let (tmp, tip) = repo();
+                let root = tmp.path();
+                let text = record(&[format!("ma/one@{tip}")], "Nothing.");
+                let edge = incoming_link("b.yml", "asks");
+                git(root, &["switch", "-c", "side"]);
+                write(root, X_NODE, X_TEXT);
+                write(root, A_NODE, &edge);
+                write(root, E_RECORD, &text);
+                commit(root, "resolve: e");
+                let settled = full_head(root);
+                git(root, &["switch", "main"]);
+                if keep == "already-held" {
+                    write(root, X_NODE, X_TEXT);
+                    write(root, A_NODE, &edge);
+                }
+                commit(root, "establish: independent baseline");
+                let other = if reverse {
+                    git(root, &["switch", "side"]);
+                    "main"
+                } else {
+                    "side"
+                };
+                git(root, &["merge", "--no-ff", "--no-commit", other]);
+                std::fs::remove_file(root.join(E_RECORD)).unwrap();
+                if !matches!(keep, "node" | "already-held") {
+                    std::fs::remove_file(root.join(X_NODE)).unwrap();
+                }
+                if matches!(keep, "node" | "neither") {
+                    write(root, A_NODE, "class: concept\n");
+                } else if keep == "different-verb" {
+                    write(root, A_NODE, &incoming_link("b.yml", "avoids"));
+                } else {
+                    write(root, A_NODE, &incoming_link("./b.yml", "asks"));
+                }
+                commit(root, "revise: integrate selected changes");
+                let audits = audit_repo(root, &[]);
+                let survives = matches!(keep, "node" | "edge");
+                assert_eq!(
+                    audits.len(),
+                    usize::from(survives),
+                    "{keep} reverse={reverse}: {audits:?}"
+                );
+                if survives {
+                    assert_eq!(audits[0].introduced.len(), 1);
+                    assert_eq!(audits[0].introduced[0].edge.is_some(), keep == "edge");
+                    assert_eq!(unheld(&audits).violations.len(), 1);
+                }
+                write(root, E_RECORD, &text);
+                commit(root, "revise: supply the record");
+                let expected = if survives { settled } else { full_head(root) };
+                assert_eq!(adding_commits(root).unwrap().get(E_RECORD), Some(&expected));
+                assert_eq!(
+                    run(root).resolution_scope_unheld.violations.len(),
+                    usize::from(survives)
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn omitted_record_keeps_a_nested_split_settlement_through_an_octopus_merge() {
+        let (tmp, tip) = repo();
+        let root = tmp.path();
+        let nested = root.join("nested");
+        git(root, &["switch", "-c", "side"]);
+        write(&nested, X_NODE, X_TEXT);
+        write(&nested, Y_NODE, X_TEXT);
+        commit(root, "resolve: e");
+        let settled = full_head(root);
+        write(
+            &nested,
+            E_RECORD,
+            &record(&[format!("ma/one@{tip}")], "Nothing."),
+        );
+        commit(root, "revise: record");
+        git(root, &["switch", "-c", "third", "main"]);
+        write(&nested, Y_NODE, X_TEXT);
+        commit(root, "establish: y independently");
+        git(root, &["switch", "main"]);
+        git(
+            root,
+            &[
+                "merge",
+                "--no-ff",
+                "--no-commit",
+                "-s",
+                "ours",
+                "side",
+                "third",
+            ],
+        );
+        write(&nested, X_NODE, X_TEXT);
+        write(&nested, Y_NODE, X_TEXT);
+        commit(root, "resolve: integrate");
+        assert_eq!(
+            adding_commits(&nested).unwrap().get(E_RECORD),
+            Some(&settled)
+        );
+        let audits = audit_repo(&nested, &[]);
+        assert_eq!(audits.len(), 1, "{audits:?}");
+        assert_eq!(audits[0].introduced.len(), 1);
+        assert_eq!(audits[0].introduced[0].node, "concept/x");
     }
 
     #[test]
