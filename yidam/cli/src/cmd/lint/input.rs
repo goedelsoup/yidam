@@ -851,7 +851,8 @@ impl<'a> Input<'a> {
     /// that standing to the ones its own endpoints declare (#858), which is why the claim
     /// fields go in — a node's standing is a property its class declared `type: claim`. The
     /// fourth resolves what an edge's `source:` names against the catalog and the decision
-    /// log (#1067), which is why those go in too.
+    /// log (#1067), which is why those go in too. The fifth asks whether the record it names was
+    /// replaced (#3312).
     pub(crate) fn edge_claim_checks(&self) -> &edge_claims::Checks {
         self.edge_claim_checks.get_or_init(|| {
             edge_claims::checks(

@@ -89,8 +89,36 @@ pub const DECISION_UNCITED: CheckSpec = CheckSpec {
          only by listing the directory. It may be a record of the tooling rather than \
          of the knowledge, which is fine, or a decision whose consequence was never written \
          where it applies. Name it, as `decisions/<stem>`, from the node, page or code it \
-         shaped. A REGEN block a generator wrote does not count.",
+         shaped. A REGEN block a generator wrote does not count. \
+         \
+         Records `yidam backfill` wrote are one finding with a count, on the directory. They are \
+         one for each commit and nobody has said yet that any of them is a decision, so naming \
+         each would hide the records a person wrote. One leaves the count when something refers \
+         to it, and is named like any other once a person has added a field to it.",
 };
+
+/// What the count of backfilled records stands on: the directory that holds them.
+///
+/// Not one of the records, because the next record backfill writes may sort before it, and the
+/// finding would then have moved. Not the log beside them, which a corpus may not have. A
+/// directory is no file, so SARIF carries the finding as a notification and GitHub puts it on
+/// no file, as both do for a finding about a commit.
+const DECISIONS: &str = ".yidam/decisions";
+
+fn backfilled(count: usize) -> Violation {
+    let (records, are, they) = match count {
+        1 => ("record", "is", "it"),
+        _ => ("records", "are", "them"),
+    };
+    Violation::new(
+        DECISIONS,
+        format!(
+            "{count} {records} that `yidam backfill` wrote {are} referred to by nothing, and \
+             nobody has added to {they}. Each is a commit, and not yet a decision: give the ones \
+             that were decisions a `rationale:`, and name them from what they shaped"
+        ),
+    )
+}
 
 /// Decision records nothing refers to.
 ///
@@ -113,6 +141,10 @@ pub const DECISION_UNCITED: CheckSpec = CheckSpec {
 /// thirteen derived corpora it reported 61 of 346 records, and a file in the same repository
 /// named 32 of those 61 by path. A crate's README citing the decision it implements is the
 /// consequence written where it applies, which is what this check asks for.
+///
+/// A record `yidam backfill` wrote and nobody has added to is counted and not named (#3114). See
+/// [`crate::cmd::backfill::is_untouched`] for which those are. The count comes last, so that the
+/// records a person wrote are what a reader meets first.
 pub fn decision_uncited(
     decisions: &[DecisionRecord],
     nodes: &[Node],
@@ -188,17 +220,22 @@ pub fn decision_uncited(
         }
     }
 
-    let violations = decisions
+    let (raw, written): (Vec<&DecisionRecord>, Vec<&DecisionRecord>) = decisions
         .iter()
         .zip(&cited)
         .filter(|(_, c)| !**c)
-        .map(|(d, _)| {
+        .map(|(d, _)| d)
+        .partition(|d| crate::cmd::backfill::is_untouched(d));
+    let violations = written
+        .into_iter()
+        .map(|d| {
             Violation::new(
                 &d.rel,
                 "no file in the repository names this record, rests an edge on it, or \
                  supersedes it",
             )
         })
+        .chain((!raw.is_empty()).then(|| backfilled(raw.len())))
         .collect();
     Check::new(&DECISION_UNCITED, violations)
 }
@@ -590,6 +627,56 @@ mod tests {
         let decisions = vec![decision("a", "id: a\nsupersedes: a\n")];
         let check = decision_uncited(&decisions, &[], &[], &[]);
         assert_eq!(uncited(&check), vec![A]);
+    }
+
+    /// A record as `backfill` writes one, for the commit `hash`.
+    fn raw(hash: &str, more: &str) -> DecisionRecord {
+        let id = format!("{}-a-claim", &hash[..8]);
+        let yaml = format!(
+            "id: {id}\nsummary: 'establish: a claim'\nverb: establish\nauthor: A\n\
+             date: 2026-01-02T03:04:05Z\ncommit: {hash}\n{more}"
+        );
+        decision(&id, &yaml)
+    }
+
+    fn hash(n: u32) -> String {
+        format!("{n:08x}{}", "ab".repeat(16))
+    }
+
+    /// One finding for all of them, on a place that no later record can move, and a person's
+    /// record still by its own name.
+    #[test]
+    fn backfilled_records_are_one_count_and_a_persons_record_is_named() {
+        let of = |n: u32| {
+            // Higher hashes first, so each record added sorts before the ones there.
+            let mut all: Vec<_> = (0..n).map(|i| raw(&hash(900 - i), "")).rev().collect();
+            all.push(decision("a", "id: a\n"));
+            decision_uncited(&all, &[], &[], &[])
+        };
+        for n in [1, 2, 300] {
+            let check = of(n);
+            assert_eq!(uncited(&check), vec![A, ".yidam/decisions"], "{n}");
+            let said = &check.violations[1].detail;
+            assert!(said.starts_with(&format!("{n} record")), "{said}");
+        }
+        assert_eq!(uncited(&of(0)), vec![A]);
+    }
+
+    /// A count is of what nothing refers to, and a record somebody gave a reason is theirs.
+    #[test]
+    fn a_cited_or_curated_backfilled_record_is_not_counted() {
+        let all = [
+            raw(&hash(1), ""),
+            raw(&hash(2), ""),
+            raw(&hash(3), "rationale: The gauge moved.\n"),
+        ];
+        let text = format!("See decisions/{}.\n", all[0].id());
+        let check = decision_uncited(&all, &[], &[], &texts(&[("README.md", &text)]));
+        assert_eq!(
+            uncited(&check),
+            vec![all[2].rel.as_str(), ".yidam/decisions"]
+        );
+        assert!(check.violations[1].detail.starts_with("1 record that"));
     }
 
     /// The field was untyped so a shape nobody anticipated is not a parse failure.

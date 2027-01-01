@@ -268,6 +268,7 @@ addressed by its triple, rather than promoting the node that authors it. The MCP
 | `edge-untagged` | an empirical edge declaring no standing, or one spelling none | no — Warn, and only where the corpus asked |
 | `edge-standing-unheld` | an edge asserting a standing **stronger** than one its endpoints declare | no — Warn |
 | `edge-source-unresolved` | an edge whose `source:` names no catalog entry and no decision record | yes — Error |
+| `source-decision-superseded` | a `source:` naming a decision record that a later record replaces | no — Warn |
 
 The first needs no declaration: writing `claim_tag: verified` is itself the opt-in. The second
 cannot be, so it runs only where the corpus says so, once, for the whole graph:

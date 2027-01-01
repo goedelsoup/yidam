@@ -387,6 +387,14 @@
       "violations": []
     },
     {
+      "id": "source-decision-superseded",
+      "title": "A `source:` names a decision record that another record supersedes",
+      "severity": "warn",
+      "rationale": "<RATIONALE>",
+      "escalation_eligible": false,
+      "violations": []
+    },
+    {
       "id": "external-citation-unresolved",
       "title": "Citation into a dependency that is not there",
       "severity": "error",
@@ -756,6 +764,14 @@
       "id": "catalog-uncited",
       "title": "Registered source nothing draws from",
       "severity": "info",
+      "rationale": "<RATIONALE>",
+      "escalation_eligible": false,
+      "violations": []
+    },
+    {
+      "id": "supersedes-unresolved",
+      "title": "A `supersedes:` that names no decision record",
+      "severity": "warn",
       "rationale": "<RATIONALE>",
       "escalation_eligible": false,
       "violations": []

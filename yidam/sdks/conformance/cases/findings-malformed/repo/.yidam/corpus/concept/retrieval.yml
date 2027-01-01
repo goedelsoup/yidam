@@ -1,6 +1,6 @@
 class: concept
 label: Retrieval
-description: Finding a node without walking to it.
+description: Finding a node without walking to it, from either gauge that decisions/two-gauges allows.
 links:
   - target: ../concept/traversal.yml
     relationship: relates-to

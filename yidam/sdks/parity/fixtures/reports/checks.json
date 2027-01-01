@@ -5,7 +5,7 @@
   },
   {
     "id": "findings-malformed",
-    "rationale": "The `yidam:` block is where `yidam propose` records the questions it has opened, and a block the parser rejects was read as no findings at all — so one entry missing its `check:` lost every finding on the document and nothing said so. What follows is not a gap in a report: a document with no readable block looks like a document with nothing outstanding, so `propose` opens every finding on it again with a fresh `opened_at`, and the ids an author has already closed come back. The file itself parses — unknown top-level keys are carried, so neither the instance nor the catalog entry reports a parse failure — which is why this is reported apart from `malformed-yaml`. Nothing but `propose` writes under this key, so a block of the wrong shape is never something a corpus chose."
+    "rationale": "The `yidam:` block is where `yidam propose` records the questions it has opened, and a block the parser rejects was read as no findings at all — so one entry missing its `check:` lost every finding on the document and nothing said so. What follows is not a gap in a report: a document with no readable block looks like a document with nothing outstanding, so `propose` opens every finding on it again with a fresh `opened_at`, and the ids an author has already closed come back. The file itself parses — unknown top-level keys are carried, so no instance, class, catalog entry or decision record reports a parse failure — which is why this is reported apart from `malformed-yaml`. Nothing but `propose` writes under this key, so a block of the wrong shape is never something a corpus chose."
   },
   {
     "id": "missing-class",
@@ -150,6 +150,10 @@
   {
     "id": "entry-source-unresolved",
     "rationale": "An entry of a `list` whose record declares a `claim` field carries its own standing, and a standing rests on a source. Its `source` is resolved as a link's `source:` is: a catalog entry by its file stem or by a path from the node, or a decision record by its `id:`. A name that resolves to nothing cites nothing, whatever standing sits beside it. A blank `source` is not checked, and a list whose record declares no `claim` field is not read at all (RFC-0050)."
+  },
+  {
+    "id": "source-decision-superseded",
+    "rationale": "A decision record is replaced and never rewritten: the later record names it in `supersedes:`. An edge, or an entry of an evidenced list, that names the earlier one in `source:` still resolves, so `edge-source-unresolved` passes it, and the ruling it rests on may no longer stand. Read the later record. Where it replaces what the claim rests on, name it in `source:` instead, and check that the claim still holds. Warn, and the finding does not say that the edge is wrong. One record may replace a part of another, and `supersedes:` cannot say which part, so only the author knows whether the part this rests on went with it. A name is read as `edge-source-unresolved` reads it: a decision record before a catalog entry, by `id:` or by file name."
   },
   {
     "id": "external-citation-unresolved",
@@ -328,8 +332,12 @@
     "rationale": "A catalog entry describes a source, not knowledge, so an uncited one is not an error. It is either a source registered ahead of the extraction that will use it, or a claim resting on evidence that never became a node. The two look identical from here and are worth telling apart — which is what `obtained: false` declares. Entries that have said they are the former are not reported."
   },
   {
+    "id": "supersedes-unresolved",
+    "rationale": "`supersedes:` is how a decision record says that an earlier one no longer stands. A name that reaches no record replaces nothing: the earlier record goes on standing, and `source-decision-superseded` says nothing of an edge that rests on it. Name the record by its `id:` or by its file name without the extension. A record written before this corpus kept its decisions here has no name to give, and belongs in the prose. Warn, because the record still says what was decided, and nothing that reads the corpus is wrong about anything but what it replaced. An empty list and a blank value name nothing and are not reported."
+  },
+  {
     "id": "decision-uncited",
-    "rationale": "A decision record says why the corpus is shaped as it is. One that no file, edge or later record refers to cannot be reached by a reader of the corpus: it is found only by listing the directory. It may be a record of the tooling rather than of the knowledge, which is fine, or a decision whose consequence was never written where it applies. Name it, as `decisions/<stem>`, from the node, page or code it shaped. A REGEN block a generator wrote does not count."
+    "rationale": "A decision record says why the corpus is shaped as it is. One that no file, edge or later record refers to cannot be reached by a reader of the corpus: it is found only by listing the directory. It may be a record of the tooling rather than of the knowledge, which is fine, or a decision whose consequence was never written where it applies. Name it, as `decisions/<stem>`, from the node, page or code it shaped. A REGEN block a generator wrote does not count. Records `yidam backfill` wrote are one finding with a count, on the directory. They are one for each commit and nobody has said yet that any of them is a decision, so naming each would hide the records a person wrote. One leaves the count when something refers to it, and is named like any other once a person has added a field to it."
   },
   {
     "id": "source-unregistered",

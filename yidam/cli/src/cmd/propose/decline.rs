@@ -211,6 +211,7 @@ mod tests {
             path: rel.clone().into(),
             rel,
             decision: yidam_core::yaml::from_str(yaml).unwrap(),
+            text: yaml.to_string(),
             malformed: None,
         }
     }

@@ -22,6 +22,55 @@ struct BackfilledDecision {
     context: Option<String>,
 }
 
+/// How much of a commit's hash a record's `id:` and file name begin with.
+const SHORT: usize = 8;
+
+fn short(hash: &str) -> &str {
+    &hash[..hash.len().min(SHORT)]
+}
+
+/// The fields of [`BackfilledDecision`] that every record has and no other writer of a decision
+/// record uses together.
+const FROM_THE_COMMIT: [&str; 4] = ["verb", "author", "date", "commit"];
+
+/// The keys a record can have that nobody has added to. `yidam:` is where `propose` writes, which
+/// is this tool again and not a person.
+const WRITTEN: [&str; 4] = ["id", "summary", "context", crate::findings::CONTAINER];
+
+/// Whether `record` is as [`backfill_history`] wrote it, which is what `decision-uncited` counts
+/// in one line and not by name (#3114).
+///
+/// Two things are asked. This command wrote it: it has the four fields read off a commit, and its
+/// `id:` begins with that commit's short hash. And no person has added to it: it has no key this
+/// command does not write. A record somebody gave a `rationale:` is theirs, and is named.
+///
+/// **An edit inside a field cannot be seen here.** A `summary:` in better words still reads as the
+/// commit's. Telling the two apart takes the commit, and this runs on every `lint`.
+///
+/// The `id:` is looked at first. It settles nearly every record, and the rest is a second parse.
+pub(crate) fn is_untouched(record: &crate::corpus::DecisionRecord) -> bool {
+    let hashed = |id: &str| {
+        id.split_once('-').is_some_and(|(head, _)| {
+            head.len() == SHORT && head.bytes().all(|b| b.is_ascii_hexdigit())
+        })
+    };
+    let Some(id) = record.decision.id.as_deref().filter(|id| hashed(id)) else {
+        return false;
+    };
+    let Ok(keys) = yidam_core::yaml::from_str::<yidam_core::yaml::Mapping>(&record.text) else {
+        return false;
+    };
+    let text = |key: &str| keys.get(key).and_then(yidam_core::yaml::Value::as_str);
+    FROM_THE_COMMIT.iter().all(|key| text(key).is_some())
+        && text("commit")
+            .and_then(|hash| hash.get(..SHORT))
+            .is_some_and(|head| id.starts_with(head))
+        && keys.iter().all(|(key, _)| {
+            key.as_str()
+                .is_some_and(|k| FROM_THE_COMMIT.contains(&k) || WRITTEN.contains(&k))
+        })
+}
+
 /// Why a commit gets no record.
 #[derive(Debug, PartialEq, Clone, Copy)]
 enum Skip {
@@ -133,7 +182,7 @@ pub fn backfill_history(target: &Path, since_ref: Option<&str>) -> Result<()> {
 
     for c in &commits {
         let event = classify_commit(&c.hash, &c.subject);
-        let short = &c.hash[..c.hash.len().min(8)];
+        let short = short(&c.hash);
         // `classify_commit` still has the first word on an unscoped operational verb, so the
         // two cannot disagree about one.
         let left_out = match event.kind {
@@ -348,6 +397,47 @@ mod tests {
                 message,
             ],
         );
+    }
+
+    /// The records this command writes are the records [`is_untouched`] knows, with a commit body
+    /// and without one. A key added to [`BackfilledDecision`] and not to that function fails here.
+    #[test]
+    fn a_record_is_known_until_a_person_adds_to_it() {
+        let (_tmp, root) = init_repo();
+        commit(&root, "a.txt", "establish: a claim");
+        commit(
+            &root,
+            "b.txt",
+            "revise: a claim\n\nIt was wrong: see the gauge.",
+        );
+        backfill_history(&root, None).unwrap();
+
+        let dir = root.join(".yidam").join("decisions");
+        let records = crate::corpus::load_decisions(&root, &dir);
+        assert_eq!(records.len(), 2);
+        assert!(records.iter().all(is_untouched));
+        assert!(records.iter().any(|r| r.text.contains("context:")));
+
+        let with = |text: String| {
+            let r = &records[0];
+            is_untouched(&crate::corpus::DecisionRecord::parse(
+                r.path.clone(),
+                r.rel.clone(),
+                &text,
+            ))
+        };
+        let text = &records[0].text;
+        let id = records[0].id();
+        // A question `propose` wrote is not a person's work on the record.
+        assert!(with(format!("{text}yidam:\n  findings: []\n")));
+        assert!(with(
+            text.replace("establish: a claim", "establish: a better claim")
+        ));
+        assert!(!with(format!("{text}rationale: The gauge moved.\n")));
+        assert!(!with(text.replace("author: ", "by: ")));
+        assert!(!with(text.replace(&id, "a-claim")));
+        // Somebody else's record of the same shape: the `id:` is not the commit's.
+        assert!(!with(text.replace(&id, "0123abcd-a-claim")));
     }
 
     /// A scope does not change what a commit did (#3113).

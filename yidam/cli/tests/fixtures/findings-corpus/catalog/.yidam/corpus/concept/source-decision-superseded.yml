@@ -1,0 +1,8 @@
+class: concept
+label: Source decision superseded
+description: Authors one edge whose source is a decision record that a later record replaces.
+links:
+  - target: ../concept/retrieval.yml
+    relationship: relates-to
+    claim_tag: inference
+    source: walk-width

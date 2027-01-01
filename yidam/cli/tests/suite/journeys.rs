@@ -904,8 +904,12 @@ fn journey_full_a_new_repository_and_an_existing_one_are_bootstrapped() {
     // The backfilled records are all a repository has, and nothing yet rests on them.
     let r = j.yidam_in(&own, &["lint"]);
     j.expect(
-        r.code == 0 && r.said().contains("decision-uncited") && r.said().contains("3 finding(s)"),
-        "lint reports the three records nothing cites, as information and not as a failure",
+        r.code == 0
+            && r.said().contains("decision-uncited")
+            && r.said()
+                .contains(".yidam/decisions: 3 records that `yidam backfill` wrote"),
+        "lint counts the three records nothing cites in one line, as information and not as a \
+         failure",
     );
     let records = j.act("list the backfilled records", |_| {
         let mut names: Vec<String> = std::fs::read_dir(own.join(".yidam/decisions"))
@@ -944,7 +948,8 @@ fn journey_full_a_new_repository_and_an_existing_one_are_bootstrapped() {
     j.yidam_in(&own, &["graph-check"]);
     let r = j.yidam_in(&own, &["lint"]);
     j.expect(
-        r.said().contains("decision-uncited") && r.said().contains("1 finding(s)"),
+        r.said()
+            .contains(".yidam/decisions: 1 record that `yidam backfill` wrote"),
         "two records are now cited, and the third is still the only one nothing rests on",
     );
     j.expect(

@@ -1,0 +1,5 @@
+id: two-gauges
+summary: A walk may start at either gauge.
+yidam:
+  findings:
+    - id: 2b8d04f6a1c7
