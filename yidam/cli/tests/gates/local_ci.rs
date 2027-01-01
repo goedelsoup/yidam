@@ -68,6 +68,10 @@ const EXCLUDED_JOBS: &[(&str, &str)] = &[
         "downloads the last release's binary to replay its receipts",
     ),
     (
+        "record-compat",
+        "downloads the last release's binary to read and write each committed record",
+    ),
+    (
         "cross",
         "needs an apt-installed aarch64 cross-linker and a Linux target",
     ),

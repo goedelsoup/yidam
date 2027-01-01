@@ -72,10 +72,16 @@ the feature-gated compile check and the feature-gated tests. A gate fails when a
 **Check it by exit code**, not by reading the output: a task that fails mid-pipeline still
 prints a lot of green.
 
-Five jobs are left out because mise does not install what they need. `verify` needs Lean and
-Dafny, `semver` needs the published crate, `receipt-compat` needs the last release,
+Six jobs are left out because mise does not install what they need. `verify` needs Lean and
+Dafny, `semver` needs the published crate, `receipt-compat` and `record-compat` need a released CLI,
 `cross` needs a cross-linker and `quality` needs the other jobs' CI artifacts. The npm-backed tasks
 install their packages on first run, so nothing has to be installed by hand.
+
+Run `mise run record-compat` after a change to a file yidam commits. It downloads the last released
+CLI, and each of the two binaries reads and rewrites every record the other wrote. It fails where
+one is lost, or where the release now refuses a file it used to read. If you meant that, add a line
+to `EXPECTED` in `yidam/cli/tests/suite/record_compat.rs` that says why. A new committed file format
+needs an entry in the same test.
 
 `mise run ci` is the wrong size between two edits. `mise run ci-fast` is the smaller pass:
 format, lint and tests for the harness, the CLI and the domain crates. For the CLI suite alone,

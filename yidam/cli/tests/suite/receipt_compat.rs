@@ -25,24 +25,11 @@
 
 use crate::common;
 
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::process::Command;
 
 use common::git::out as git;
-use common::Example;
-
-fn previous() -> PathBuf {
-    let bin = std::env::var_os("YIDAM_PREVIOUS_BIN").unwrap_or_else(|| {
-        panic!(
-            "YIDAM_PREVIOUS_BIN is not set. Run `mise run receipt-compat`, which downloads the \
-             last released CLI and sets it; this test does not skip, because a compatibility \
-             check that compared nothing would pass"
-        )
-    });
-    let bin = PathBuf::from(bin);
-    assert!(bin.is_file(), "{} is not a file", bin.display());
-    bin
-}
+use common::{released_cli, Example};
 
 fn run(bin: &Path, root: &Path, args: &[&str]) -> (String, String, i32) {
     output(Command::new(bin), root, args)
@@ -84,19 +71,7 @@ fn head(root: &Path) -> String {
 #[test]
 #[ignore = "runs the released CLI: `mise run receipt-compat` downloads it"]
 fn a_format_2_receipt_is_re_recorded_once_and_the_released_cli_reruns_a_format_3_one() {
-    let prev = previous();
-    let (version, _, code) = run(&prev, Path::new("."), &["--version"]);
-    assert_eq!(code, 0);
-    if let Ok(want) = std::env::var("YIDAM_PREVIOUS_VERSION") {
-        // A tag or a bare version, as `scripts/receipt-compat.sh` takes it.
-        let want = want.trim();
-        let want = want.strip_prefix("cli/").unwrap_or(want);
-        let want = want.strip_prefix('v').unwrap_or(want);
-        assert!(
-            version.contains(want),
-            "YIDAM_PREVIOUS_BIN is {version:?}, not {want}"
-        );
-    }
+    let (prev, _) = released_cli("receipt-compat");
 
     // The released CLI runs the corpus, and commits format-2 receipts.
     // Argv steps only: the released CLI may have no typed arm, whatever this build has (#2834).

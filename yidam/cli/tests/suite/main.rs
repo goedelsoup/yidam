@@ -167,6 +167,7 @@ mod quotation_undecided;
 mod re_vendor_pin;
 mod reading_surface;
 mod receipt_compat;
+mod record_compat;
 mod recovery_journeys;
 mod regen_check;
 mod regen_resolve;
