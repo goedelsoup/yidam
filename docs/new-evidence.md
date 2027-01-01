@@ -120,8 +120,8 @@ Also check prose and evaluation files for assumptions that have no explicit link
 <summary>Why can a stale conclusion survive two green clocks?</summary>
 
 The [superseded clock](../yidam/cli/src/cmd/due.rs) counts direct citations
-and uses a later commit touching the node as evidence of review. Even a
-wording edit can clear it. At `gage-revised` the gage has changed, but Low flow
+and takes a later commit to the node as evidence of review. A `fix:` does not
+count. A wording edit committed as `revise:` still clears it. At `gage-revised` the gage has changed, but Low flow
 still tells the reader to compare two periods. No automatic cascade rewrites it.
 
 A corpus can ask for the next link by naming relationships in

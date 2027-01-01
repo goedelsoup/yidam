@@ -287,6 +287,32 @@ pub(crate) fn reverted_subject(subject: &str) -> (&str, bool) {
     (inner, inner.len() != subject.len())
 }
 
+/// Whether a commit under `subject` says somebody read the nodes it changed (#3269).
+///
+/// An operational verb says the files were worked on and their claims were not, so it is no
+/// reading. `extract` is the exception: it takes a claim out of a source, which cannot be done
+/// without reading the source. Any other verb counts, and so does none, because a history that
+/// never used the vocabulary still holds readings.
+///
+/// A scope is dropped, as `backfill` drops one: `fix(corpus):` did what `fix:` did. A subject git
+/// wrapped is read by what it wraps, as `lint --commits` and `vocabulary --check` read it, so
+/// reverting a sweep is a sweep.
+pub(crate) fn is_reading(subject: &str) -> bool {
+    let mut inner = subject;
+    loop {
+        inner = match autosquash_prefix(inner) {
+            Some(marker) => &inner[marker.len()..],
+            None => match unwrap_revert(inner) {
+                Some(reverted) => reverted,
+                None => break,
+            },
+        };
+    }
+    let verb = verb_of(inner);
+    let base = split_scope(&verb).map_or(verb.as_str(), |(base, _)| base);
+    base == "extract" || !yidam_core::git::OPERATIONAL_VERBS.contains(&base)
+}
+
 /// The autosquash marker `subject` opens with, if any (#1518).
 ///
 /// `git commit --fixup`, `--squash` and `--fixup=amend:` write `fixup! `, `squash! ` and
@@ -351,6 +377,42 @@ mod tests {
         assert_eq!(
             reverted_subject("Revert the cache"),
             ("Revert the cache", false)
+        );
+    }
+
+    #[test]
+    fn a_reading_is_any_verb_but_an_operational_one_and_extract() {
+        for subject in [
+            "revise: x",
+            "extract: x",
+            "extract(feed): x",
+            "reread: x",
+            "feat(corpus): x",
+            "no verb at all",
+            "",
+            "Revert \"revise: x\"",
+            "fixup! revise: x",
+            "Revert the fix: x",
+        ] {
+            assert!(is_reading(subject), "{subject:?}");
+        }
+        for subject in [
+            "fix: x",
+            "fix(corpus): x",
+            "migrate: a → b (2 inbound link(s) rewritten)",
+            "Revert \"fix: x\"",
+            "Reapply \"Revert \"regen: x\"\"",
+            "fixup! fix: x",
+            "fixup! Revert \"fix(corpus): x\"",
+            "Revert \"squash! fix: x\"",
+        ] {
+            assert!(!is_reading(subject), "{subject:?}");
+        }
+        let counted = |v: &&&str| is_reading(&format!("{v}: x"));
+        let operational = yidam_core::git::OPERATIONAL_VERBS.iter();
+        assert_eq!(
+            operational.filter(counted).collect::<Vec<_>>(),
+            [&"extract"]
         );
     }
 

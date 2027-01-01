@@ -169,7 +169,7 @@ pub(crate) struct EntryOutcome {
     ///
     /// Every node citing the entry, and not a subset, because the version did not exist until
     /// this run: nothing can have been written against it yet. `yidam due` keeps the list after
-    /// this report is gone, and drops a node once a commit touches it.
+    /// this report is gone, and drops a node once it is read again.
     superseded: Vec<String>,
 }
 

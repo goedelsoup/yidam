@@ -890,8 +890,8 @@ fn a_new_version_inside_its_interval_is_not_yet_due() {
     assert!(c.subjects.is_empty(), "{c:?}");
 }
 
-/// A commit to the node is what discharges it — any commit, since the corpus cannot tell a
-/// re-read from a typo fix, and a pin to the new digest is one such commit.
+/// A commit to the node is what discharges it, under a verb that says somebody read it. A pin to
+/// the new digest is one such commit.
 #[test]
 fn a_commit_to_the_owed_node_discharges_it() {
     let tmp = two_versions_one_node_either_side();
@@ -1228,6 +1228,215 @@ fn a_relationship_nothing_declares_is_named_and_reads_unmeasurable() {
         "class: concept\nlabel: Concept\nedges:\n  - relationship: depend-on\n    target: concept\n",
     );
     assert_eq!(superseded(root).state, State::Ok);
+}
+
+// ── what counts as a re-read (#3269, #3075) ──────────────────────────────────
+
+/// Append a line to each node and commit them under `subject`.
+fn touch(root: &Path, day: &str, subject: &str, stems: &[&str]) {
+    for stem in stems {
+        let p = root.join(format!(".yidam/corpus/concept/{stem}.yml"));
+        let text = std::fs::read_to_string(&p).unwrap();
+        std::fs::write(&p, format!("{text}# {day}\n")).unwrap();
+    }
+    commit(root, day, subject);
+}
+
+/// `git mv` of one node, staged and not committed.
+fn mv(root: &Path, from: &str, to: &str) {
+    let at = |stem: &str| format!(".yidam/corpus/concept/{stem}.yml");
+    git(root, &["mv", &at(from), &at(to)]);
+}
+
+/// The stems of the citing nodes owed a re-read.
+fn owed(root: &Path) -> Vec<String> {
+    let c = superseded(root);
+    c.subjects
+        .iter()
+        .map(|s| {
+            let path = s.split(" — ").next().unwrap();
+            let stem = path.strip_prefix(".yidam/corpus/concept/").unwrap();
+            stem.trim_end_matches(".yml").to_string()
+        })
+        .collect()
+}
+
+/// `b` and `c` cite the gauge, which then gains a version.
+fn two_citing() -> tempfile::TempDir {
+    let tmp = repo();
+    let root = tmp.path();
+    gauge(root, &["aaaaaaaaaaaaaaaa"]);
+    claim(root, "b", "B, read against the first edition", &[GAUGE]);
+    claim(root, "c", "C, read against the first edition", &[GAUGE]);
+    commit(root, "2026-01-10", "establish: two readings");
+    gauge(root, &["aaaaaaaaaaaaaaaa", "bbbbbbbbbbbbbbbb"]);
+    commit(root, "2026-02-01", "refresh: gauge changed");
+    config(root, "[due]\nsuperseded_after = 14\n");
+    tmp
+}
+
+#[test]
+fn the_verb_decides_whether_a_commit_is_a_re_read() {
+    let tmp = two_citing();
+    let root = tmp.path();
+    for subject in [
+        "fix: a trailing line on every node",
+        "regen: the blocks",
+        "fix(corpus): a trailing line on every node",
+        "Revert \"fix: a trailing line on every node\"",
+        "fixup! fix: a trailing line on every node",
+    ] {
+        touch(root, "2026-02-03", subject, &["b", "c"]);
+        assert_eq!(owed(root), ["b", "c"], "{subject}");
+    }
+    touch(
+        root,
+        "2026-02-04",
+        "revise: b, against the new gauge",
+        &["b"],
+    );
+    assert_eq!(owed(root), ["c"]);
+    // A sweep after the re-read does not undo it.
+    touch(root, "2026-02-05", "fix: a trailing line", &["b"]);
+    assert_eq!(owed(root), ["c"]);
+}
+
+#[test]
+fn extract_and_a_verb_nobody_listed_are_re_reads() {
+    for subject in [
+        "extract: c, from the new gauge",
+        "extract(gauge): c",
+        "reread: c",
+        "read c against the new gauge",
+        "feat(corpus): c",
+    ] {
+        let tmp = two_citing();
+        let root = tmp.path();
+        touch(root, "2026-02-03", subject, &["c"]);
+        assert_eq!(owed(root), ["b"], "{subject}");
+    }
+}
+
+/// Whoever wrote it had the new version in front of them, whatever they called the commit.
+#[test]
+fn a_node_added_after_the_version_is_read_whatever_the_verb() {
+    let tmp = two_citing();
+    let root = tmp.path();
+    claim(root, "new", "New", &[GAUGE]);
+    commit(root, "2026-02-03", "scaffold: a node");
+    assert_eq!(owed(root), ["b", "c"]);
+}
+
+#[test]
+fn a_rename_is_followed_and_is_not_itself_a_re_read() {
+    let tmp = two_citing();
+    let root = tmp.path();
+    mv(root, "b", "b2");
+    commit(root, "2026-02-03", "migrate: b to b2");
+    assert_eq!(owed(root), ["b2", "c"]);
+    // Again, this time with an edit in the same commit.
+    mv(root, "b2", "b3");
+    touch(root, "2026-02-04", "migrate: b2 to b3", &["b3"]);
+    assert_eq!(owed(root), ["b3", "c"]);
+    touch(root, "2026-02-05", "revise: b3, read again", &["b3"]);
+    assert_eq!(owed(root), ["c"]);
+}
+
+#[test]
+fn a_node_re_read_and_then_renamed_twice_stays_discharged() {
+    let tmp = two_citing();
+    let root = tmp.path();
+    touch(root, "2026-02-03", "revise: b, read again", &["b"]);
+    for (from, to) in [("b", "b2"), ("b2", "b3")] {
+        mv(root, from, to);
+        commit(root, "2026-02-04", "migrate: b moves");
+        assert_eq!(owed(root), ["c"], "{to}");
+    }
+    // And back to the name it started with.
+    mv(root, "b3", "b");
+    commit(root, "2026-02-05", "migrate: b moves back");
+    assert_eq!(owed(root), ["c"]);
+}
+
+/// The re-read under a name belongs to the node that had the name then.
+#[test]
+fn a_name_used_again_lends_nothing_to_or_from_the_node_that_left_it() {
+    let tmp = two_citing();
+    let root = tmp.path();
+    // `b` leaves, unread, and a new node takes its name and is revised.
+    mv(root, "b", "b2");
+    commit(root, "2026-02-03", "migrate: b to b2");
+    claim(root, "b", "Another claim entirely", &[GAUGE]);
+    commit(root, "2026-02-04", "establish: another b");
+    touch(root, "2026-02-05", "revise: the other b", &["b"]);
+    assert_eq!(owed(root), ["b2", "c"]);
+
+    // The other way: `b` was read, and the unread `c` then moves onto its name.
+    mv(root, "b", "gone");
+    commit(root, "2026-02-06", "migrate: b to gone");
+    mv(root, "c", "b");
+    commit(root, "2026-02-07", "migrate: c to b");
+    assert_eq!(owed(root), ["b", "b2"]);
+}
+
+/// A branch renames the node while the trunk reads it again under the old name.
+#[test]
+fn a_rename_merged_in_later_finds_the_re_read_under_the_old_name() {
+    for read_again in [true, false] {
+        let tmp = two_citing();
+        let root = tmp.path();
+        git(root, &["add", "-A"]);
+        commit(root, "2026-02-02", "decide: an interval");
+        git(root, &["checkout", "-q", "-b", "moves"]);
+        mv(root, "b", "b2");
+        commit(root, "2026-02-03", "migrate: b to b2");
+        git(root, &["checkout", "-q", "main"]);
+        let subject = match read_again {
+            true => "revise: b, read again",
+            false => "fix: a trailing line",
+        };
+        touch(root, "2026-02-04", subject, &["b"]);
+        git(root, &["merge", "-q", "--no-edit", "moves"]);
+        let want: &[&str] = if read_again { &["c"] } else { &["b2", "c"] };
+        assert_eq!(owed(root), want, "{subject}");
+    }
+}
+
+/// One link on, both ends are held to the same rule.
+#[test]
+fn a_sweep_or_a_rename_discharges_nothing_one_link_on() {
+    let tmp = a_conclusion_two_links_out();
+    let root = tmp.path();
+    revise(root, "2026-02-05", &["b", "c"]);
+    touch(root, "2026-02-06", "fix: a trailing line", &["d", "f"]);
+    assert_eq!(paths(&superseded(root)), ["b>d", "b>d>f"]);
+
+    revise(root, "2026-02-07", &["d", "f"]);
+    assert_eq!(superseded(root).state, State::Ok);
+    // A sweep over the citing nodes is not a new reading of them for `d` to come after.
+    touch(root, "2026-02-08", "fix: a trailing line", &["b", "c"]);
+    assert_eq!(superseded(root).state, State::Ok);
+
+    // `b` and `d` move. Each was read, and the reads are under the old names.
+    mv(root, "b", "b2");
+    mv(root, "d", "d2");
+    let links = [("b2.yml", "depends-on"), ("c.yml", "depends-on")];
+    claim(root, "d2", "D", &links);
+    claim(root, "f", "F", &[("d2.yml", "depends-on")]);
+    commit(root, "2026-02-09", "migrate: b and d move");
+    assert_eq!(superseded(root).state, State::Ok, "{:?}", superseded(root));
+}
+
+/// The citing node's re-read is what a conclusion is measured from. A sweep that comes first
+/// does not stand in for it.
+#[test]
+fn a_conclusion_read_after_a_sweep_of_the_citing_node_is_still_owed() {
+    let tmp = a_conclusion_two_links_out();
+    let root = tmp.path();
+    touch(root, "2026-02-05", "fix: a trailing line", &["b", "c"]);
+    revise(root, "2026-02-06", &["d", "f"]);
+    assert_eq!(owed(root), ["b", "c"]);
+    assert_eq!(paths(&superseded(root)), ["b>d", "b>d>f"]);
 }
 
 #[test]

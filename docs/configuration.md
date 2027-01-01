@@ -379,7 +379,7 @@ never comes due.
 | `questions_after` | An owed open question, not one marked `unanswerable` | corpus-touching commits |
 | `phases_after` | A bounded inquiry ref still missing from the baseline branch | days |
 | `index_after` | Corpus files changed since the index was built | files |
-| `superseded_after` | A node citing a source that gained a new version since the node's last commit | days |
+| `superseded_after` | A node citing a source that gained a new version since the node was last read | days |
 | `rests_on` | Not an interval: the relationships [the `superseded` clock follows](#due-rests_on) past a citing node | names |
 | `asks_after` | An open ask in `.yidam/asks/<package>/` whose `pin:` the dependency has since moved from | days |
 | `template_after` | A release the template's origin has cut past the one `.yidam.toml`'s `release` names | releases |
@@ -399,7 +399,26 @@ saying it is content for retrieval to lag its own edits by that much.
 
 `superseded_after` counts from the commit that recorded the new version, not from the node's
 last edit. A new version is a digest from a location the entry already held one from. A new
-text reading of a PDF is not one. Nor is a record whose `same_text_as:` names the record before it. Any commit touching the node discharges it.
+text reading of a PDF is not one. Nor is a record whose `same_text_as:` names the record before it.
+
+**What counts as reading a node again.** A later commit that changes the node discharges it, and
+the commit's verb decides:
+
+| The commit | Counts |
+|---|---|
+| An epistemic verb, such as `revise:` or `assess:` | yes |
+| `extract:`, which takes a claim from a source | yes |
+| A verb outside the vocabulary, or none | yes |
+| Any other operational verb, such as `fix:`, `regen:` or `migrate:` | no |
+| Any verb, where the commit adds the node | yes |
+
+A scope changes nothing: `fix(corpus):` is read as `fix:`. A revert is read by the subject it
+reverts. So a sweep that appends a blank line to every node clears none of them. To say that a
+node still holds, edit it and commit it as `revise:`.
+
+Renames are followed. `yidam rename` suggests `migrate:`, so a node that was owed is still owed
+under its new name. One that was read before the move stays discharged. Git follows a rename with
+edits while half the file is unchanged. Past that the node reads as added, and is discharged.
 
 `asks_after` counts from the commit that moved the dependency's pin in
 `.yidam/tonpa/tonpa.lock`, not from the ask's own date. That commit is when this repository
@@ -571,10 +590,10 @@ lists every node it reaches, with the path. There is no depth limit, and each no
 so a cycle ends. A node that cites the source itself is listed for that and not again here. The
 walk stays in this corpus.
 
-**What discharges a listed node.** A commit touches it with, or after, one that touched the citing
-node its path starts from. Both must come after the source's new version. A node resting on two
-citing nodes needs that for each. Any edit counts, as it does for a citing node. An empty commit
-does not, so a conclusion that still holds needs an edit that says so.
+**What discharges a listed node.** It is read again with, or after, the citing node its path starts
+from. Both must come after the source's new version. A node resting on two citing nodes needs that
+for each. [The commit's verb decides](#due), as it does for a citing node. An empty commit changes
+no node, so a conclusion that still holds needs an edit that says so.
 
 `superseded_after` sets the interval for both lists. It counts from the new version, so a long
 one can pass before the citing node is reviewed. The conclusion is then due at once.

@@ -714,9 +714,10 @@ pub struct DueConfig {
     /// classes already license, read in the direction a link is written: the node that writes
     /// `depends-on` rests on its target.
     ///
-    /// Named, the clock also lists each node resting on one that cites a changed source, until a
-    /// commit touches it at or after the one that touched the citing node. Absent, the clock looks
-    /// one link out from the source, as it always has.
+    /// Named, the clock also lists each node resting on one that cites a changed source, until it is
+    /// read again at or after the citing node was. A commit changing a node is a reading of it unless
+    /// its verb is operational; `extract` counts, and so does the commit that adds the node (#3269).
+    /// Absent, the clock looks one link out from the source, as it always has.
     ///
     /// ```toml
     /// [due]

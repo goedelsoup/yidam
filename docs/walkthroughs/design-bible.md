@@ -139,7 +139,7 @@ and `ttl_days` does not apply to a pinned read.
 
 Moving the pin does not finish the work. Once `commit:` names the new draft, the `superseded`
 clock takes over. With `superseded_after` set, it lists each node that cites the chapter and has
-not been committed since. So the debt moves from the chapter to the facts.
+not been read since. Committing the node as `revise:` clears it, and as `fix:` does not. So the debt moves from the chapter to the facts.
 
 The clock measures from the draft that was read, not from the last commit of the node. A writer
 who edits a character for another reason has not re-read chapter three, and the catalog clock

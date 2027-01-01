@@ -225,6 +225,119 @@ fn a_conclusion_resting_on_a_reviewed_citation_is_owed() {
     assert_eq!(common::run(root, &["due", "--strict"]).code, 1);
 }
 
+/// The nodes the superseded clock lists, by path, those resting on one among them.
+fn owed(root: &Path) -> Vec<String> {
+    let row = clock(root, "superseded");
+    let subjects = row["subjects"].as_array().into_iter().flatten();
+    let resting = row["dependents"].as_array().into_iter().flatten();
+    let mut out: Vec<String> = subjects
+        .map(|s| s.as_str().unwrap().split(" — ").next().unwrap().to_string())
+        .chain(resting.map(|d| d["node"].as_str().unwrap().to_string()))
+        .collect();
+    out.sort();
+    out
+}
+
+/// Commit everything in `root` under `subject`.
+fn commit(root: &Path, subject: &str, at: &str) {
+    git(root, &["add", "-A"]);
+    git_at(root, &["commit", "-q", "-m", subject], at);
+}
+
+/// #3269 over the corpus it was found on: a sweep that appends a blank line to every owed node
+/// clears none of them, and reading one of them again clears that one.
+#[test]
+fn a_sweep_over_every_owed_node_clears_none_of_them() {
+    let src = common::repo_root().join("examples/obligations");
+    let tmp = common::stage(&src, "genesis: a register of obligations");
+    let root = tmp.path();
+    let entry = root.join(".yidam/catalog/arts-grant-2026.md");
+    let text = std::fs::read_to_string(&entry).unwrap();
+    let second = format!("artifacts:\n  - sha256: {}\n", "b".repeat(64));
+    let records = text.split_once("artifacts:\n").unwrap();
+    let (held, rest) = records.1.split_once("---\n").unwrap();
+    let second = second.trim_start_matches("artifacts:\n");
+    let text = format!("{}artifacts:\n{held}{second}---\n{rest}", records.0);
+    std::fs::write(&entry, text).unwrap();
+    let config = root.join(".yidam/config.toml");
+    let text = std::fs::read_to_string(&config).unwrap();
+    std::fs::write(&config, format!("{text}\n[due]\nsuperseded_after = 0\n")).unwrap();
+    commit(root, "refresh: the signed grant", "2026-01-02T00:00:00Z");
+    let all = owed(root);
+    assert_eq!(all.len(), 4, "{all:?}");
+
+    let append = |rel: &str| {
+        let p = root.join(rel);
+        let text = std::fs::read_to_string(&p).unwrap();
+        std::fs::write(&p, format!("{text}\n")).unwrap();
+    };
+    all.iter().for_each(|rel| append(rel));
+    commit(root, "fix: a blank line", "2026-01-03T00:00:00Z");
+    assert_eq!(owed(root), all);
+
+    append(&all[0]);
+    commit(
+        root,
+        "revise: the grant, read again",
+        "2026-01-04T00:00:00Z",
+    );
+    assert_eq!(owed(root), all[1..]);
+}
+
+/// #3075: `yidam rename`, committed as it suggests. The node is still owed under its new name,
+/// and so is each node whose link the rename rewrote.
+#[test]
+fn a_renamed_node_is_owed_under_its_new_name() {
+    let tmp = versioned();
+    let root = tmp.path();
+    let corpus = root.join(".yidam/corpus/concept");
+    std::fs::write(
+        root.join(".yidam/corpus/concept.ont.yml"),
+        "class: concept\nlabel: Concept\nedges:\n  - relationship: depends-on\n    target: concept\n",
+    )
+    .unwrap();
+    // Cites the source and rests on `cites`, so the rename rewrites a link in it.
+    std::fs::write(
+        corpus.join("both.yml"),
+        "class: concept\nlabel: Both\ndescription: See [feed](../../catalog/feed.md).\n\
+         links:\n  - target: cites.yml\n    relationship: depends-on\n",
+    )
+    .unwrap();
+    // Cites nothing, and rests on `cites`.
+    std::fs::write(
+        corpus.join("rests.yml"),
+        "class: concept\nlabel: Rests\nlinks:\n  - target: cites.yml\n    relationship: depends-on\n",
+    )
+    .unwrap();
+    std::fs::write(
+        root.join(".yidam/config.toml"),
+        "[due]\nsuperseded_after = 0\nrests_on = [\"depends-on\"]\n",
+    )
+    .unwrap();
+    commit(root, "establish: two more", "2026-01-04T00:00:00Z");
+    cite_versions(root, &['a', 'b', 'c']);
+    commit(root, "refresh: the feed", "2026-01-05T00:00:00Z");
+    let at = |stems: &[&str]| -> Vec<String> {
+        let path = |s: &&str| format!(".yidam/corpus/concept/{s}.yml");
+        stems.iter().map(path).collect()
+    };
+    assert_eq!(owed(root), at(&["both", "cites", "rests"]));
+
+    let args = [
+        "rename",
+        "concept/cites",
+        "concept/moved",
+        "--format",
+        "json",
+    ];
+    let report = common::run(root, &args).ok().json();
+    let subject = report["commit_subject"].as_str().unwrap();
+    commit(root, subject, "2026-01-06T00:00:00Z");
+    let rewritten = std::fs::read_to_string(corpus.join("rests.yml")).unwrap();
+    assert!(rewritten.contains("/moved.yml"), "{rewritten}");
+    assert_eq!(owed(root), at(&["both", "moved", "rests"]), "{subject}");
+}
+
 /// While a merge is open the ages are those of the commit about to be made, and the versions
 /// are still `HEAD`'s. The two logs differ, so each is read.
 #[test]

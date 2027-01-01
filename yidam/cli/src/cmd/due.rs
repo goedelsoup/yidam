@@ -73,7 +73,7 @@
 //! | catalog | `yidam propose`, which already drafts an `open:` per expired source. |
 //! | questions | A person. Deciding a question is answered is the resolution event Article V confines to a sangha, and `propose` says so. |
 //! | phases | A person. Merging a phase, or abandoning it, is not a mechanical consequence of a finding. |
-//! | superseded | A person re-reading the source, and committing to the node; then the same for each node resting on it, where `rests_on` names how. Whether a claim survives a new edition is a judgement. |
+//! | superseded | A person re-reading the source, and committing to the node under a verb that is not operational, or `extract:`; then the same for each node resting on it, where `rests_on` names how. Whether a claim survives a new edition is a judgement. |
 //! | asks | A person reading the far side at its new pin, then marking the ask `answered` or moving its `pin:`. Whether a corpus answered a question is a reading of its text. |
 //! | coverage | A person adding an instance per missing member, or narrowing the universe. Whether a listed bill belongs in this corpus is scope, which is a judgement. |
 //! | template | A person re-vendoring with `mise run yidam-vendor-update`. A release can change the commit vocabulary or a check's severity, and whether to take it now is a judgement. |
@@ -1089,7 +1089,8 @@ fn clock_phases(rows: &[crate::cmd::phases::PhaseRow], after: Option<u32>, today
 ///
 /// Measured in days from the commit that recorded the version, and the list of what is owed
 /// is [`crate::cmd::catalog::superseded`]'s: a node citing the entry, by any of the four forms a
-/// citation takes, and untouched by any commit since.
+/// citation takes, and not read since. A commit changing the node is a reading unless its verb is
+/// operational; `extract` counts, and so does the commit that adds the node (#3269).
 ///
 /// **What this does not claim.** A new digest says the bytes changed, and nothing about
 /// whether any claim resting on them did — a feed that re-serialized its whitespace is a new
@@ -1097,7 +1098,7 @@ fn clock_phases(rows: &[crate::cmd::phases::PhaseRow], after: Option<u32>, today
 /// look, and is not wrong.
 ///
 /// **Where `rests_on` names a relationship, the nodes resting on a citing node are owed too**
-/// (#2874), until each is touched at or after it. Reading `ok` once the citing nodes were
+/// (#2874), until each is read at or after it. Reading `ok` once the citing nodes were
 /// revised was a statement about them, and the conclusion drawn from them is the one a reader
 /// acts on. With none named, the row is what it was before the key existed.
 fn clock_superseded<'a>(
@@ -1131,7 +1132,7 @@ fn clock_superseded<'a>(
         let named: Vec<String> = rests_on.iter().map(|r| format!("`{r}`")).collect();
         let _ = write!(
             measured,
-            "; {resting} node(s) rest on a citing one by {}, untouched since",
+            "; {resting} node(s) rest on a citing one by {}, not read since",
             named.join(", ")
         );
     }
@@ -1206,15 +1207,17 @@ fn clock_superseded<'a>(
     let owed = subjects.len() + dependents.len();
     let remedy = match (subjects.is_empty(), dependents.is_empty()) {
         (_, true) => {
-            "re-read the source, and commit to each node below — a commit touching it discharges it"
+            "re-read the source, and commit to each node below under a verb that is not \
+             operational, or `extract:`"
         }
         (false, false) => {
             "re-read the source, and commit to each node below that cites it; then to each that \
-             rests on one, in the same commit or a later one"
+             rests on one, in the same commit or a later one. An operational verb other than \
+             `extract:` does not count"
         }
         (true, false) => {
-            "re-read each node below against the one it rests on, and commit to it — a commit \
-             touching it discharges it"
+            "re-read each node below against the one it rests on, and commit to it under a verb \
+             that is not operational, or `extract:`"
         }
     };
     let mut clock = Clock::new(
@@ -1228,7 +1231,7 @@ fn clock_superseded<'a>(
     )
     .at(interval)
     // Not `propose`. Whether a claim survives a new edition is the judgement the version
-    // asks for, and a drafted commit touching the node would discharge the clock without
+    // asks for, and a drafted `open:` on the node would discharge the clock without
     // anybody having made it.
     .owing(owed, remedy, Actor::Person);
     clock.subjects = subjects;

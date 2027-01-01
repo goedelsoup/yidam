@@ -306,6 +306,46 @@ fn due_reads_the_same_clocks() {
     assert!(versions.contains("1 node(s) past 1 day(s)"), "{versions}");
 }
 
+/// [`inquiry`], then a sweep over `b`, a rename of it, and a re-read and a rename of a second
+/// citing node. The repository above the corpus then revises a node of the same new name.
+fn swept_and_moved(r: &Repo) {
+    inquiry(r);
+    let b = "class: concept\nlabel: B\nproperties:\n  drawn: from [s](../../catalog/source.md)\n";
+    let c = b.replace("label: B", "label: C");
+    r.write(".yidam/catalog/source.md", &source(&["a", "b", "c"]));
+    r.commit(9, "refresh: the source again");
+    r.write(".yidam/corpus/concept/b.yml", &format!("{b}\n"));
+    r.write(".yidam/corpus/concept/c.yml", &format!("{c}\n"));
+    r.commit(10, "fix: a blank line");
+    r.write(".yidam/corpus/concept/c.yml", &format!("{c}# read again\n"));
+    r.commit(11, "revise: c, against the source");
+    let corpus = r.dir.path().join(r.at).join(".yidam/corpus/concept");
+    for (from, to) in [("b.yml", "proposed.yml"), ("c.yml", "seated.yml")] {
+        std::fs::rename(corpus.join(from), corpus.join(to)).unwrap();
+    }
+    r.commit(12, "migrate: b and c move");
+    let above = r.dir.path().join(".yidam/corpus/concept/proposed.yml");
+    if !r.at.is_empty() {
+        std::fs::write(above, "class: concept\nlabel: Above, revised\n").unwrap();
+        r.commit(13, "revise: the corpus above");
+    }
+}
+
+#[test]
+fn a_re_read_is_followed_through_a_rename_in_both_layouts() {
+    for r in both(swept_and_moved) {
+        let due = r.json(&["due"]);
+        let row = clock(&due, "superseded");
+        let subjects = row["subjects"].as_array().unwrap();
+        assert_eq!(subjects.len(), 1, "{row:#}");
+        let owed = subjects[0].as_str().unwrap();
+        assert!(
+            owed.starts_with(".yidam/corpus/concept/proposed.yml"),
+            "{owed}"
+        );
+    }
+}
+
 /// A pinned file is named from the top of the repository, not from the corpus root, so the file
 /// here is above the corpus.
 fn pinned(r: &Repo) {
