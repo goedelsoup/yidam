@@ -146,15 +146,25 @@ structure StructuralLaws (g : CorpusGraph) (orders : List LinkOrder)
   classificationTotal : ClassificationTotal classify
   ordersAcyclic : IsDAG g orders
 
--- Keep the independent human judgements with each event. Adding a
--- resolution does not reinterpret an earlier one with a new review.
+-- Each event retains its own review and settlement parents. Adding a
+-- resolution cannot change what counted as an introduction earlier.
 structure ReviewedEvolution where
+  parents : List ParentSnapshot := []
   review : Review
   evolution : SanghaEvolution
 
 structure ConstitutionBase (positions : List SanghaPosition)
     (events : List ReviewedEvolution) : Prop where
-  admissible : ∀ event ∈ events, Admissible event.review positions event.evolution
+  admissible : ∀ event ∈ events,
+    Admissible event.review positions event.evolution event.parents
+
+theorem single_event_iff (positions : List SanghaPosition) (event : ReviewedEvolution) :
+    ConstitutionBase positions [event] ↔
+      Admissible event.review positions event.evolution event.parents := by
+  constructor
+  · exact fun base => base.admissible event (List.Mem.head _)
+  · intro h
+    exact ⟨by simpa using h⟩
 
 -- ── Purely additive extensions ──────────────────────────────────────────────
 
