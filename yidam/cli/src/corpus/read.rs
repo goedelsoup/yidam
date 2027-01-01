@@ -147,6 +147,11 @@ impl Corpus {
         &self.catalog_dir
     }
 
+    /// Where a `links:` target may land: this corpus, its catalog and its decision records.
+    pub fn link_bounds(&self) -> super::LinkBounds {
+        super::LinkBounds::new(&self.dir, &self.catalog_dir, &self.decisions_dir)
+    }
+
     /// Every instance file, sorted, plus the unsaved buffers that are not files yet.
     pub fn instance_paths(&self) -> &[PathBuf] {
         self.instance_paths.get_or_init(|| {

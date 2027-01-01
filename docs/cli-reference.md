@@ -172,7 +172,7 @@ Read-only, and they [exit 1](#exit-codes) on a problem — which is what makes t
 | Command | What it answers |
 |---|---|
 | `doctor` | Is this setup sound? One verdict per check, and a remedy where something is owed. `--strict` makes warnings fail. `--only <id>` reports only that check. `--remote` also asks which key exchange each S3 vault negotiates, the one question that opens a connection. See [Troubleshooting](troubleshooting.md) |
-| `graph-check` | The graph gate: orphans, broken links, missing labels. `--staged` checks the index instead of the working tree. `--format` as [`lint`](#findings-on-a-pull-request) |
+| `graph-check` | The graph gate: orphans, broken links, links that leave the corpus, missing labels. `--staged` checks the index instead of the working tree. `--format` as [`lint`](#findings-on-a-pull-request) |
 | `lint` | Check for errors outside the [lint baseline](vocabulary.md#checks-and-revisions) |
 | `index verify` | Does an embedding provider reproduce this index's contract? `--remote` reads the contract from the vector index `[index.remote]` declares |
 | `gates run` | Every gate a derived repository inherits, in one command for any CI. See [below](#the-gates-from-any-ci) |
@@ -323,7 +323,7 @@ notification and not a result, because code scanning shows no result without a l
 scanning does not list it.
 
 **Only some findings carry a line.** The rest annotate the file. `graph-check` finds a line for a
-broken link alone.
+link that is broken or leaves the corpus, and for nothing else.
 
 **GitHub keeps ten annotations of each level from one step.** Where there are more, the first
 notice says how many were kept, and so does the log. The log always lists every finding.
@@ -354,7 +354,7 @@ upload needs `if: always()`.
 | Gate | Runs | Fails when |
 |---|---|---|
 | `private-paths` | `policy gate disclose/at_rest` | A path in `.yidam/private-paths` holds material and the repository is public |
-| `graph-check` | `graph-check` | An edge is broken, or a node has no class, label or outgoing link |
+| `graph-check` | `graph-check` | An edge is broken or leaves the corpus, or a node has no class, label or outgoing link |
 | `lint` | `lint --commits` | The change adds an error the baseline does not hold |
 | `regen` | `regen --check` | A REGEN block is stale |
 

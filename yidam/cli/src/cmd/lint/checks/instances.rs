@@ -332,6 +332,64 @@ pub fn reference_not_in_the_grammar(nodes: &[Node]) -> Check {
     Check::new(&REFERENCE_NOT_IN_THE_GRAMMAR, violations)
 }
 
+pub const REFERENCE_UNRESOLVED: CheckSpec = CheckSpec {
+    id: "reference-unresolved",
+    title: "A `references:` entry naming a node that is not here",
+    severity: Severity::Warn,
+    rationale: "A `references:` entry such as `node/concept/low-flow` keeps its words when the \
+         node is renamed or deleted, and then names nothing. `reference-not-in-the-grammar` \
+         reads only how an entry is spelled. This reads whether the node is in this corpus. \
+         Write the node's present id, or remove the entry. Warn rather than Error, as that check \
+         is: a reference is a pointer for a reader and not an edge, so no traversal breaks. An \
+         entry of another kind, one that names another corpus, and one pinned to a revision are \
+         not read, because this tree does not answer for them.",
+};
+
+/// A `references:` entry of kind `node` that names no node of this corpus (#3255).
+///
+/// An entry the grammar refuses is [`reference_not_in_the_grammar`]'s and is not reported twice.
+/// **A pin is left alone**: `node/a/b@<commit>` names the node as it stood then, and one that has
+/// since been deleted is a reason to have written the pin.
+///
+/// A node answers to its id under the corpus. One in a directory below its class answers to its
+/// last two segments too, as `get_node` finds it.
+pub fn reference_unresolved(nodes: &[Node]) -> Check {
+    use yidam_core::uri::{parse_reference, reference_conforms, Kind};
+    let named: Vec<(&Node, &String, String)> = nodes
+        .iter()
+        .flat_map(|n| n.inst.references.iter().flatten().map(move |e| (n, e)))
+        .filter_map(|(n, entry)| {
+            let r = parse_reference(entry).filter(reference_conforms)?;
+            let here = r.kind == Kind::Node && r.corpus.is_none() && r.rev.is_none();
+            here.then_some((n, entry, r.path))
+        })
+        .collect();
+    // The ids are built only where an entry asks for one, and few corpora write any.
+    if named.is_empty() {
+        return Check::new(&REFERENCE_UNRESOLVED, vec![]);
+    }
+    let mut ids: HashSet<String> = HashSet::new();
+    for n in nodes {
+        let id = crate::corpus::NodeId::written(&n.rel).to_string();
+        let mut tail = id.rsplitn(3, '/');
+        if let (Some(name), Some(holding)) = (tail.next(), tail.next()) {
+            ids.insert(format!("{holding}/{name}"));
+        }
+        ids.insert(id);
+    }
+    let violations = named
+        .into_iter()
+        .filter(|(_, _, path)| !ids.contains(path))
+        .map(|(n, entry, path)| {
+            Violation::new(
+                &n.rel,
+                format!("`{entry}` under `references:` names `{path}`, and this corpus has no such node"),
+            )
+        })
+        .collect();
+    Check::new(&REFERENCE_UNRESOLVED, violations)
+}
+
 /// Why an entry is not a reference, or `None` when it is one.
 ///
 /// **Named rather than derived from `parse_reference` returning `None`.** The parser is *total* by

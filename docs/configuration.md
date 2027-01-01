@@ -1594,6 +1594,24 @@ inverse loop by construction, so never put the two in one group. See the amendme
 To ask which node comes first or last, see
 [Counting links](cli-reference.md#counting-links).
 
+**An edge's `target:` names a class of this corpus.** `edge-target-unknown-class` is an error where
+no `<class>.ont.yml` has that name. An entry with no `target:` names no class, and is fine.
+
+**One end is enough.** A class may declare an edge its own instances write, with `direction: out`.
+Or the class they link to may declare it, with `direction: in`. Here only `gage` says that concepts
+link to gages, and a concept may write the link:
+
+```yaml
+# gage.ont.yml
+edges:
+  - relationship: measured-by
+    target: concept
+    direction: in
+```
+
+An `in` entry covers links that land on its own class, and no other. That holds under every
+[`edge_policy`](../yidam/prelude/GRAPH.md#which-classes-are-source-classes-and-which-end-declares-it).
+
 **`qualifiers:` on an edge names a key its links may carry, and the values it may hold.** Call it
 a *link qualifier*. A claim's qualifier is a different thing: the scope inside an evidence tag.
 

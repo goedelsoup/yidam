@@ -228,6 +228,7 @@ fn each_case_still_shows_what_it_was_added_for() {
     // Each fails graph-check on the node, and lint names the same defect by its own id.
     for (case, check, severity) in [
         ("broken-link", "dangling-edge", "error"),
+        ("edge-leaves-the-corpus", "edge-leaves-the-corpus", "error"),
         ("missing-label", "missing-label", "warn"),
         ("unknown-class", "unknown-class", "error"),
     ] {

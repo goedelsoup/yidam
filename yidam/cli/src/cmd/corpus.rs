@@ -434,7 +434,7 @@ fn graph_check_run(root: Option<&std::path::Path>) -> Result<crate::annotate::Ru
         .chain(&data.nodes_with_issues)
     {
         for issue in &n.issues {
-            let scope = match issue.check == crate::corpus::graph_check::DANGLING_EDGE {
+            let scope = match crate::corpus::graph_check::ABOUT_LINKS.contains(&issue.check) {
                 true => SpanScope::Links,
                 false => SpanScope::Body,
             };

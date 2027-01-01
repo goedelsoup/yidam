@@ -534,6 +534,66 @@ pub fn edge_target_not_a_string(classes: &[Class]) -> Check {
     Check::new(&EDGE_TARGET_NOT_A_STRING, violations)
 }
 
+pub const EDGE_TARGET_UNKNOWN_CLASS: CheckSpec = CheckSpec {
+    id: "edge-target-unknown-class",
+    title: "Class declares an edge to a class nothing declares",
+    severity: Severity::Error,
+    rationale: "An edge's `target:` names the class at the other end, and a class is a \
+         `<class>.ont.yml` of this corpus. A name with no such file is a typo, or what a rename \
+         left behind, and no link can satisfy the entry: a link that should is reported as \
+         landing on the wrong class, at the node and not at the line that is wrong. Until an \
+         instance links by the edge, nothing else says anything. Write the class's name, add the \
+         class, or remove the entry. An absent target names no class and is not reported, and \
+         nor is an entry with a `package:`, whose class is in a dependency (RFC-0100).",
+};
+
+/// One finding per relationship and target an `edges:` entry declares to no class of `defined`
+/// (#3165). Two entries that differ only in `direction:` are one fault, and one finding.
+///
+/// **A class of an installed dependency is not known here.** No reader of `target:` looks past
+/// this corpus: `edge-target-class` compares it with the class of a node the walk found, and a
+/// link into a dependency leaves the corpus. RFC-0100 §2.2 names one with `package:`, and an
+/// entry that carries the key is passed over.
+///
+/// The entries are read from the class's text, and only where [`Class::edges`] holds a target
+/// that is not known. The typed edge holds neither the `package:` key nor whether the target was
+/// written as a string, which is `edge-target-not-a-string`'s finding.
+pub fn edge_target_unknown_class(classes: &[Class], defined: &HashSet<String>) -> Check {
+    use yidam_core::yaml::Value;
+    let unknown = |target: &str| !target.is_empty() && !defined.contains(target);
+    let mut violations = Vec::new();
+    for c in classes {
+        if c.malformed.is_some() || !c.edges.iter().any(|e| unknown(&e.target)) {
+            continue;
+        }
+        let doc: Value = yidam_core::yaml::from_str(&c.text).unwrap_or_default();
+        let Some(Value::Sequence(entries)) = doc.get("edges") else {
+            continue;
+        };
+        let mut said = HashSet::new();
+        for entry in entries {
+            let text = |key: &str| entry.get(key).and_then(Value::as_str);
+            let Some(target) = text("target").filter(|t| unknown(t)) else {
+                continue;
+            };
+            let relationship = text("relationship").unwrap_or_default();
+            let seam = entry.get("package").is_some_and(|p| !p.is_null());
+            if seam || !said.insert((relationship, target)) {
+                continue;
+            }
+            violations.push(Violation::new(
+                &c.rel,
+                format!(
+                    "`{target}` is the target of `{relationship}`, and there is no \
+                     `{target}.ont.yml` — write the name of a class this corpus declares, or add \
+                     the class"
+                ),
+            ));
+        }
+    }
+    Check::new(&EDGE_TARGET_UNKNOWN_CLASS, violations)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

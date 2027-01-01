@@ -47,6 +47,45 @@ pub fn dangling_edge(nodes: &[Node], edges: &Edges) -> Check {
     Check::new(&DANGLING_EDGE, violations).spanning_links()
 }
 
+pub const EDGE_LEAVES_THE_CORPUS: CheckSpec = CheckSpec {
+    id: "edge-leaves-the-corpus",
+    title: "Edge to a file outside the corpus",
+    severity: Severity::Error,
+    rationale: "An edge joins two nodes of one corpus, and a link may also name a class file, a \
+         catalog entry or a decision record. A target anywhere else resolves to a file, so \
+         `dangling-edge` passes it, and then nothing follows it: the file is no node here, so no query walks to it and no \
+         export carries it. It also breaks when the other directory is not checked out beside \
+         this one. Name a node of another corpus under `cites:`, which pins the commit it was \
+         read at, and any other file from prose. A target that does not exist is \
+         `dangling-edge`'s finding alone.",
+};
+
+/// An edge whose target exists, and is not in this corpus, its catalog or its decision records
+/// (#3255).
+///
+/// A node the corpus holds is inside it, whatever its path, for the reason [`dangling_edge`]
+/// gives. What is inside otherwise is [`LinkBounds::hold`]'s answer.
+pub fn edge_leaves_the_corpus(nodes: &[Node], edges: &Edges, bounds: &LinkBounds) -> Check {
+    let mut violations = Vec::new();
+    for (i, n) in nodes.iter().enumerate() {
+        for edge in edges.out(i) {
+            if edge.to.is_some() || bounds.hold(&edge.resolved) || !edge.resolved.exists() {
+                continue;
+            }
+            violations.push(Violation::new(
+                &n.rel,
+                format!(
+                    "`{}` is outside this corpus, its catalog and its decisions, so nothing \
+                     follows this edge — \
+                     cite a node of another corpus under `cites:`",
+                    edge.written_as(n).target.as_deref().unwrap_or_default()
+                ),
+            ));
+        }
+    }
+    Check::new(&EDGE_LEAVES_THE_CORPUS, violations).spanning_links()
+}
+
 pub const UNLICENSED_EDGE: CheckSpec = CheckSpec {
     id: "unlicensed-edge",
     title: "Relationship the class does not declare",
@@ -54,8 +93,10 @@ pub const UNLICENSED_EDGE: CheckSpec = CheckSpec {
     // class written before the field existed. `exhaustive` raises its own findings to
     // Error per violation, so one corpus can hold both kinds at once.
     severity: Severity::Warn,
-    rationale: "An edge is licensed by the class that authors it, and `edge_policy:` says whether \
-         that list bounds the vocabulary or describes it. `exhaustive` closes it and makes \
+    rationale:
+        "An edge is licensed by the class that authors it, or by the class it lands on with \
+         a `direction: in` entry naming the author. `edge_policy:` says whether those entries \
+         bound the author's vocabulary or describe it. `exhaustive` closes it and makes \
          anything outside an error; `characteristic` says an undeclared relationship is a \
          deliberate coinage, and none are reported. A class that has said neither is warned \
          about but not gated — a relationship in no declaration is worth seeing, because a \
@@ -73,6 +114,10 @@ struct Targets<'a> {
     /// differing only in `description:` (#2034).
     named: Vec<&'a str>,
     licensed: HashSet<&'a str>,
+    /// The classes this one says author the relationship onto it, from the receiving end
+    /// (#3169). Empty where no entry is [`crate::corpus::ClassEdge::is_received`]; `""` is any
+    /// class.
+    authors: HashSet<&'a str>,
 }
 
 /// Each class's declared edges, by class and then by relationship.
@@ -80,8 +125,8 @@ struct Targets<'a> {
 /// Read once, because a class may declare an edge for each class its nodes reach: scanning the
 /// declarations at every link made `lint` three times slower over a corpus whose largest class
 /// declares a thousand (#2685).
-fn declared_targets(classes: &[Class]) -> HashMap<&str, HashMap<&str, Targets<'_>>> {
-    classes
+fn declared_targets(classes: &[Class]) -> Declarations<'_> {
+    let by_class = classes
         .iter()
         .map(|c| {
             let mut by_relationship: HashMap<&str, Targets<'_>> = HashMap::new();
@@ -90,13 +135,59 @@ fn declared_targets(classes: &[Class]) -> HashMap<&str, HashMap<&str, Targets<'_
                 if targets.licensed.insert(&e.target) {
                     targets.named.push(&e.target);
                 }
+                if e.is_received() {
+                    targets.authors.insert(&e.target);
+                }
             }
             (c.name.as_str(), by_relationship)
         })
-        .collect()
+        .collect();
+    Declarations { classes, by_class }
 }
 
-/// One link between instances whose relationship the authoring class does not declare.
+/// What [`declared_targets`] read, asked about one link at a time.
+///
+/// **Either end may declare an edge**, and one end is enough (#3169). `only-instance-of` has
+/// always read both, and the two checks below read only the author's list. So `lint` told an
+/// author that its class declares a relationship, and then that it does not.
+struct Declarations<'a> {
+    classes: &'a [Class],
+    by_class: HashMap<&'a str, HashMap<&'a str, Targets<'a>>>,
+}
+
+impl<'a> Declarations<'a> {
+    fn on(&self, class: &str, relationship: &str) -> Option<&Targets<'a>> {
+        self.by_class.get(class)?.get(relationship)
+    }
+
+    /// Whether `landing` declares, from the receiving end, that `author` writes the relationship
+    /// onto it. It licenses a link onto `landing` and onto no other class.
+    fn received(&self, author: &str, relationship: &str, landing: &str) -> bool {
+        self.on(landing, relationship)
+            .is_some_and(|t| t.authors.contains(author) || t.authors.contains(""))
+    }
+
+    /// Every class that [`Self::received`] holds for, in the order the classes were read. Asked
+    /// only to word a finding.
+    fn receivers(&self, author: &str, relationship: &str) -> Vec<&'a str> {
+        self.classes
+            .iter()
+            .map(|c| c.name.as_str())
+            .filter(|c| self.received(author, relationship, c))
+            .collect()
+    }
+}
+
+/// Class names as a finding lists them.
+fn either_of(names: &[&str]) -> String {
+    names
+        .iter()
+        .map(|t| format!("`{t}`"))
+        .collect::<Vec<_>>()
+        .join(" or ")
+}
+
+/// One link between instances whose relationship neither end declares.
 pub(crate) struct UndeclaredLink<'a> {
     /// Index of the authoring node.
     pub node: usize,
@@ -108,7 +199,8 @@ pub(crate) struct UndeclaredLink<'a> {
     pub target: usize,
 }
 
-/// Every link between instances whose relationship the authoring class does not declare.
+/// Every link between instances whose relationship neither end declares: not the authoring class,
+/// and not the class it lands on with an entry that names the author.
 ///
 /// The predicate, and nothing about whether it is a finding. [`unlicensed_edge`] exempts a
 /// class that declares `characteristic` or no `edges:` at all, because a gate must not
@@ -130,14 +222,15 @@ pub(crate) fn undeclared_links<'a>(
         let Some(class) = by_name.get(class_of(n).as_str()).copied() else {
             continue;
         };
-        let declared = &declared[class.name.as_str()];
         for (edge, target) in edges.instance_links(i) {
             let relationship = edge
                 .written_as(n)
                 .relationship
                 .as_deref()
                 .unwrap_or_default();
-            if declared.contains_key(relationship) {
+            if declared.on(&class.name, relationship).is_some()
+                || declared.received(&class.name, relationship, &class_of(&nodes[target]))
+            {
                 continue;
             }
             found.push(UndeclaredLink {
@@ -151,7 +244,12 @@ pub(crate) fn undeclared_links<'a>(
     found
 }
 
-/// Edges between instances that the authoring class does not license.
+/// Edges between instances that neither end's class licenses.
+///
+/// **A declaration at the receiving end licenses the link under `exhaustive` too.** The policy
+/// closes the author's vocabulary to what the ontology declares for it, and either end may
+/// declare. Where the receiving end names another class, the finding says which, because
+/// `only-instance-of` will have told the author that the relationship is declared.
 ///
 /// A relationship appearing in no declaration is either a typo or a verb the corpus coined
 /// deliberately, and **the ontology is the only thing that can tell those apart**. A class
@@ -168,6 +266,8 @@ pub(crate) fn undeclared_links<'a>(
 /// nothing that the strict one was buying.
 pub fn unlicensed_edge(nodes: &[Node], edges: &Edges, classes: &[Class]) -> Check {
     let mut violations = Vec::new();
+    // Built for the first finding, and not at all over a corpus that has none.
+    let mut declared = None;
     for link in undeclared_links(nodes, edges, classes) {
         let (n, class, rel) = (&nodes[link.node], link.class, link.relationship);
         // Silence about the *edges* is still silence, exactly as before: a class with no
@@ -175,10 +275,21 @@ pub fn unlicensed_edge(nodes: &[Node], edges: &Edges, classes: &[Class]) -> Chec
         if class.edges.is_empty() || class.edge_policy == EdgePolicy::Characteristic {
             continue;
         }
+        let declared = declared.get_or_insert_with(|| declared_targets(classes));
+        let receivers = declared.receivers(&class.name, rel);
+        let elsewhere = match receivers.is_empty() {
+            true => String::new(),
+            false => format!(
+                "from `{}` is declared to target {}, and this edge lands on a {}: there it ",
+                class.name,
+                either_of(&receivers),
+                class_of(&nodes[link.target]),
+            ),
+        };
         let v = Violation::new(
             &n.rel,
             format!(
-                "`{}` is not a relationship `{}` declares{}",
+                "`{}` {elsewhere}is not a relationship `{}` declares{}",
                 if rel.is_empty() { "(none)" } else { rel },
                 class.rel,
                 match class.edge_policy {
@@ -205,7 +316,8 @@ pub const EDGE_TARGET_CLASS: CheckSpec = CheckSpec {
     rationale: "`dangling-edge` catches an edge to nothing. This catches an edge to the wrong \
          thing — which resolves, traverses, and exports, and is simply false. The class \
          names the target class for each relationship it declares; a declaration that \
-         names none licenses any target.",
+         names none licenses any target. A `direction: in` entry on the class the edge lands on \
+         licenses it too.",
 };
 
 /// Licensed edges that land on a node of the wrong class.
@@ -217,35 +329,34 @@ pub fn edge_target_class(nodes: &[Node], edges: &Edges, classes: &[Class]) -> Ch
     let declared = declared_targets(classes);
     let mut violations = Vec::new();
     for (i, n) in nodes.iter().enumerate() {
-        let Some(class) = declared.get(class_of(n).as_str()) else {
+        let author = class_of(n);
+        if !declared.by_class.contains_key(author.as_str()) {
             continue;
-        };
+        }
         for (edge, t) in edges.instance_links(i) {
             let (link, to) = (edge.written_as(n), &nodes[t]);
             let rel = link.relationship.as_deref().unwrap_or_default();
             // Several declarations may share a relationship name; any one of them licenses
             // the target. A declaration with no `target` has named no class and licenses
             // every one of them.
-            let Some(declared) = class.get(rel) else {
+            let Some(own) = declared.on(&author, rel) else {
                 continue;
             };
-            if declared.licensed.contains("") {
+            if own.licensed.contains("") {
                 continue;
             }
             let actual = class_of(to);
-            if declared.licensed.contains(actual.as_str()) {
+            if own.licensed.contains(actual.as_str()) || declared.received(&author, rel, &actual) {
                 continue;
             }
+            let mut named = own.named.clone();
+            let received = declared.receivers(&author, rel);
+            named.extend(received.iter().filter(|c| !own.licensed.contains(*c)));
             violations.push(Violation::new(
                 &n.rel,
                 format!(
                     "`{rel}` is declared to target {} and this edge lands on `{}`, a {actual}",
-                    declared
-                        .named
-                        .iter()
-                        .map(|t| format!("`{t}`"))
-                        .collect::<Vec<_>>()
-                        .join(" or "),
+                    either_of(&named),
                     link.target.as_deref().unwrap_or_default()
                 ),
             ));

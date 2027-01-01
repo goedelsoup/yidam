@@ -64,6 +64,37 @@ pub fn resolve_target(from: &Path, target: &str) -> PathBuf {
     normalize(&dir.join(crate::paths::slash_str(target)))
 }
 
+/// The directories a `links:` target may land in: this corpus, its catalog and its decision
+/// records (#3255).
+///
+/// The decision records are here because RFC-0091 §2 lets a `[verified]` claim rest on one that a
+/// `links:` entry names, and `verified-unsourced` and `decision-uncited` read that link.
+///
+/// A link into another corpus resolves to a file, so `dangling-edge` passes it. It is still not an
+/// edge: the walk never found the far file, so no query, export or count follows the link.
+///
+/// **Lexical, as every other reading of a target is.** A target that climbs out and comes back is
+/// inside, because [`resolve_target`] has already removed the `..`. A symlink is judged by where
+/// it sits and not by what it points at, so a catalog that is itself a symlink is still the
+/// catalog. The comparison is by path component, so `.yidam/corpus-old` is not in `.yidam/corpus`.
+#[derive(Debug, Clone)]
+pub struct LinkBounds {
+    dirs: [PathBuf; 3],
+}
+
+impl LinkBounds {
+    pub fn new(corpus: &Path, catalog: &Path, decisions: &Path) -> Self {
+        Self {
+            dirs: [corpus, catalog, decisions].map(normalize),
+        }
+    }
+
+    /// Whether `resolved`, a path [`resolve_target`] gave, is in one of the directories.
+    pub fn hold(&self, resolved: &Path) -> bool {
+        self.dirs.iter().any(|dir| resolved.starts_with(dir))
+    }
+}
+
 /// One `links:` entry, resolved.
 #[derive(Debug, Clone)]
 pub struct Edge {
@@ -200,6 +231,40 @@ mod tests {
             resolve_target(Path::new("/c/concept/a.yml"), "../gauge/g.yml"),
             PathBuf::from("/c/gauge/g.yml")
         );
+    }
+
+    /// #3255. Every target is read from `/r/.yidam/corpus/concept/a.yml`, and the bounds are given
+    /// unnormalised, as a `--root` with `..` in it makes them.
+    #[test]
+    fn a_link_is_held_to_the_corpus_its_catalog_and_its_decisions() {
+        let root = Path::new("/r/below/..").join(".yidam");
+        let bounds = LinkBounds::new(
+            &root.join("corpus"),
+            &root.join("catalog"),
+            &root.join("decisions"),
+        );
+        let from = Path::new("/r/.yidam/corpus/concept/a.yml");
+        let held = |target: &str| bounds.hold(&resolve_target(from, target));
+        for inside in [
+            "b.yml",
+            "../gauge.ont.yml",
+            "../README.md",
+            "../../catalog/x.md",
+            "../../decisions/d.yml",
+            "..\\gauge\\g.yml",
+            "../../../../r/.yidam/corpus/gauge/g.yml",
+        ] {
+            assert!(held(inside), "{inside}");
+        }
+        for outside in [
+            "../../../README.md",
+            "../../config.toml",
+            "../../corpus-old/gauge/g.yml",
+            "../../catalog.md",
+            "..\\..\\..\\..\\s\\.yidam\\corpus\\gauge\\g.yml",
+        ] {
+            assert!(!held(outside), "{outside}");
+        }
     }
 
     /// #1951: a `\` in a target is a separator on every platform, so the edge is drawn to

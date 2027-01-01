@@ -12,6 +12,8 @@ links:
     relationship: relates-to
   - target: ../concept/edge-key-undeclared.yml
     relationship: relates-to
+  - target: ../concept/edge-leaves-the-corpus.yml
+    relationship: relates-to
   - target: ../concept/findings-malformed.yml
     relationship: relates-to
   - target: ../concept/label-shared-a.yml
@@ -35,6 +37,8 @@ links:
   - target: ../concept/property-type.yml
     relationship: relates-to
   - target: ../concept/reference-not-in-the-grammar.yml
+    relationship: relates-to
+  - target: ../concept/reference-unresolved.yml
     relationship: relates-to
   - target: ../concept/traversal.yml
     relationship: relates-to

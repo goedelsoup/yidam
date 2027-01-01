@@ -375,6 +375,11 @@ const ROSTER: &[Entry] = &[
         run: |i| checks::dangling_edge(i.nodes(), i.edges()),
     },
     Entry {
+        spec: &checks::EDGE_LEAVES_THE_CORPUS,
+        asked: Asked::Always,
+        run: |i| checks::edge_leaves_the_corpus(i.nodes(), i.edges(), &i.link_bounds()),
+    },
+    Entry {
         spec: &checks::UNDECLARED_PROPERTY,
         asked: Asked::Always,
         run: |i| checks::undeclared_property(i.nodes(), i.classes(), i.universal()),
@@ -450,6 +455,11 @@ const ROSTER: &[Entry] = &[
         spec: &checks::EDGE_TARGET_NOT_A_STRING,
         asked: Asked::Always,
         run: |i| checks::edge_target_not_a_string(i.classes()),
+    },
+    Entry {
+        spec: &checks::EDGE_TARGET_UNKNOWN_CLASS,
+        asked: Asked::Always,
+        run: |i| checks::edge_target_unknown_class(i.classes(), i.defined()),
     },
     Entry {
         spec: &checks::UNIMPLEMENTED_CLASS,
@@ -642,6 +652,11 @@ const ROSTER: &[Entry] = &[
         spec: &checks::REFERENCE_NOT_IN_THE_GRAMMAR,
         asked: Asked::Always,
         run: |i| checks::reference_not_in_the_grammar(i.nodes()),
+    },
+    Entry {
+        spec: &checks::REFERENCE_UNRESOLVED,
+        asked: Asked::Always,
+        run: |i| checks::reference_unresolved(i.nodes()),
     },
     Entry {
         spec: &checks::MISSING_LABEL,

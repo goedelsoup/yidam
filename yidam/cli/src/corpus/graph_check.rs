@@ -57,13 +57,18 @@ pub(crate) const CHECKS: &[&str] = &[
     MISSING_LABEL,
     ORPHAN_OUT,
     DANGLING_EDGE,
+    EDGE_LEAVES_THE_CORPUS,
 ];
 const MALFORMED_YAML: &str = "malformed-yaml";
 const MISSING_CLASS: &str = "missing-class";
 const UNKNOWN_CLASS: &str = "unknown-class";
 const MISSING_LABEL: &str = "missing-label";
 const ORPHAN_OUT: &str = "orphan-out";
-pub(crate) const DANGLING_EDGE: &str = "dangling-edge";
+const DANGLING_EDGE: &str = "dangling-edge";
+const EDGE_LEAVES_THE_CORPUS: &str = "edge-leaves-the-corpus";
+
+/// The checks whose issues are about a `links:` entry, and so whose line is in that block.
+pub(crate) const ABOUT_LINKS: &[&str] = &[DANGLING_EDGE, EDGE_LEAVES_THE_CORPUS];
 
 /// What `yidam graph-check` found.
 ///
@@ -133,6 +138,7 @@ pub(crate) fn graph_check_data(corpus: &Corpus) -> GraphCheckReport {
     }
 
     let mut nodes_with_issues: Vec<NodeIssues> = Vec::new();
+    let bounds = corpus.link_bounds();
 
     // Through the lint model's loader rather than this command's own read-and-deserialize.
     // The two were the same three lines, and this copy was the one that still ended in
@@ -187,6 +193,11 @@ pub(crate) fn graph_check_data(corpus: &Corpus) -> GraphCheckReport {
                         if !resolved.exists() {
                             node_issues
                                 .push(Issue::new(DANGLING_EDGE, format!("broken link: {target}")));
+                        } else if !bounds.hold(&resolved) {
+                            node_issues.push(Issue::new(
+                                EDGE_LEAVES_THE_CORPUS,
+                                format!("link leaves the corpus: {target}"),
+                            ));
                         }
                     }
                 }

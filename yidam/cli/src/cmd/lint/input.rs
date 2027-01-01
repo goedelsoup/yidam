@@ -193,6 +193,11 @@ impl<'a> Input<'a> {
         self.corpus.catalog_dir()
     }
 
+    /// Where a `links:` target may land.
+    pub(crate) fn link_bounds(&self) -> crate::corpus::LinkBounds {
+        self.corpus.link_bounds()
+    }
+
     pub(crate) fn opts(&self) -> &'a Options {
         self.opts
     }
