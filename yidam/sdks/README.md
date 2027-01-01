@@ -418,8 +418,19 @@ an elector to have held that claim. The synthesizer judges whether it reconciles
 the disagreement. Questions and settlements may refer only to judged pairs.
 
 `UnionSynthesis` keeps every claim and opens a question for every supplied pair.
-`UnionSynthesisArticleIII` proves both tip coverage and coverage of unresolved
-tensions. `UnionSynthesisArticleV` proves that an elector held each synthesized
+`UnionSynthesisArticleIII` proves exact source membership and coverage of
+unresolved tensions. Under `ArticleIII_Hashes`, every participating tip appears
+in the sources and every cited hash belongs to a participating position.
+`CollectHashesCover` and `CollectHashesSound` prove these two directions for
+the union. Order and repetitions do not affect membership.
+
+`InventedSourceFails` rejects any evolution citing a hash that no participant
+supplied. `SourceMembershipExamples` rejects an extra hash alongside both
+genuine tips and rejects an omitted tip. It accepts reordered, repeated
+citations. `EmptyUnionRejectsInventedSource` covers the case with no participants.
+Both models take hashes as strings. Neither verifies Git objects or branch history.
+
+`UnionSynthesisArticleV` proves that an elector held each synthesized
 claim, comparing exact text. Questions are separate from claims.
 `UnionSynthesisIsSound` combines these checks for grounded judgements. `QuestionlessUnionFails` shows
 why recording every tip alone is insufficient, and `SilenceNeedsNoQuestion`
@@ -443,6 +454,8 @@ and retain neither side. Silence and a one-sided choice cannot settle it.
   The branch follows its elector. Tip hashes, content and human judgements
   stay fixed. This tests the rule's symmetry. Lean cannot assess human bias.
 - **Article III.** The cited hashes must be exactly the participating tips.
+  `TrailExample.invented_source_rejected` adds one invented hash to an
+  otherwise admissible resolution and proves that it fails.
   `unresolved_question_linked` requires a question node and a reference to it
   from the resolution commit for each unresolved pair. A commit reference
   is separate from a corpus edge.

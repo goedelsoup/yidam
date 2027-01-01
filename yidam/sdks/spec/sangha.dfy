@@ -6,7 +6,7 @@
 //     ("Resolution is synthesis, not generation.")
 //
 //   Article III — Tip hashes and open questions:
-//     Every contributing elector's tip hash is recorded in the evolution.
+//     The cited hashes are exactly the participating tip hashes.
 //     Every unresolved tension becomes an open question.
 //
 // Run: dafny verify yidam/sdks/spec/sangha.dfy
@@ -160,11 +160,14 @@ module YidamSangha {
 
   // ── Article III — Tip hashes and open questions ─────────────────────────────────────
   //
-  // Every contributing elector's tip hash appears in the evolution's source list.
+  // As in Lean's ArticleIII, compare membership in both directions.
+  // Order and repeated hashes do not affect which tips were cited.
   // Every tension that was not resolved becomes an open question.
 
   predicate ArticleIII_Hashes(positions: seq<SanghaPosition>, evo: SanghaEvolution) {
-    forall i :: 0 <= i < |positions| ==> positions[i].tip_hash in evo.source_hashes
+    (forall i :: 0 <= i < |positions| ==> positions[i].tip_hash in evo.source_hashes) &&
+    (forall h :: h in evo.source_hashes ==>
+      exists i :: 0 <= i < |positions| && positions[i].tip_hash == h)
   }
 
   predicate ArticleIII_OpenQuestions(judged: set<Tension>, evo: SanghaEvolution) {
@@ -188,6 +191,19 @@ module YidamSangha {
     }
   }
 
+  lemma CollectHashesSound(positions: seq<SanghaPosition>, h: string)
+    requires h in CollectHashes(positions)
+    ensures exists i :: 0 <= i < |positions| && positions[i].tip_hash == h
+    decreases |positions|
+  {
+    assert |positions| > 0;
+    if h != positions[0].tip_hash {
+      CollectHashesSound(positions[1..], h);
+      var j :| 0 <= j < |positions[1..]| && positions[1..][j].tip_hash == h;
+      assert 0 <= j + 1 < |positions| && positions[j + 1].tip_hash == h;
+    }
+  }
+
   lemma UnionSynthesisArticleIII(name: string, positions: seq<SanghaPosition>, judged: set<Tension>)
     requires JudgementsGrounded(positions, judged)
     ensures ArticleIII_Hashes(positions, UnionSynthesis(name, positions, judged))
@@ -197,6 +213,11 @@ module YidamSangha {
       ensures positions[i].tip_hash in UnionSynthesis(name, positions, judged).source_hashes
     {
       CollectHashesCover(positions, i);
+    }
+    forall h | h in UnionSynthesis(name, positions, judged).source_hashes
+      ensures exists i :: 0 <= i < |positions| && positions[i].tip_hash == h
+    {
+      CollectHashesSound(positions, h);
     }
   }
 
@@ -215,6 +236,36 @@ module YidamSangha {
   {
     UnionSynthesisArticleV(name, positions, judged);
     UnionSynthesisArticleIII(name, positions, judged);
+  }
+
+  lemma InventedSourceFails(ps: seq<SanghaPosition>, judged: set<Tension>, e: SanghaEvolution, h: string)
+    requires h in e.source_hashes
+    requires forall i :: 0 <= i < |ps| ==> ps[i].tip_hash != h
+    ensures !ResolutionSound(ps, judged, e)
+  {
+  }
+
+  // Change only the source list of an otherwise sound union.
+  lemma SourceMembershipExamples()
+  {
+    var ps := [SanghaPosition("a", "ma/a", "h1", []),
+               SanghaPosition("b", "ma/b", "h2", [])];
+    var e := UnionSynthesis("trail", ps, {});
+    UnionSynthesisIsSound("trail", ps, {});
+    assert ResolutionSound(ps, {}, e.(source_hashes := ["h2", "h1", "h1"]));
+    assert !ResolutionSound(ps, {}, e.(source_hashes := ["h1"]));
+    var extra := e.(source_hashes := ["h1", "h2", "invented"]);
+    InventedSourceFails(ps, {}, extra, "invented");
+    assert !ResolutionSound(ps, {}, extra);
+  }
+
+  lemma EmptyUnionRejectsInventedSource()
+  {
+    var empty := UnionSynthesis("empty", [], {});
+    UnionSynthesisIsSound("empty", [], {});
+    var extra := empty.(source_hashes := ["invented"]);
+    InventedSourceFails([], {}, extra, "invented");
+    assert !ResolutionSound([], {}, extra);
   }
 
   // The former union kept both sides and every tip but asked nothing.
