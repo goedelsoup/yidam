@@ -108,10 +108,17 @@ def Grounded (j : Review) (ps : List SanghaPosition) : Prop :=
     ∃ p ∈ ps, ∃ q ∈ ps, p.elector ≠ q.elector ∧
       Holds j p.claims t.left ∧ Holds j q.claims t.right
 
+def TipSupports (j : Review) (ps : List SanghaPosition) (c : Assertion) : Prop :=
+  ∃ p ∈ ps, ∃ d ∈ p.claims, j.meaning d.statement = j.meaning c.statement ∧
+    c.standing.rank ≤ d.standing.rank
+
 -- As in sangha.dfy, a settlement records a synthesis replacing both
 -- sides. Merely selecting a winner cannot discharge protocol step 5.
-def SettlementsValid (j : Review) (e : SanghaEvolution) : Prop :=
-  ∀ s ∈ e.settlements, s.1 ∈ j.tensions ∧ j.reconciles s.1 s.2 ∧ Holds j e.claims s.2 ∧
+-- Using an assertion to settle a dispute requires a tip even when the
+-- assertion itself was already present in a parent.
+def SettlementsValid (j : Review) (ps : List SanghaPosition) (e : SanghaEvolution) : Prop :=
+  ∀ s ∈ e.settlements, s.1 ∈ j.tensions ∧ j.reconciles s.1 s.2 ∧
+    (∃ c ∈ e.claims, j.meaning c.statement = s.2 ∧ TipSupports j ps c) ∧
     ¬ Holds j e.claims s.1.left ∧ ¬ Holds j e.claims s.1.right
 
 def Unresolved (j : Review) (e : SanghaEvolution) (t : Tension) : Prop :=
@@ -132,10 +139,11 @@ def Licensed (j : Review) (ps : List SanghaPosition) (e : SanghaEvolution) : Nod
 -- Each settlement parent is projected into result identities separately,
 -- after resolving links and applying accepted rename correspondences.
 -- Earlier questions have ordinary corpus IDs. A question for this review
--- is fresh. A parent supplies neither an elector nor a claim witness.
+-- is fresh. A parent records prior assertions without becoming an elector.
 structure ParentSnapshot where
   nodes : List String
   edges : List Edge
+  claims : List Assertion := []
 
 -- Absence from every parent makes a result item an introduction. Compare
 -- whole declarations, including the relationship, independently of nodes.
@@ -145,19 +153,24 @@ def FreshNode (parents : List ParentSnapshot) (n : NodeId) : Prop :=
 def FreshEdge (parents : List ParentSnapshot) (edge : Edge) : Prop :=
   ∀ b ∈ parents, edge ∉ b.edges
 
-def ClaimsWithinScope (j : Review) (ps : List SanghaPosition) (e : SanghaEvolution) : Prop :=
-  (∀ c ∈ e.claims, NodeId.ordinary c.statement.node ∈ e.nodes ∧
-    ∃ p ∈ ps, ∃ d ∈ p.claims,
-    j.meaning d.statement = j.meaning c.statement ∧
-    c.standing.rank ≤ d.standing.rank)
+-- Compare the exact node and wording within one parent. Lowering the
+-- standing introduces no stronger assertion. Meaning alone cannot carry
+-- a paraphrase across the baseline.
+def InheritedClaim (parents : List ParentSnapshot) (c : Assertion) : Prop :=
+  ∃ b ∈ parents, c.statement.node ∈ b.nodes ∧
+    ∃ d ∈ b.claims, d.statement = c.statement ∧ c.standing.rank ≤ d.standing.rank
+
+def ClaimsWithinScope (j : Review) (ps : List SanghaPosition) (e : SanghaEvolution)
+    (parents : List ParentSnapshot) : Prop :=
+  ∀ c ∈ e.claims, NodeId.ordinary c.statement.node ∈ e.nodes ∧
+    (InheritedClaim parents c ∨ TipSupports j ps c)
 
 -- With no parents all items need witnesses, as in the snapshot contract.
--- Standing still applies to every assertion, even on inherited nodes.
 def ArticleV (j : Review) (ps : List SanghaPosition) (e : SanghaEvolution)
     (parents : List ParentSnapshot := []) : Prop :=
   (∀ n ∈ e.nodes, FreshNode parents n → Licensed j ps e n) ∧
   (∀ edge ∈ e.edges, FreshEdge parents edge → ∃ p ∈ ps, edge ∈ p.edges) ∧
-  ClaimsWithinScope j ps e
+  ClaimsWithinScope j ps e parents
 
 def Uncontested (j : Review) (c : Assertion) : Prop :=
   ∀ t ∈ j.tensions, j.meaning c.statement ≠ t.left ∧ j.meaning c.statement ≠ t.right
@@ -171,7 +184,7 @@ def ArticleVI (j : Review) (ps : List SanghaPosition) (e : SanghaEvolution) : Pr
 
 def Admissible (j : Review) (ps : List SanghaPosition) (e : SanghaEvolution)
     (parents : List ParentSnapshot := []) : Prop :=
-  Grounded j ps ∧ SettlementsValid j e ∧ ArticleIII j ps e ∧
+  Grounded j ps ∧ SettlementsValid j ps e ∧ ArticleIII j ps e ∧
   ArticleV j ps e parents ∧ ArticleVI j ps e
 
 -- Article II. A permutation changes no membership fact used above.
@@ -182,7 +195,8 @@ theorem admissible_permutation (j : Review) {ps qs : List SanghaPosition}
   have license : ∀ n, Licensed j ps e n ↔ Licensed j qs e n := by
     intro n
     cases n <;> simp only [Licensed, mem]
-  simp only [Admissible, Grounded, ArticleIII, ArticleV, ClaimsWithinScope, ArticleVI, license, mem]
+  simp only [Admissible, Grounded, SettlementsValid, ArticleIII, ArticleV, ClaimsWithinScope,
+    TipSupports, ArticleVI, license, mem]
 
 def renameElector (f : String → String) (p : SanghaPosition) :=
   { p with elector := f p.elector }
@@ -208,7 +222,8 @@ theorem admissible_renaming (j : Review) (ps : List SanghaPosition)
   have license : ∀ n, Licensed j (ps.map (renameElector f)) e n ↔ Licensed j ps e n := by
     intro n
     cases n <;> simp only [Licensed, exists_map_iff, renameElector]
-  simp only [Admissible, Grounded, ArticleIII, ArticleV, ClaimsWithinScope, ArticleVI, license,
+  simp only [Admissible, Grounded, SettlementsValid, ArticleIII, ArticleV, ClaimsWithinScope,
+    TipSupports, ArticleVI, license,
     List.forall_mem_map, exists_map_iff, renameElector, different, Intact]
 
 -- The maximum ranges only over matched assertions. No match yields
@@ -224,8 +239,8 @@ theorem snapshot_scope_iff :
     ArticleV j ps e [] ↔
       (∀ n ∈ e.nodes, Licensed j ps e n) ∧
       (∀ edge ∈ e.edges, ∃ p ∈ ps, edge ∈ p.edges) ∧
-      ClaimsWithinScope j ps e := by
-  simp [ArticleV, FreshNode, FreshEdge]
+      (∀ c ∈ e.claims, NodeId.ordinary c.statement.node ∈ e.nodes ∧ TipSupports j ps c) := by
+  simp [ArticleV, FreshNode, FreshEdge, ClaimsWithinScope, InheritedClaim]
 
 -- Equivalent positive account of the audit on projected snapshots. For an
 -- introduced edge, one participating tip must supply the entire witness.
@@ -234,7 +249,7 @@ theorem scope_iff_inherited_or_witnessed (ground : Grounded j ps) :
       (∀ n ∈ e.nodes, (∃ b ∈ parents, n ∈ b.nodes.map NodeId.ordinary) ∨ Licensed j ps e n) ∧
       (∀ edge ∈ e.edges, (∃ b ∈ parents, edge ∈ b.edges) ∨
         ∃ p ∈ ps, edge ∈ p.edges ∧ edge.subject ∈ p.nodes ∧ edge.object ∈ p.nodes) ∧
-      ClaimsWithinScope j ps e := by
+      ClaimsWithinScope j ps e parents := by
   constructor
   · rintro ⟨nodes, edges, claims⟩
     refine ⟨?_, ?_, claims⟩
@@ -262,12 +277,14 @@ theorem snapshot_implies_relative (h : Admissible j ps e) :
     Admissible j ps e parents := by
   obtain ⟨g, s, provenance, scope, keep⟩ := h
   obtain ⟨nodes, edges, claims⟩ := snapshot_scope_iff.mp scope
-  exact ⟨g, s, provenance, ⟨fun n hn _ => nodes n hn, fun a ha _ => edges a ha, claims⟩, keep⟩
+  refine ⟨g, s, provenance, ⟨fun n hn _ => nodes n hn, fun a ha _ => edges a ha, ?_⟩, keep⟩
+  exact fun c hc => ⟨(claims c hc).1, .inr (claims c hc).2⟩
 
-theorem standing_bounded (h : Admissible j ps e parents) (c : Assertion) (hc : c ∈ e.claims) :
+theorem standing_bounded (h : Admissible j ps e parents) (c : Assertion) (hc : c ∈ e.claims)
+    (introduced : ¬ InheritedClaim parents c) :
     ∃ highest, (matchedRanks j ps c).max? = some highest ∧ c.standing.rank ≤ highest := by
   obtain ⟨_, _, _, scope, _⟩ := h
-  obtain ⟨_, p, hp, d, hd, same, le⟩ := scope.2.2 c hc
+  obtain ⟨p, hp, d, hd, same, le⟩ := (scope.2.2 c hc).2.resolve_left introduced
   have mem : d.standing.rank ∈ matchedRanks j ps c :=
     List.mem_map.mpr ⟨d, List.mem_filter.mpr
       ⟨List.mem_bind.mpr ⟨p, hp, hd⟩, by simp [same]⟩, rfl⟩
@@ -282,6 +299,14 @@ theorem standing_bounded (h : Admissible j ps e parents) (c : Assertion) (hc : c
     have upper := (List.max?_eq_some_iff Nat.le_refl max_choice
       (fun _ _ _ => Nat.max_le)).mp hm
     exact ⟨top, rfl, Nat.le_trans le (upper.2 _ mem)⟩
+
+-- Without a sufficiently strong tip, one parent must supply this exact
+-- statement on its own node at an equal or higher standing.
+theorem inherited_standing_bounded (h : Admissible j ps e parents)
+    (c : Assertion) (hc : c ∈ e.claims) (unsupported : ¬ TipSupports j ps c) :
+    ∃ b ∈ parents, c.statement.node ∈ b.nodes ∧
+      ∃ d ∈ b.claims, d.statement = c.statement ∧ c.standing.rank ≤ d.standing.rank :=
+  (h.2.2.2.1.2.2 c hc).2.resolve_right unsupported
 
 theorem uncontested_position_survives (h : Admissible j ps e parents)
     (p : SanghaPosition) (hp : p ∈ ps) (quiet : ∀ c ∈ p.claims, Uncontested j c) :
@@ -346,7 +371,7 @@ theorem union_satisfies_article_v (name : String) (ground : Grounded j ps) :
     obtain ⟨p, hp, hc⟩ := List.mem_bind.mp (show c ∈ ps.bind (·.claims) from hc)
     have hn := (ground.1 p hp).1 c hc
     exact ⟨List.mem_append.mpr (.inl (List.mem_map.mpr
-      ⟨_, List.mem_bind.mpr ⟨p, hp, hn⟩, rfl⟩)), p, hp, c, hc, rfl, Nat.le_refl _⟩
+      ⟨_, List.mem_bind.mpr ⟨p, hp, hn⟩, rfl⟩)), .inr ⟨p, hp, c, hc, rfl, Nat.le_refl _⟩⟩
 
 theorem union_admissible (name : String) (ground : Grounded j ps) :
     Admissible j ps (unionSynthesis name j ps) := by
@@ -396,8 +421,8 @@ private def result : SanghaEvolution where
   settlements := [(fee, "free on weekdays")]
 
 theorem valid_resolution : Admissible review tips result := by
-  simp [Admissible, ArticleIII, ArticleV, ClaimsWithinScope, FreshNode, FreshEdge,
-    ArticleVI, Licensed, Unresolved, Grounded,
+  simp [Admissible, ArticleIII, ArticleV, ClaimsWithinScope, TipSupports, InheritedClaim,
+    FreshNode, FreshEdge, ArticleVI, Licensed, Unresolved, Grounded,
     Intact, Holds, SettlementsValid, Uncontested, result, review, tips, cartographer, quiet, marks,
     trail, synthesis, status, fee, Standing.rank]
 
@@ -413,13 +438,14 @@ theorem promotion_rejected :
       claims := [trail "Passage is possible" .verified, quiet, synthesis] } := by
   rintro ⟨_, _, _, ⟨_, _, claims⟩, _⟩
   have witness := (claims _ (List.Mem.head _)).2
-  simp [tips, cartographer, review, trail, synthesis, quiet, Standing.rank] at witness
+  simp [InheritedClaim, TipSupports, tips, cartographer, review, trail, synthesis, quiet,
+    Standing.rank] at witness
 
 theorem invented_claim_rejected :
     ¬ Admissible review tips { result with claims := trail "paved" .openClaim :: result.claims } := by
   rintro ⟨_, _, _, ⟨_, _, claims⟩, _⟩
   have witness := (claims _ (List.Mem.head _)).2
-  simp [tips, cartographer, review, trail, synthesis, quiet] at witness
+  simp [InheritedClaim, TipSupports, tips, cartographer, review, trail, synthesis, quiet] at witness
 
 theorem invented_node_rejected :
     ¬ Admissible review tips { result with nodes := .ordinary "lake" :: result.nodes } := by
@@ -469,6 +495,16 @@ theorem choosing_side_rejected :
   obtain ⟨_, _, _, absent, _⟩ := settlements _ (List.Mem.head _)
   simp [Holds, result, review, trail, status] at absent
 
+-- A parent-only assertion cannot be used to settle the fee disagreement.
+theorem parent_only_settlement_rejected :
+    ¬ Admissible review (tips.take 2) { result with sources := ["h1", "h2"] }
+      [⟨["map", "trail"], [marks], [quiet, synthesis]⟩] := by
+  intro h
+  obtain ⟨c, _, key, held⟩ := (h.2.1 _ (List.Mem.head _)).2.2.1
+  unfold TipSupports at held
+  rw [key] at held
+  simp [TipSupports, tips, review, trail] at held
+
 end TrailExample
 
 namespace BaselineExample
@@ -476,8 +512,8 @@ namespace BaselineExample
 private def review : Review := ⟨Statement.text, [], fun _ _ => False⟩
 private def route : Edge := ⟨"map", "shows", "trail"⟩
 private def other : Edge := ⟨"map", "avoids", "trail"⟩
-private def first : ParentSnapshot := ⟨["trail"], []⟩
-private def second : ParentSnapshot := ⟨["map", "trail"], [route]⟩
+private def first : ParentSnapshot := ⟨["trail"], [], []⟩
+private def second : ParentSnapshot := ⟨["map", "trail"], [route], []⟩
 private def tips : List SanghaPosition := [⟨"a", "h1", ["trail"], [], []⟩]
 private def result : SanghaEvolution :=
   ⟨"atlas", [.ordinary "map", .ordinary "trail"], [route], [], ["h1"], [], []⟩
@@ -490,7 +526,8 @@ theorem inherited_only :
     ¬ Admissible review tips result [first] ∧
     ¬ Admissible review tips result := by
   simp [Admissible, Grounded, Intact, SettlementsValid, ArticleIII, ArticleV,
-    FreshNode, FreshEdge, Licensed, ClaimsWithinScope, ArticleVI, review, tips,
+    FreshNode, FreshEdge, Licensed, ClaimsWithinScope, TipSupports, InheritedClaim,
+    ArticleVI, review, tips,
     result, first, second]
 
 -- Both endpoints are inherited. A different relationship is a new edge.
@@ -505,7 +542,8 @@ theorem new_edge_held :
     Admissible review [⟨"a", "h1", ["map", "trail"], [other], []⟩]
       { result with edges := [other] } [second] := by
   simp [Admissible, Grounded, Intact, SettlementsValid, ArticleIII, ArticleV,
-    FreshNode, FreshEdge, Licensed, ClaimsWithinScope, ArticleVI, review, result,
+    FreshNode, FreshEdge, Licensed, ClaimsWithinScope, TipSupports, InheritedClaim,
+    ArticleVI, review, result,
     second, other]
 
 -- The parent and a second tip both hold the missing endpoint. Neither
@@ -530,6 +568,56 @@ theorem new_claim_rejected :
       [second] := by
   intro h
   have held := (h.2.2.2.1.2.2 _ (List.Mem.head _)).2
-  simp [tips] at held
+  simp [InheritedClaim, TipSupports, second, tips] at held
+
+private def note (level : Standing) : Assertion := ⟨⟨"map", "old text"⟩, level⟩
+private def recorded (level : Standing) : ParentSnapshot :=
+  { second with claims := [note level] }
+private def carrying (c : Assertion) := { result with claims := [c] }
+
+-- Only one merge parent has the assertion. The elector holds just the trail.
+theorem carried_claim :
+    Admissible review tips (carrying (note .openClaim)) [first, recorded .openClaim] ∧
+    Admissible review tips (carrying (note .openClaim)) [recorded .openClaim, first] ∧
+    Admissible review tips (carrying (note .inference)) [recorded .verified] := by
+  simp [Admissible, Grounded, Intact, SettlementsValid, ArticleIII, ArticleV,
+    FreshNode, FreshEdge, Licensed, ClaimsWithinScope, TipSupports, InheritedClaim,
+    ArticleVI, review, tips, carrying, result, recorded, first, second, note, Standing.rank]
+
+-- Even a reviewer who equates the two wordings cannot turn the parent's
+-- wording into a tip witness for the paraphrase.
+private def equivalent : Review :=
+  { review with meaning := fun s => if s.text = "rephrased" then "old text" else s.text }
+private def paraphrase : Assertion := ⟨⟨"map", "rephrased"⟩, .openClaim⟩
+
+theorem parent_limits :
+    ¬ Admissible review tips (carrying (note .verified)) [recorded .openClaim] ∧
+    ¬ Admissible equivalent tips (carrying paraphrase) [recorded .verified] ∧
+    ¬ Admissible review tips (carrying ⟨⟨"trail", "old text"⟩, .openClaim⟩) [recorded .verified] ∧
+    ¬ Admissible review tips (carrying (note .openClaim))
+      [second, { first with claims := [note .verified] }] := by
+  simp [Admissible, Grounded, Intact, SettlementsValid, ArticleIII, ArticleV,
+    FreshNode, FreshEdge, Licensed, ClaimsWithinScope, TipSupports, InheritedClaim,
+    ArticleVI, review, tips, carrying, result, recorded, first, second, note, Standing.rank,
+    equivalent, paraphrase]
+
+-- A stronger participating assertion licenses both the higher standing
+-- and the paraphrase. Article VI keeps the elector's original wording.
+theorem tip_supports_revision :
+    Admissible equivalent [⟨"a", "h1", ["map", "trail"], [], [note .verified]⟩]
+      { result with claims := [note .verified, paraphrase] } [recorded .openClaim] := by
+  simp [Admissible, Grounded, Intact, SettlementsValid, ArticleIII, ArticleV,
+    FreshNode, FreshEdge, Licensed, ClaimsWithinScope, TipSupports, InheritedClaim,
+    ArticleVI, Uncontested, review, result, recorded, second, note, Standing.rank,
+    equivalent, paraphrase]
+
+-- A carried assertion still needs its node in the resulting graph.
+theorem missing_claim_node_rejected :
+    ¬ Admissible review tips { result with
+      nodes := [.ordinary "trail"], edges := []
+      claims := [note .openClaim] } [recorded .openClaim] := by
+  intro h
+  have present := (h.2.2.2.1.2.2 _ (List.Mem.head _)).1
+  simp [note] at present
 
 end BaselineExample

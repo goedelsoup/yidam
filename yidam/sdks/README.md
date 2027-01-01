@@ -448,7 +448,9 @@ The reviewer assigns the same meaning key to equivalent statements, lists
 pairs of conflicting meanings and judges which syntheses reconcile them.
 Every tension needs distinct meanings witnessed by different electors.
 A settlement must record an approved replacement present in the evolution
-and retain neither side. Silence and a one-sided choice cannot settle it.
+and retain neither side. A participating tip must support that replacement.
+`TrailExample.parent_only_settlement_rejected` shows why simply carrying a
+parent assertion cannot settle a disagreement. Silence and a one-sided choice cannot settle it.
 
 - **Article II.** `admissible_permutation` and `admissible_renaming` prove
   equivalence in both directions under reordering and injective renaming.
@@ -463,8 +465,10 @@ and retain neither side. Silence and a one-sided choice cannot settle it.
 - **Article V.** An introduced node absent from every tip must be a linked
   question (`introduced_node_is_question`). Its pair gives it a fresh identity.
   For each introduced edge, `edge_witnessed` finds the exact subject,
-  relationship and object at one tip with both endpoints. `standing_bounded` proves that a matching standing
-  exists and that the output cannot exceed the highest match. The order is
+  relationship and object at one tip with both endpoints. For each assertion
+  that cannot be inherited, `standing_bounded` proves that a participating
+  tip matches its meaning and the output cannot exceed the highest matching
+  standing. The order is
   open, inference, verified. The historical `Implicit` tag has no role here.
 - **Article VI.** Only claims can be disputed in this model. All held nodes
   and edges survive. Each uncontested assertion keeps its node, wording and
@@ -484,8 +488,9 @@ Articles I or IV, changes to git history, or later branch divergence.
 #### What a resolution introduces
 
 The settlement parents describe what was already present. Participating
-`ma/*` tips supply evidence for what the resolution adds. A parent contributes
-no source hash, claim standing or vote by virtue of being a parent.
+`ma/*` tips supply evidence for what the resolution adds. A parent can
+establish the prior standing of its own assertion. Its presence alone
+contributes no source hash or participating voice.
 
 `ArticleV` and `Admissible` take a final list of `ParentSnapshot` values.
 Use one snapshot for a single parent and all immediate parents for a merge.
@@ -499,17 +504,35 @@ An ordinary node or a complete edge already present in any parent is inherited.
 Otherwise the node needs a participating position or the question exception,
 and the edge needs one complete tip witness. Earlier questions use their corpus
 paths as ordinary IDs. A question about a current tension still needs its link.
-`ClaimsWithinScope` checks every assertion, even on an inherited node.
-The CLI leaves meaning and standing to human review. Article VI still
-preserves uncontested tip content. The introduction check alone says nothing
-about deletions or whether every inherited link still resolves.
+
+`SanghaEvolution.claims` lists the full result. `ClaimsWithinScope` requires
+each assertion's node in the result and one of two forms of support.
+
+- `InheritedClaim` requires one parent to hold the node and the exact wording
+  on that node at the same or a higher standing. Either merge parent can
+  supply it. `inherited_standing_bounded` proves this bound whenever no
+  participating tip supports the result.
+- `TipSupports` requires one participating tip to hold a matching meaning
+  at sufficient standing. The reviewer judges meaning. New wording, including
+  a paraphrase, and promotions above all matching parents need this evidence.
+
+Article VI still preserves uncontested tip assertions, including their original
+wording and standing. The CLI leaves claim comparisons to human review.
+The introduction check alone says nothing about deletions or whether every
+inherited link still resolves.
 
 In `BaselineExample.inherited_only`, only the second parent holds the map
 and its link to the trail. Either merge order passes. Removing that parent
 or checking the result as a standalone snapshot fails. Changing `shows` to
 `avoids` requires a new witness. A tip holding the new triple and both nodes
 suffices. A tip missing the trail cannot borrow it from another tip or parent.
-The examples also reject an invented node and an assertion on the inherited map.
+The examples also reject an invented node and an unsupported new map claim.
+
+`BaselineExample.carried_claim` keeps a map assertion in either parent order
+and allows a lower standing. `parent_limits` rejects an unsupported promotion,
+a paraphrase, a change of node and evidence split across parents.
+`tip_supports_revision` accepts a promotion and paraphrase supported by a tip.
+`missing_claim_node_rejected` rules out retaining an assertion after deleting its node.
 
 The comparison starts after resolving relative links and applying accepted
 rename correspondences separately for each parent. Supply the node and edge
