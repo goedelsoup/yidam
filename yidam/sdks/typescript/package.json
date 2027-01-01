@@ -23,7 +23,7 @@
     "yaml": "^2.9.1"
   },
   "devDependencies": {
-    "@huggingface/transformers": "^4.3.2",
+    "@huggingface/transformers": "^4.4.0",
     "smol-toml": "^1.9.1",
     "vitest": "^5.1.2"
   }
