@@ -33,19 +33,19 @@ export function Toast({ message, type = 'info', detail, onDismiss }) {
         width: '6px', height: '6px', borderRadius: '50%', background: 'currentColor', opacity: 0.6,
         flexShrink: 0, marginTop: '5px',
       }} />
-      <div style={{ flex: 1, minWidth: 0 }}>
+      <div role={type === 'error' ? 'alert' : 'status'} style={{ flex: 1, minWidth: 0, overflowWrap: 'anywhere' }}>
         <div style={{ fontSize: 'var(--text-sm)', fontWeight: 500, lineHeight: 1.4 }}>{message}</div>
         {detail && (
-          <div style={{ fontSize: 'var(--text-xs)', opacity: 0.75, marginTop: '2px', lineHeight: 1.4 }}>{detail}</div>
+          <div style={{ fontSize: 'var(--text-xs)', marginTop: '2px', lineHeight: 1.4 }}>{detail}</div>
         )}
       </div>
       {onDismiss && (
-        <button onClick={onDismiss} style={{
+        <button type="button" aria-label="Dismiss notification" onClick={onDismiss} style={{
           background: 'none', border: 'none', cursor: 'pointer',
-          color: 'inherit', opacity: 0.65, padding: '1px', flexShrink: 0,
-          display: 'flex', alignItems: 'center', marginTop: '2px',
+          color: 'inherit', padding: 'var(--space-1-5)', flexShrink: 0,
+          display: 'flex', alignItems: 'center', marginTop: 'calc(-1 * var(--space-0-5))',
         }}>
-          <svg width="12" height="12" viewBox="0 0 12 12" fill="none">
+          <svg aria-hidden="true" width="12" height="12" viewBox="0 0 12 12" fill="none">
             <path d="M2 2l8 8M10 2L2 10" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round"/>
           </svg>
         </button>

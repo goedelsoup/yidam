@@ -10,11 +10,13 @@ export interface SelectOption {
 }
 
 export interface SelectProps {
+  size?: 'sm' | 'md';
   label?: string;
   value?: string;
   onChange?: ChangeEventHandler<HTMLSelectElement>;
   onFocus?: FocusEventHandler<HTMLSelectElement>;
   onBlur?: FocusEventHandler<HTMLSelectElement>;
+  'aria-label'?: string;
   'aria-describedby'?: AriaAttributes['aria-describedby'];
   'aria-invalid'?: AriaAttributes['aria-invalid'];
   options?: (string | SelectOption)[];

@@ -12,14 +12,15 @@ const FOCUSABLE = [
 // A modal dialog. While it is open it owns the keyboard: focus moves in, Tab and
 // Shift+Tab wrap inside the panel, Escape closes it, and on close focus goes back to the
 // element that had it before. `test/dialog.browser.mjs` exercises this in Chrome.
-export function Dialog({ open = false, onClose, title, children, footer, size = 'md' }) {
+export function Dialog({ open = false, onClose, title, children, footer, initialFocusId, size = 'md' }) {
   const panel = useRef(null);
+  const focusId = useRef(initialFocusId);
   const closeRef = useRef(onClose);
   const titleId = useId();
   const bodyId = useId();
 
-  // The latest `onClose`, kept out of the effect below so a caller passing a fresh arrow
-  // each render does not re-run it, which would pull focus back to the first control.
+  // Keep both props current without restarting the focus trap on each render.
+  useEffect(() => { focusId.current = initialFocusId; }, [initialFocusId]);
   useEffect(() => { closeRef.current = onClose; }, [onClose]);
 
   useEffect(() => {
@@ -27,7 +28,12 @@ export function Dialog({ open = false, onClose, title, children, footer, size = 
     const opener = document.activeElement;
     const node = panel.current;
     const focusable = () => Array.from(node?.querySelectorAll(FOCUSABLE) ?? []);
-    (focusable()[0] ?? node)?.focus();
+    // Resolve the requested control only on opening. Keep focus where the reader
+    // moved it on subsequent renders, even if the preferred control changes.
+    const items = focusable();
+    const preferred = items.find(item => item.id === focusId.current);
+    preferred?.focus();
+    if (!node.contains(document.activeElement)) (items[0] ?? node).focus();
 
     function onKeyDown(e) {
       if (e.key === 'Escape') {
@@ -69,7 +75,7 @@ export function Dialog({ open = false, onClose, title, children, footer, size = 
     <div
       onClick={e => { if (e.target === e.currentTarget) onClose?.(); }}
       style={{
-        position: 'fixed', inset: 0, zIndex: 1000,
+        position: 'fixed', inset: 0, zIndex: 'var(--layer-dialog)',
         // The same on both grounds on purpose: a near-black at 48% dims a light page and a
         // dark one alike.
         background: 'var(--surface-scrim)',

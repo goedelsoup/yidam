@@ -9,3 +9,6 @@ Styled native select. Pass options as strings or `{ value, label }` objects.
 ```
 
 **Native select** is used intentionally: keyboard nav, screen readers, and form submission all work without custom JS. Style overrides are via appearance:none + custom chevron.
+
+Use `size="sm"` beside small buttons in a compact row. The default is `md`.
+Both sizes keep the native dropdown. Supply a visible label or an `aria-label`.

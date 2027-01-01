@@ -50,6 +50,36 @@
   background: var(--action-ghost-bg-active);
 }
 
+/* A latched toggle keeps its inset edge after pointer release. */
+button[data-ds-button][aria-pressed="true"]:is(:enabled, :disabled) {
+  background: var(--pressed-bg);
+  color: var(--pressed-fg);
+  border-color: currentColor;
+  box-shadow: inset 0 0 0 var(--border-thin) currentColor;
+}
+@media (forced-colors: active) {
+  button[data-ds-button][aria-pressed="true"]:is(:enabled, :disabled) {
+    border-style: double;
+    border-width: 3px;
+  }
+}
+.ds-selected {
+  background: var(--selected-bg);
+  color: var(--selected-fg);
+  border-inline-start: var(--border-thick) solid var(--selected-edge);
+}
+.ds-current {
+  text-decoration: underline var(--current-line) var(--border-thick);
+  text-underline-offset: 0.25em;
+  font-weight: var(--weight-semibold);
+}
+.ds-match {
+  background: var(--match-bg);
+  color: var(--match-fg);
+  text-decoration: underline double;
+  text-underline-offset: 0.12em;
+}
+
 [data-ds-card] { border-color: var(--border-ui); }
 [data-ds-card="interactive"]:is(:hover, :active) { border-color: var(--border-strong); }
 
@@ -61,11 +91,22 @@
 
 /* Inherit the configured delay only on entry. Leaving cancels a pending reveal. */
 [data-ds-tooltip] > [role="tooltip"] { visibility: hidden; }
-[data-ds-tooltip]:is(:hover, :focus-within) > [role="tooltip"] {
+[data-ds-tooltip]:not([data-dismissed]):is(:hover, :focus-within) > [role="tooltip"] {
   visibility: visible;
   transition-property: visibility;
   transition-delay: inherit;
 }
+
+/* Bridge the gap to the hint so a pointer can reach it without hiding it. */
+[data-ds-tooltip] > [role="tooltip"]::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+}
+[data-ds-tooltip="top"] > [role="tooltip"]::after { top: 100%; bottom: -7px; }
+[data-ds-tooltip="bottom"] > [role="tooltip"]::after { bottom: 100%; top: -7px; }
+[data-ds-tooltip="left"] > [role="tooltip"]::after { left: 100%; right: -7px; }
+[data-ds-tooltip="right"] > [role="tooltip"]::after { right: 100%; left: -7px; }
 
 /* A shared page frame. Each layer sets the measure of its content. */
 .ds-page {
@@ -144,3 +185,184 @@
   text-wrap: pretty;
 }
 :is(.ds-title, .ds-heading, .ds-row:has(> .ds-heading)) + .ds-description { margin-top: var(--space-1); }
+
+.ds-sticky {
+  position: sticky;
+  inset-block-start: var(--sticky-offset);
+  z-index: var(--layer-sticky);
+}
+.ds-sr-only:not(:focus-within) {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+/* The host sets the measure, type size and editing model. */
+.ds-prose {
+  font-family: var(--font-serif);
+  line-height: var(--leading-relaxed);
+  overflow-wrap: anywhere;
+}
+.ds-prose :where(h1, h2, h3, h4, h5, h6) {
+  font-family: var(--font-display);
+  line-height: var(--leading-tight);
+  font-weight: var(--heading-weight);
+  margin-block: var(--section-gap) var(--stack-gap);
+  text-wrap: balance;
+}
+.ds-prose :where(h1) { font-size: var(--title-size); }
+.ds-prose :where(h2) { font-size: var(--heading-size); }
+.ds-prose :where(h3) { font-size: var(--text-lg); }
+.ds-prose :where(h4, h5, h6) { font-size: var(--text-base); }
+.ds-prose :where(h5) { font-style: italic; }
+.ds-prose :where(h6) { font-family: var(--font-ui); }
+.ds-prose :where(blockquote) {
+  margin-inline: 0;
+  padding-inline-start: var(--stack-gap);
+  border-inline-start: var(--border-thick) solid var(--border-ui-strong);
+}
+.ds-prose :where(hr) {
+  margin-block: var(--section-gap);
+  border: 0;
+  border-block-start: var(--border-thin) solid var(--border-ui-strong);
+}
+.ds-prose :where(code, pre) { font-family: var(--font-mono); }
+.ds-prose :where(pre) { overflow: auto; }
+.ds-prose :where(sup, [role="doc-endnotes"]) {
+  font-family: var(--font-ui);
+  font-size: var(--text-sm);
+}
+
+/* Standings travel with individual passages. Unknown labels stay neutral. */
+.ds-standing {
+  display: inline-block;
+  box-sizing: border-box;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+  padding: var(--label-inset);
+  border: var(--border-thin) solid var(--border-ui);
+  border-radius: var(--radius-sm);
+  background: var(--surface-overlay);
+  color: var(--text-secondary);
+  font: var(--weight-medium) var(--text-xs)/var(--leading-normal) var(--font-ui);
+}
+.ds-standing[data-standing="verified"] {
+  background: var(--status-verified-bg);
+  color: var(--status-verified-fg);
+  border-color: var(--status-verified-border);
+}
+.ds-standing[data-standing="inference"] {
+  background: var(--status-inference-bg);
+  color: var(--status-inference-fg);
+  border-color: var(--status-inference-border);
+}
+.ds-standing[data-standing="open"] {
+  background: var(--status-open-bg);
+  color: var(--status-open-fg);
+  border-color: var(--status-open-border);
+}
+
+.ds-facts {
+  margin: 0;
+  display: grid;
+  gap: var(--space-1-5);
+  font: var(--text-sm)/var(--leading-normal) var(--font-ui);
+  overflow-wrap: anywhere;
+}
+.ds-facts > div {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: var(--space-1) var(--space-3);
+}
+.ds-facts dt { flex: 1 1 6rem; color: var(--text-secondary); }
+.ds-facts dd { flex: 2 1 8rem; margin: 0; color: var(--text-primary); }
+.ds-quote, .ds-source blockquote {
+  margin: 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font: var(--text-base)/var(--leading-relaxed) var(--font-serif);
+}
+.ds-quote {
+  padding-inline-start: var(--space-3);
+  border-inline-start: var(--border-thick) solid var(--border-accent);
+  color: var(--text-primary);
+}
+.ds-source, .ds-finding, .ds-refusal, .ds-answer {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-1);
+  overflow-wrap: anywhere;
+  font: var(--text-sm)/var(--leading-normal) var(--font-ui);
+  color: var(--text-secondary);
+}
+:is(.ds-source, .ds-finding, .ds-refusal, .ds-answer) > strong {
+  color: var(--text-primary);
+  font-weight: var(--weight-semibold);
+}
+.ds-source blockquote { color: var(--text-secondary); }
+.ds-finding {
+  padding: var(--space-3);
+  border-radius: var(--radius-md);
+  background: var(--surface-overlay);
+}
+.ds-finding code { font: var(--text-xs)/var(--leading-normal) var(--font-mono); }
+.ds-answer > div {
+  white-space: pre-wrap;
+  color: var(--text-primary);
+  font: var(--text-base)/var(--leading-relaxed) var(--font-serif);
+}
+
+/* Let the submit button wrap rather than squeeze the search field. */
+.ds-search {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  gap: var(--row-gap);
+}
+.ds-search > :first-child { flex: 1 1 10rem; min-width: 0; }
+.ds-results {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-2);
+  overflow-wrap: anywhere;
+}
+.ds-results-message {
+  color: var(--text-secondary);
+  font: var(--text-sm)/var(--leading-normal) var(--font-ui);
+}
+.ds-results-message > [role="status"]:empty { position: absolute; }
+.ds-results-message > [role="alert"] { color: var(--field-error-text); }
+.ds-passages {
+  min-inline-size: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  font: var(--text-sm)/var(--leading-normal) var(--font-ui);
+  color: var(--text-primary);
+  overflow-wrap: anywhere;
+}
+.ds-passages legend {
+  padding: 0 0 var(--space-2);
+  font-weight: var(--weight-semibold);
+}
+.ds-passage {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: start;
+  gap: var(--space-3);
+  padding: var(--space-3);
+  border-block-start: var(--border-thin) solid var(--border-ui);
+  cursor: pointer;
+}
+.ds-passage:not(.ds-selected) { border-inline-start: var(--border-thick) solid transparent; }
+.ds-passage:not(.ds-selected):hover { background: var(--surface-overlay); }
+.ds-passage:has(:focus-visible) { outline: var(--border-thick) solid var(--border-focus); outline-offset: -2px; }
+.ds-passage input { margin: var(--space-1) 0 0; accent-color: var(--text-accent); }
+.ds-passage-body { display: grid; gap: var(--space-1-5); }
+.ds-passage-text { font: var(--text-base)/var(--leading-relaxed) var(--font-serif); white-space: pre-wrap; }
+.ds-passage-source { font-size: var(--text-xs); color: var(--text-secondary); }

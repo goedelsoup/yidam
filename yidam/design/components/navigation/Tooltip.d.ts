@@ -1,6 +1,6 @@
 import { ReactNode } from 'react';
 
-/** Hover tooltip with configurable delay. Wrap any element. */
+/** Wrap one focusable element that forwards aria-describedby. */
 export interface TooltipProps {
   content: ReactNode;
   children: ReactNode;

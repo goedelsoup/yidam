@@ -2,7 +2,7 @@ import React, { useId, useState } from 'react';
 
 export function Select({
   label, value, onChange, options = [], error, helper,
-  disabled = false, placeholder, id, style: styleProp,
+  disabled = false, size = 'md', placeholder, id, style: styleProp,
   onFocus, onBlur, 'aria-describedby': describedBy, 'aria-invalid': invalid, ...rest
 }) {
   const [focused, setFocused] = useState(false);
@@ -30,13 +30,15 @@ export function Select({
           onBlur={event => { setFocused(false); onBlur?.(event); }}
           style={{
             width: '100%', appearance: 'none', boxSizing: 'border-box',
-            minHeight: 'var(--field-height-md)', lineHeight: 'var(--control-leading)',
-            fontFamily: 'var(--font-ui)', fontSize: 'var(--text-sm)',
+            minHeight: size === 'sm' ? 'var(--field-height-sm)' : 'var(--field-height-md)', lineHeight: 'var(--control-leading)',
+            fontFamily: 'var(--font-ui)', fontSize: size === 'sm' ? 'var(--text-xs)' : 'var(--text-sm)',
             color: value ? 'var(--text-primary)' : 'var(--text-tertiary)',
             background: disabled ? 'var(--surface-overlay)' : 'var(--surface-raised)',
             border: `1px solid ${error ? 'var(--field-error-text)' : focused ? 'var(--border-focus)' : 'var(--control-border)'}`,
             borderRadius: 'var(--radius-md)',
-            padding: 'var(--space-2) var(--space-8) var(--space-2) var(--space-3)',
+            paddingBlock: size === 'sm' ? 'var(--space-1-5)' : 'var(--space-2)',
+            paddingLeft: size === 'sm' ? 'var(--space-2-5)' : 'var(--space-3)',
+            paddingRight: 'var(--space-8)',
             outline: focused ? '2px solid transparent' : 'none', cursor: disabled ? 'not-allowed' : 'pointer',
             boxShadow: focused ? 'var(--shadow-focus)' : 'var(--shadow-inset)',
             transition: 'border-color var(--duration-fast) var(--ease-standard), box-shadow var(--duration-fast) var(--ease-standard)',

@@ -143,6 +143,17 @@
   --avatar-agent-bg:     var(--tone-rigpa-bg);
   --avatar-agent-fg:     var(--tone-rigpa-fg);
   --avatar-agent-border: var(--tone-rigpa-border);
+
+  /* Interaction states carry no verdict. */
+  --pressed-bg: var(--surface-accent);
+  --pressed-fg: var(--text-accent);
+  --selected-bg: var(--surface-accent);
+  --selected-fg: var(--text-primary);
+  --selected-edge: var(--text-accent);
+  --current-line: var(--text-accent);
+  --match-bg: var(--surface-overlay);
+  --match-fg: var(--text-primary);
+
   /* The parent's two tones are gold and rigpa here. `ma` is this tool's own third. */
   --tone-1-bg:           var(--tone-gold-bg);
   --tone-1-fg:           var(--tone-gold-fg);
@@ -172,6 +183,11 @@
 [data-theme="tara"] {
   --surface-accent:         var(--jade-50);
   --text-accent:            var(--jade-700);
+  --pressed-bg:             var(--surface-accent);
+  --pressed-fg:             var(--text-accent);
+  --selected-bg:            var(--surface-accent);
+  --selected-edge:          var(--text-accent);
+  --current-line:           var(--text-accent);
   --text-link:              var(--jade-600);
   --text-link-hover:        var(--jade-800);
   --border-focus:           var(--jade-400);
@@ -196,6 +212,12 @@
   --surface-overlay:        oklch(94% 0.009 350);
   --surface-accent:         var(--crimson-50);
   --text-accent:            var(--crimson-700);
+  --pressed-bg:             var(--surface-accent);
+  --pressed-fg:             var(--text-accent);
+  --selected-bg:            var(--surface-accent);
+  --selected-edge:          var(--text-accent);
+  --current-line:           var(--text-accent);
+  --match-bg:               var(--surface-overlay);
   --text-link:              var(--crimson-600);
   --text-link-hover:        var(--crimson-800);
   --border-focus:           var(--crimson-400);
@@ -218,6 +240,11 @@
 [data-theme="manny"] {
   --surface-accent:         var(--saffron-50);
   --text-accent:            var(--saffron-700);
+  --pressed-bg:             var(--surface-accent);
+  --pressed-fg:             var(--text-accent);
+  --selected-bg:            var(--surface-accent);
+  --selected-edge:          var(--text-accent);
+  --current-line:           var(--text-accent);
   --text-link:              var(--saffron-700);
   --text-link-hover:        var(--saffron-800);
   --border-focus:           var(--saffron-400);
@@ -371,6 +398,15 @@
     --avatar-agent-bg:     var(--tone-rigpa-bg);
     --avatar-agent-fg:     var(--tone-rigpa-fg);
     --avatar-agent-border: var(--tone-rigpa-border);
+    --pressed-bg: var(--surface-accent);
+    --pressed-fg: var(--text-accent);
+    --selected-bg: var(--surface-accent);
+    --selected-fg: var(--text-primary);
+    --selected-edge: var(--text-accent);
+    --current-line: var(--text-accent);
+    --match-bg: var(--surface-overlay);
+    --match-fg: var(--text-primary);
+
     --tone-1-bg:           var(--tone-gold-bg);
     --tone-1-fg:           var(--tone-gold-fg);
     --tone-1-border:       var(--tone-gold-border);
@@ -487,6 +523,15 @@
   --avatar-agent-bg:     var(--tone-rigpa-bg);
   --avatar-agent-fg:     var(--tone-rigpa-fg);
   --avatar-agent-border: var(--tone-rigpa-border);
+  --pressed-bg: var(--surface-accent);
+  --pressed-fg: var(--text-accent);
+  --selected-bg: var(--surface-accent);
+  --selected-fg: var(--text-primary);
+  --selected-edge: var(--text-accent);
+  --current-line: var(--text-accent);
+  --match-bg: var(--surface-overlay);
+  --match-fg: var(--text-primary);
+
   --tone-1-bg:           var(--tone-gold-bg);
   --tone-1-fg:           var(--tone-gold-fg);
   --tone-1-border:       var(--tone-gold-border);
