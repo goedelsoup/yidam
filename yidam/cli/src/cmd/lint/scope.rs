@@ -354,8 +354,54 @@ fn elector_refs(root: &Path) -> Result<HashMap<String, BTreeSet<String>>> {
     Ok(refs)
 }
 
-/// Reachability is advisory. Only exit status 1 proves non-membership
-/// in a complete history. Never feed this result back into scope evidence.
+/// Walk the union of one elector's local and tracking histories. Only
+/// object IDs read from Git go on stdin. A partial answer cannot establish
+/// that a commit is missing, so discard the entire walk on failure.
+fn elector_history(root: &Path, heads: &BTreeSet<String>) -> Option<String> {
+    let input: String = heads.iter().map(|oid| format!("{oid}\n")).collect();
+    let out = crate::git::Git::new(root)
+        .args(["rev-list", "--stdin"])
+        .stdin(input)
+        .output()
+        .ok()?;
+    if !out.status.success() || !out.stderr.is_empty() {
+        return None;
+    }
+    String::from_utf8(out.stdout).ok()
+}
+
+/// Retain only the cited IDs missing from each branch. There is at most
+/// one history in memory at a time, regardless of how many tips it covers.
+fn unreachable_commits<'a>(
+    audits: &'a [ScopeAudit],
+    refs: &HashMap<String, BTreeSet<String>>,
+    mut history: impl FnMut(&BTreeSet<String>) -> Option<String>,
+) -> HashMap<&'a str, HashSet<&'a str>> {
+    let mut pending = HashMap::<&str, HashSet<&str>>::new();
+    for (tip, oid) in audits.iter().flat_map(|audit| &audit.resolved_tips) {
+        let Some((branch, _)) = parse_tip(tip) else {
+            continue;
+        };
+        if refs.get(branch).is_some_and(|heads| !heads.contains(oid)) {
+            pending.entry(branch).or_default().insert(oid);
+        }
+    }
+    pending.retain(|branch, tips| {
+        let Some(commits) = history(&refs[*branch]) else {
+            return false;
+        };
+        for oid in commits.lines() {
+            tips.remove(oid);
+            if tips.is_empty() {
+                return false;
+            }
+        }
+        true
+    });
+    pending
+}
+
+/// Reachability is advisory. Never feed the result back into scope evidence.
 pub(crate) fn tip_unreachable(root: &Path, audits: &[ScopeAudit]) -> Check {
     let quiet = || Check::new(&RESOLUTION_TIP_UNREACHABLE, Vec::new());
     if audits.iter().all(|a| a.resolved_tips.is_empty())
@@ -369,26 +415,17 @@ pub(crate) fn tip_unreachable(root: &Path, audits: &[ScopeAudit]) -> Check {
     let Ok(refs) = elector_refs(root) else {
         return quiet();
     };
-    let mut compared = HashMap::new();
+    let missing = unreachable_commits(audits, &refs, |heads| elector_history(root, heads));
     let mut violations = Vec::new();
     for audit in audits {
         for (tip, oid) in &audit.resolved_tips {
             let Some((branch, _)) = parse_tip(tip) else {
                 continue;
             };
-            let Some(heads) = refs.get(branch) else {
-                continue;
-            };
-            if heads.iter().all(|head| {
-                *compared.entry((oid, head)).or_insert_with(|| {
-                    oid != head
-                        && crate::git::Git::new(root)
-                            .args(["merge-base", "--is-ancestor"])
-                            .revs([oid, head])
-                            .output()
-                            .is_ok_and(|out| out.status.code() == Some(1) && out.stderr.is_empty())
-                })
-            }) {
+            if missing
+                .get(branch)
+                .is_some_and(|tips| tips.contains(oid.as_str()))
+            {
                 violations.push(Violation::new(
                     audit.file.clone(),
                     format!(
@@ -2747,6 +2784,44 @@ mod tests {
     }
 
     #[test]
+    fn tip_provenance_batches_history_by_elector() {
+        let refs = HashMap::from([
+            (
+                "ma/one".to_string(),
+                BTreeSet::from(["aaaa".to_string(), "bbbb".to_string()]),
+            ),
+            ("ma/two".to_string(), BTreeSet::from(["cccc".to_string()])),
+            ("ma/three".to_string(), BTreeSet::from(["dddd".to_string()])),
+        ]);
+        let mut audits = Vec::new();
+        for i in 0..70 {
+            let mut a = audit(vec![]);
+            let hash = format!("{i:04}");
+            for branch in ["ma/one", "ma/two", "ma/missing"] {
+                a.resolved_tips
+                    .insert(format!("{branch}@{hash}"), hash.clone());
+            }
+            a.resolved_tips
+                .insert("ma/three@dddd".into(), "dddd".into());
+            audits.push(a);
+        }
+        let mut calls = 0;
+        let missing = unreachable_commits(&audits, &refs, |heads| {
+            calls += 1;
+            if heads == &refs["ma/two"] {
+                return None;
+            }
+            assert_eq!(heads, &refs["ma/one"]);
+            Some((0..69).map(|i| format!("{i:04}\n")).collect())
+        });
+        assert_eq!(calls, 2);
+        assert_eq!(
+            missing,
+            HashMap::from([("ma/one", HashSet::from(["0069"]))])
+        );
+    }
+
+    #[test]
     fn tip_provenance_warns_without_disabling_the_scope_gate() {
         let (tmp, _) = repo();
         let root = tmp.path();
@@ -2817,7 +2892,8 @@ mod tests {
         assert!(provenance(&nested).passed());
         git(root, &["update-ref", "refs/heads/ma/team/two", "unrelated"]);
         assert_eq!(provenance(&nested).violations.len(), 1);
-        git(root, &["update-ref", remote, &tip]);
+        // Only the tracking history contains the tip, below its head.
+        git(root, &["update-ref", remote, "main"]);
         assert!(provenance(&nested).passed());
     }
 
