@@ -454,7 +454,7 @@ fn failing(diff: &baseline::Diff) -> Vec<Key> {
     out
 }
 
-/// What `expire_record` says of the baseline's `expire_after`, where it fails the gate.
+/// What is wrong with the baseline's `expire_after`, where no decision record argues it.
 fn unargued(diff: &baseline::Diff) -> Option<String> {
     let line = diff.argument.line().filter(|_| diff.argument.fails())?;
     Some(line.trim_start_matches("lint: ").to_string())

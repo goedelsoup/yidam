@@ -166,7 +166,8 @@ export function fromLint(report: LintReport, opts: Options = DEFAULT_OPTIONS): M
           `${e.check} lists ${e.node}, and the baseline stopped forgiving it after ` +
           `${e.commits} commit(s). This is not a regression — nothing introduced it — and ` +
           'blessing will not clear it: `since` is carried forward rather than restamped. ' +
-          'Fix the finding, or raise `expire_after` in `.yidam/lint-baseline.yml`.',
+          'Fix the finding, or raise `expire_after` in `.yidam/lint-baseline.yml` and in the ' +
+          'decision record it names.',
       }),
     ),
     ...report.gate.stale_baseline_entries.map(

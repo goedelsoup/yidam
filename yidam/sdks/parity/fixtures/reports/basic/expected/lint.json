@@ -26,8 +26,10 @@
       }
     ],
     "expiry_record": {
-      "state": "unargued",
-      "expire_after": 2
+      "state": "argued",
+      "record": "baseline-expiry",
+      "expire_after": 2,
+      "record_states": 2
     }
   },
   "checks": [
@@ -740,7 +742,14 @@
       "severity": "info",
       "rationale": "<RATIONALE>",
       "escalation_eligible": false,
-      "violations": []
+      "violations": [
+        {
+          "node": ".yidam/decisions/baseline-expiry.yml",
+          "detail": "no file in the repository names this record, rests an edge on it, or supersedes it",
+          "severity": "info",
+          "in_baseline": false
+        }
+      ]
     },
     {
       "id": "source-unregistered",

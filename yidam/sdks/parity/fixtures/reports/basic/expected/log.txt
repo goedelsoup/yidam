@@ -1,4 +1,4 @@
-ddeb411e  [O]  regen: REGEN blocks refreshed
+65cb8166  [O]  regen: REGEN blocks refreshed
 bb2c5521  [E]  revise: the corpus carries a claim tag of each kind
 3e6b6a70  [E]  genesis: reports fixture
 

@@ -693,8 +693,8 @@ export function healthTree(input: HealthInput): TreeNode[] {
           'gates again. This is not a regression — nothing here introduced it — and it is ' +
           'not cleared by blessing: `--bless` carries `since` forward rather than ' +
           'restamping it, so re-recording the debt would forgive it a second time. Fix the ' +
-          'finding, or raise `expire_after` in `.yidam/lint-baseline.yml` and say in the ' +
-          'commit message why this corpus needs longer than it said it did.',
+          'finding, or raise `expire_after` in `.yidam/lint-baseline.yml` and in the decision ' +
+          'record it names, which says why this corpus needs longer than it said it did.',
         icon: 'clock',
         // The remedy is the finding, so the row opens the node rather than offering an
         // action. Blessing is the one thing that must not be one click away here.

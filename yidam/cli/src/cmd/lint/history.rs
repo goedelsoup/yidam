@@ -140,11 +140,17 @@ struct CommitChanges {
 /// A listing git could not give is an error, and only `lint` reads it as one (#3106). Every
 /// other caller takes it for an empty history.
 fn change_stream(root: &Path) -> Result<Vec<CommitChanges>> {
-    changes_under(root, ".yidam/corpus", &[])
+    changes_under(root, ".yidam/corpus", &[], &["HEAD"])
 }
 
-/// [`change_stream`], over any one directory, with `walk` added to the `git log` flags.
-fn changes_under(root: &Path, dir: &str, walk: &[&str]) -> Result<Vec<CommitChanges>> {
+/// [`change_stream`], over any one directory and the history of any `heads`, with `walk` added to
+/// the `git log` flags.
+fn changes_under(
+    root: &Path,
+    dir: &str,
+    walk: &[&str],
+    heads: &[&str],
+) -> Result<Vec<CommitChanges>> {
     // `--relative` because git names a path from the top of the repository, and a corpus may
     // sit below it (#2826). Every reader of these paths wants them from `root`.
     let listing = crate::git::Git::new(root)
@@ -158,6 +164,7 @@ fn changes_under(root: &Path, dir: &str, walk: &[&str]) -> Result<Vec<CommitChan
             "--format=%H %at",
         ])
         .args(walk)
+        .revs(heads)
         .paths([dir])
         .nul_fields()
         .map_err(|why| super::unread::said("log", &why))?;
@@ -751,8 +758,9 @@ fn fold(walk: &Walk, live: &[crate::corpus::Class], mut frame: impl FnMut(Frame<
 /// decline to pay down corpus debt, because it was not looking at the corpus. Two different
 /// counting rules for two ages a reader sees side by side would be a small cruelty.
 ///
-/// One subprocess, and the same `git log` the replay already runs — this is the shas of
-/// that walk without the blobs.
+/// The same `git log` the replay already runs: this is the shas of that walk without the blobs.
+/// While a merge is open it walks both sides, as the commit that closes it will. An entry the
+/// other branch recorded has a clock there, and from `HEAD` alone it would read as gone (#3270).
 #[cfg(test)]
 pub(crate) fn corpus_commits(root: &Path) -> Vec<String> {
     read_corpus_commits(root).unwrap_or_default()
@@ -761,7 +769,9 @@ pub(crate) fn corpus_commits(root: &Path) -> Vec<String> {
 /// [`corpus_commits`], or why git could not list them (#3106). What decides anything asks this
 /// one: an empty list here is a repository with no history.
 pub(crate) fn read_corpus_commits(root: &Path) -> Result<Vec<String>> {
-    Ok(change_stream(root)?.into_iter().map(|c| c.sha).collect())
+    let heads = crate::git::next_parents(root);
+    let walked = changes_under(root, ".yidam/corpus", &[], &heads)?;
+    Ok(walked.into_iter().map(|c| c.sha).collect())
 }
 
 /// How many corpus-touching commits have landed since `sha`, counting the one at HEAD.
@@ -769,7 +779,8 @@ pub(crate) fn read_corpus_commits(root: &Path) -> Result<Vec<String>> {
 /// `None` when the sha is not in the corpus history at all — a baseline written before a
 /// rebase, or hand-edited. An entry whose clock cannot be read is not expired; it is
 /// unreadable, and treating unreadable as expired would fail a build over a rewritten
-/// history rather than over anything the corpus did.
+/// history rather than over anything the corpus did. Which of them name no commit at all is
+/// [`super::baseline::lost_clocks`]' to say.
 pub fn commits_since(commits: &[String], sha: &str) -> Option<usize> {
     let at = commits.iter().position(|c| c == sha)?;
     Some(commits.len() - at)
@@ -840,7 +851,7 @@ pub(crate) fn review_landings(
     // `-m`, because `git log` prints no changes for a merge and a review can be written in
     // one. It repeats what the branches brought, which the replay already holds, and
     // `--topo-order` is what puts their commits before the merge.
-    let commits = changes_under(root, ".yidam/decisions", &["-m", "--topo-order"])?;
+    let commits = changes_under(root, ".yidam/decisions", &["-m", "--topo-order"], &["HEAD"])?;
     let ids: std::collections::BTreeSet<String> = commits
         .iter()
         .flat_map(|c| &c.changes)

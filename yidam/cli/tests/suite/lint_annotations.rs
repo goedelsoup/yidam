@@ -212,7 +212,17 @@ fn one_expired_entry_does_not_expire_the_other_on_its_node() {
     let text = std::fs::read_to_string(&baseline).unwrap();
     std::fs::write(
         &baseline,
-        text.replacen("violations:", "expire_after: 2\nviolations:", 1),
+        text.replacen(
+            "violations:",
+            "expire_after: 2\nexpire_record: two-commits\nviolations:",
+            1,
+        ),
+    )
+    .unwrap();
+    std::fs::create_dir_all(root.join(".yidam/decisions")).unwrap();
+    std::fs::write(
+        root.join(".yidam/decisions/two-commits.yml"),
+        "id: two-commits\nsummary: Two.\nrationale: Enough.\nexpire_after: 2\n",
     )
     .unwrap();
 
@@ -303,11 +313,17 @@ fn a_bless_with_nothing_changed_leaves_the_file_as_it_was() {
             said(t)
         )
     };
-    let gone = "feed".repeat(10);
+    // In the history and not among the commits that touch the corpus, so it has no age. One that
+    // names no commit at all is a different case: a blessing starts its clock again (#3270).
+    common::git::git(
+        root,
+        &["commit", "-q", "--allow-empty", "-m", "note: nothing"],
+    );
+    let ageless = common::git::out(root, &["rev-parse", "HEAD"]);
     let (a, b, c) = (
         entry("a", &newest, ""),
         entry("b", &head, "    note: why b\n"),
-        entry("c", &gone, "    note: why c\n"),
+        entry("c", &ageless, "    note: why c\n"),
     );
     for order in [[&a, &b, &c], [&c, &b, &a], [&b, &a, &c], [&c, &a, &b]] {
         let mut text = lines[..first].join("\n") + "\n";

@@ -87,7 +87,7 @@ nothing reports as *not expired* and would delete the arm below in silence.
 | Entry | `since` | Reads as |
 |---|---|---|
 | `dangling-edge` on `concept/low-flow.yml` | the genesis commit | **expired** — it stood for 3 corpus-touching commits and `expire_after` is 2 |
-| `resolution-elector-unregistered` on `sangha/resolutions/silt-budget.md` | none | inherited debt that still forgives — a hand-written entry has no clock and never expires |
+| `resolution-elector-unregistered` on `sangha/resolutions/silt-budget.md` | none | inherited debt that still forgives — a hand-written entry has no clock, so it never expires until a blessing starts one |
 | `unknown-class` on `concept/mixing-zone.yml` | none | **stale** — `unknown-class` fires nowhere here, so nothing consumes the entry |
 
 The three are the point. Two are `baselined_violations`, one of those is an
@@ -98,10 +98,13 @@ omit it entirely: an expired entry reached the Health view as a red row with no 
 no stated cause, and the schema's `items` declaration for it was read by nothing (#657).
 
 **Do not "fix" this by blessing it.** `--bless` carries `since` forward rather than
-restamping it, deliberately — otherwise the command the clock constrains would be the command
+restamping it, where it can read it. It is deliberate — otherwise the command the clock constrains would be the command
 that clears it. Blessing here rewrites the file, prints a reassuring line, and leaves the gate
 exactly as red. That is the property `report-run.test.ts` asserts and the reason the Health
 row does not offer a one-click Bless while an entry is out of time.
+
+The same commit writes `.yidam/decisions/baseline-expiry.yml`, which argues the number, so
+`expiry_record` reads `argued`. Without it the gate would fail for one more reason (#3356).
 
 `expire_after: 2` against a three-commit history is small because the history is. The
 arithmetic is in commits rather than days for the same reason the TTL section below gives:

@@ -70,6 +70,7 @@ use std::path::Path;
 
 use crate::capabilities::MANIFEST;
 use crate::cmd::due::{Actor, Clock, State};
+use crate::cmd::lint::baseline::Argument;
 use crate::cmd::run::{plan_and_write, Freshness};
 use crate::paths::require_yidam_repo;
 
@@ -462,7 +463,7 @@ fn in_flight(rows: &[crate::cmd::phases::PhaseRow]) -> Vec<InFlight> {
 /// and listing them here would tell a reader that a repository doing exactly what it agreed
 /// to has two hundred things to fix. What blocks is what `lint` itself gates on — a finding
 /// introduced against the baseline, a baseline entry that has outlived its expiry, a stale
-/// entry the run no longer reproduces, an `expire_after` its record does not argue, and a
+/// entry the run no longer reproduces, an `expire_after` no decision record argues, and a
 /// baseline that does not parse.
 ///
 /// `graph-check` has no ratchet and needs none: it gates on `passed`, and every issue it
@@ -512,9 +513,17 @@ fn blocked(
                 .line()
                 .map(|l| l.trim_start_matches("lint: ").to_string())
                 .unwrap_or_default(),
-            remedy: "yidam lint  (make expire_record name a decision record that states the \
+            remedy: match diff.argument {
+                Argument::Unargued { .. } => {
+                    "yidam lint  (write a decision record that states the baseline's \
+                     expire_after, and name it in expire_record)"
+                }
+                _ => {
+                    "yidam lint  (make expire_record name a decision record that states the \
                      baseline's expire_after)"
-                .to_string(),
+                }
+            }
+            .to_string(),
         });
     }
 

@@ -271,6 +271,68 @@ fn an_expire_record_that_is_not_held_fails_and_names_it() {
     common::assert_prints("lint", [&doc], &["gate.expiry_record.state = not_held"]);
 }
 
+/// A number no record argues fails the ratchet, by name, and says how to write the record. Written
+/// as it says, the record passes (#3356).
+#[test]
+fn an_expiry_with_no_record_fails_until_one_is_written() {
+    let tmp = fixture();
+    let root = tmp.path();
+    common::run(root, &["lint", "--bless"]).ok();
+    common::run(root, &["lint"]).ok();
+    let path = ".yidam/lint-baseline.yml";
+    let text = std::fs::read_to_string(root.join(path)).unwrap();
+    let with = |keys: &str| {
+        let set = text.replacen("\nviolations:", &format!("\n{keys}violations:"), 1);
+        assert_ne!(set, text);
+        write(root, path, &set);
+    };
+
+    with("expire_after: 50\n");
+    let doc = json(root, &["lint"]);
+    assert_eq!(doc["gate"]["passed"], false, "{:#}", doc["gate"]);
+    assert_eq!(
+        doc["gate"]["expiry_record"],
+        serde_json::json!({ "state": "unargued", "expire_after": 50 })
+    );
+    common::assert_prints("lint", [&doc], &["gate.expiry_record.state = unargued"]);
+    let run = common::run(root, &["lint"]);
+    assert_eq!(run.code, 1, "{}", run.said());
+    for words in [
+        "no decision record argues the baseline's expire_after 50",
+        ".yidam/decisions/",
+        "`expire_after: 50`",
+        "`expire_record`",
+        "not argued by a decision record",
+    ] {
+        assert!(run.stderr.contains(words), "{words}: {}", run.stderr);
+    }
+    let marked = common::run(root, &["lint", "--format", "github"]);
+    assert_eq!(marked.code, 1);
+    assert!(
+        marked
+            .stdout
+            .contains("no decision record argues the baseline's"),
+        "{}",
+        marked.stdout
+    );
+    common::run(root, &["lint", "--warn"]).ok();
+
+    write(
+        root,
+        ".yidam/decisions/baseline-expiry.yml",
+        "id: baseline-expiry\nsummary: Fifty.\nrationale: The import.\nexpire_after: 50\n",
+    );
+    with("expire_after: 50\nexpire_record: baseline-expiry\n");
+    let run = common::run(root, &["lint"]);
+    run.ok();
+    assert!(
+        run.stdout
+            .contains("expire_after 50 is argued in baseline-expiry"),
+        "{}",
+        run.stdout
+    );
+}
+
 /// A set `escalate_after` opens the text report and sits in the JSON gate, so a failed build
 /// names the number that failed it without anyone reading `config.toml` (#1584).
 #[test]
