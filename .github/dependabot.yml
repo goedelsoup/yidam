@@ -4,16 +4,17 @@
 # it rots. Nothing proposed an update across three cargo manifests, three npm projects and every
 # pinned action, so every bump in this repository has been a reaction (#463).
 #
-# **Grouped on purpose.** Ungrouped, this opens five or more pull requests a week across six
+# **Grouped on purpose.** Ungrouped, this opens five or more pull requests a week across four
 # ecosystems, each needing its own CI run and its own review, and the reliable outcome is
-# that people stop reading them. One batch per ecosystem per week is a thing somebody can
+# that people stop reading them. One batch per entry per week is a thing somebody can
 # actually look at.
 #
 # **Every lockfile is in scope or says why not.** An ecosystem entry resolves the one
 # directory it names, so a manifest nobody names is a lockfile nobody maintains — #945 found
-# six entries over nineteen JS projects. The domain packages and the TypeScript SDK are
-# covered below by `directories`, grouped by dependency name so fourteen identical
-# `package.json`s are one pull request per dependency rather than fourteen per week. The
+# six entries over nineteen JS projects, and #3355 found none over fifteen Python ones. The
+# domain packages and the TypeScript and Python SDKs are covered below by `directories`, grouped
+# by dependency name so fourteen identical `package.json`s are one pull request per dependency
+# rather than fourteen per week, and fourteen `pyproject.toml`s likewise. The
 # fourteen domain *crates* are not covered, and that is a claim with a gate behind it: each
 # depends on nothing but the path testkit, so there is no registry dependency here for
 # dependabot to propose, and the testkit's own entry is what moves their locks.
@@ -30,6 +31,13 @@ updates:
   # The CLI and the harness are one entry. `yidam/cli` takes the harness's `ci-report` by path, so
   # a requirement that moves in the harness alone leaves the CLI's lockfile stale, and every
   # `--locked` build of that pull request fails (#3247).
+  #
+  # **A crate the CLI pins with `=` is not batched.** Moving `ml-kem` is a reading of the crate,
+  # which nobody has audited, and moving `pdf-extract` changes what a new PDF reading is. A
+  # grouped pull request took `ml-kem` from 0.3.7 to 0.3.8 beside twelve other bumps (#3203).
+  # Dependabot proposes a crate the group excludes in a pull request of its own, so the limit of
+  # three is the group and these two. `no_dependabot_group_takes_a_crate_the_cli_pins_exactly`
+  # holds this list to the manifest's pins.
   - package-ecosystem: cargo
     directories:
       - /yidam/cli
@@ -39,6 +47,7 @@ updates:
     groups:
       cargo-cli:
         patterns: ["*"]
+        exclude-patterns: [ml-kem, pdf-extract]
   - package-ecosystem: cargo
     directory: /yidam/sdks/rust
     schedule: { interval: weekly, day: monday }
@@ -137,6 +146,21 @@ updates:
     open-pull-requests-limit: 3
     groups:
       npm-domains:
+        group-by: dependency-name
+        patterns: ["*"]
+
+  # ── uv ×1 ──────────────────────────────────────────────────────────────────
+  # The Python SDK and the fourteen domain packages, in fifteen `uv.lock`s. The domains declare
+  # `pytest` and nothing else, and the SDK adds `pyyaml` and the optional `embed` extra. Grouped
+  # by dependency name for the reason `npm-domains` is. Until #3355 no entry named one of these.
+  - package-ecosystem: uv
+    directories:
+      - /yidam/sdks/python
+      - /yidam/domains/*/python
+    schedule: { interval: weekly, day: monday }
+    open-pull-requests-limit: 3
+    groups:
+      uv-python:
         group-by: dependency-name
         patterns: ["*"]
 
