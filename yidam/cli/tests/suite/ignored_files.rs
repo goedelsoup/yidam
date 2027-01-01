@@ -8,6 +8,7 @@
 use std::path::{Path, PathBuf};
 
 use crate::common::git::{git, init, out, FIXTURE_DATE};
+use crate::common::journey::{Journey, Scratch};
 use crate::common::{git::git_at, repo_root, run, tracked_under, Run};
 
 const NODE: &str = ".yidam/corpus/gage/extra.yml";
@@ -277,6 +278,42 @@ fn a_clone_agrees_with_what_regen_commits_beside_an_ignored_file() {
         ],
     );
     run(&clone, &["regen", "--check"]).ok();
+}
+
+/// The rules of a submodule are its own, and git says where the submodules are. A journey, so that
+/// Windows runs it on every pull request: git there did not open the path it was handed, and no
+/// submodule was asked (#3403).
+#[test]
+fn journey_smoke_a_file_a_submodule_ignores_is_in_no_block() {
+    const PACKAGE: &str = "packages/held/package.json";
+    let c = Corpus::new("");
+    let root = c.root();
+    let held = root.join("packages/held");
+    let mut j = Journey::over(Scratch::kept(c.root(), c), "a corpus with every block");
+    j.act("add a submodule with no package in it", |_| {
+        std::fs::create_dir_all(&held).unwrap();
+        init(&held, "t@yidam.test", "Tester");
+        std::fs::write(held.join("README.md"), "# Held\n").unwrap();
+        git(&held, &["add", "-A"]);
+        git(&held, &["commit", "-q", "-m", "establish: held"]);
+        let modules = "[submodule \"held\"]\n\tpath = packages/held\n\turl = ../held\n";
+        std::fs::write(root.join(".gitmodules"), modules).unwrap();
+    });
+    j.git(&["add", "packages/held", ".gitmodules"]);
+    j.git(&["commit", "-q", "-m", "scaffold: a submodule"]);
+    j.ok(&["regen"]);
+    j.act("put a package in it", |_| {
+        std::fs::write(root.join(PACKAGE), "{\"name\": \"held\"}\n").unwrap();
+    });
+    let counted = j.fails(&["regen", "--check"]);
+    j.expect(
+        counted.said().contains("packages-index"),
+        "a package the submodule does not ignore is counted",
+    );
+    j.act("have the submodule ignore it", |_| {
+        std::fs::write(held.join(".gitignore"), "package.json\n").unwrap();
+    });
+    j.ok(&["regen", "--check"]);
 }
 
 #[test]
