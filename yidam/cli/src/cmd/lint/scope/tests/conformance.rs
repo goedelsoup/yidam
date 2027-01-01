@@ -75,6 +75,7 @@ fn replay(case: &Settlement) {
     let first = &case.parents[0];
     materialize(root, first);
     commit(root, "establish: baseline");
+    let baseline = head(root);
     if case.parents.len() == 2 {
         git(
             root,
@@ -102,6 +103,16 @@ fn replay(case: &Settlement) {
     );
 
     compare(root, case);
+    if case.parents.len() == 1 && !case.introduced.is_empty() {
+        // Keep the entire synthesis but omit its record during integration.
+        // The receiving branch holds only the original parent graph.
+        git(root, &["switch", "-c", "integrate", &baseline]);
+        git(root, &["merge", "--no-ff", "--no-commit", "main"]);
+        std::fs::remove_file(root.join(E_RECORD)).unwrap();
+        commit(root, "revise: integrate the corpus");
+        compare(root, case);
+        git(root, &["switch", "main"]);
+    }
     if case.parents.len() == 2 || !case.question.is_empty() {
         // The settlement itself would witness its new items. Neither this
         // substitution nor removing the record may change the comparison.

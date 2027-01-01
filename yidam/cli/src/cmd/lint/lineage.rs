@@ -902,6 +902,26 @@ mod tests {
         commit(root, &format!("synthesize: {evolution}"));
     }
 
+    #[test]
+    fn a_restored_record_keeps_the_baseline_held_before_integration() {
+        let tmp = sangha();
+        let root = tmp.path();
+        git(root, &["switch", "-c", "side"]);
+        let dir = root.join(".yidam/corpus/concept");
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("x.yml"), "class: concept\n").unwrap();
+        resolution(root, "e", &["ma/one"]);
+        git(root, &["switch", "-c", "ma/one"]);
+        commit(root, "adopt: e\n\nBaseline: rigpa/e@0000000");
+        git(root, &["switch", "main"]);
+        git(root, &["merge", "--no-ff", "--no-commit", "side"]);
+        std::fs::remove_file(root.join(".yidam/sangha/resolutions/e.md")).unwrap();
+        commit(root, "revise: integrate");
+        resolution(root, "e", &["ma/one"]);
+        let unmet = run(root).elector_baseline_unmet;
+        assert!(unmet.passed(), "{unmet:?}");
+    }
+
     /// The nine-of-nine shape, end to end: an elector whose tip was not read, whose branch holds
     /// the settlement anyway because it merged the baseline, and which has declared nothing.
     #[test]
