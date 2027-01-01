@@ -709,7 +709,7 @@ fn resolve_tips(root: &Path, tips: &BTreeSet<String>) -> Result<HashMap<String, 
     Ok(out)
 }
 
-/// Which of `paths` exist at each of `revs`, in one subprocess. `prefix` is
+/// Which of `paths` are regular files at each of `revs`. `prefix` is
 /// [`crate::git::prefix`].
 fn present(
     root: &Path,
@@ -732,9 +732,17 @@ fn present(
         .map(|(r, p)| format!("{r}:{prefix}{p}\n"))
         .collect();
     let text = git_stdin(root, &["cat-file", "--batch-check"], &input)?;
-    for (pair, line) in asked.iter().zip(text.lines()) {
+    // Git stores symlink text and regular content as blobs. Limit tree
+    // lookups to revisions and paths where cat-file found a candidate.
+    let mut candidates: HashMap<String, BTreeSet<String>> = HashMap::new();
+    for ((rev, path), line) in asked.into_iter().zip(text.lines()) {
         if let Some((_, "blob", _)) = crate::git::object_header(line) {
-            out.insert(pair.clone());
+            candidates.entry(rev).or_default().insert(path);
+        }
+    }
+    for (rev, paths) in candidates {
+        for path in regular_files(root, &rev, &paths)?.into_keys() {
+            out.insert((rev.clone(), path));
         }
     }
     Ok(out)
@@ -803,25 +811,38 @@ fn participating_positions(
     Ok(texts)
 }
 
-/// Literal pathspecs still match descendants when the path names a directory.
-/// Only an exact regular file at the recorded tip can supply position prose.
-fn position_texts(root: &Path, rev: &str, paths: &BTreeSet<String>) -> Result<Vec<String>> {
-    let entries = crate::git::Git::new(root)
-        .args(["ls-tree", "-r"])
-        .rev(rev)
-        .paths(paths)
-        .nul_fields()
-        .map_err(|why| said("ls-tree", &why))?;
-    let ids: Vec<String> = entries
-        .iter()
-        .filter_map(|entry| {
-            let (meta, path) = entry.split_once('\t')?;
-            if !meta.starts_with("100") || !paths.contains(path) {
-                return None;
+/// A literal pathspec can still match descendants of a directory. Keep only
+/// exact regular files, including executables, with their blob IDs.
+fn regular_files(
+    root: &Path,
+    rev: &str,
+    paths: &BTreeSet<String>,
+) -> Result<HashMap<String, String>> {
+    let mut files = HashMap::new();
+    // Bound the argument list even when many settlements touch different nodes.
+    for chunk in paths.iter().collect::<Vec<_>>().chunks(128) {
+        let entries = crate::git::Git::new(root)
+            .args(["ls-tree", "-r"])
+            .rev(rev)
+            .paths(chunk)
+            .nul_fields()
+            .map_err(|why| said("ls-tree", &why))?;
+        for entry in entries {
+            let Some((meta, path)) = entry.split_once('\t') else {
+                continue;
+            };
+            if meta.starts_with("100") && paths.contains(path) {
+                if let Some(id) = meta.split_whitespace().nth(2) {
+                    files.insert(path.to_string(), id.to_string());
+                }
             }
-            meta.split_whitespace().nth(2).map(str::to_string)
-        })
-        .collect();
+        }
+    }
+    Ok(files)
+}
+
+fn position_texts(root: &Path, rev: &str, paths: &BTreeSet<String>) -> Result<Vec<String>> {
+    let ids: Vec<_> = regular_files(root, rev, paths)?.into_values().collect();
     Ok(blobs(root, &ids)?
         .into_values()
         .filter(|text| !text.contains('\0'))
@@ -884,7 +905,7 @@ pub(crate) fn audit(root: &Path, records: &[Resolution]) -> Vec<ScopeAudit> {
 /// An incoming file needs witnesses at its destination, just like an addition.
 fn previous_instance(change: &crate::git::RawChange) -> Option<&str> {
     let path = change.before();
-    (change.status != b'A' && is_instance(path)).then_some(path)
+    (change.regular_before && is_instance(path)).then_some(path)
 }
 
 fn audit_history(root: &Path, head: &BTreeSet<String>) -> Result<Vec<ScopeAudit>> {
@@ -928,13 +949,12 @@ fn audit_history(root: &Path, head: &BTreeSet<String>) -> Result<Vec<ScopeAudit>
     let resolved = resolve_tips(root, &all_tips)?;
     let prefix = crate::git::prefix(root);
 
-    // One pass to collect what has to be read, then two batched reads. Doing this per record
-    // would spawn a subprocess per file per tip.
+    // Batch the reads across settlements to avoid spawning Git per file per tip.
     let mut want_paths: BTreeSet<String> = BTreeSet::new();
     let mut want_blobs: BTreeSet<String> = BTreeSet::new();
     for sha in &shas {
         for c in changes.get(sha).into_iter().flatten() {
-            if !is_instance(&c.path) || c.status == b'D' {
+            if !is_instance(&c.path) || !c.regular_after {
                 continue;
             }
             let previous = previous_instance(c);
@@ -985,7 +1005,7 @@ fn audit_history(root: &Path, head: &BTreeSet<String>) -> Result<Vec<ScopeAudit>
             .collect();
         let mut positions = None;
         for c in changes.get(sha).into_iter().flatten() {
-            if !is_instance(&c.path) || c.status == b'D' {
+            if !is_instance(&c.path) || !c.regular_after {
                 continue;
             }
             let id = node_id(&c.path);
@@ -2084,6 +2104,131 @@ mod tests {
         } = run(root);
         assert!(unheld.passed(), "{unheld:?}");
         assert!(unreadable.passed(), "{unreadable:?}");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn regular_corpus_node_cannot_be_witnessed_by_a_symlink_at_the_tip() {
+        let (tmp, _) = repo();
+        let root = tmp.path();
+        let c = ".yidam/corpus/concept/c.yml";
+        git(root, &["switch", "-q", "ma/one"]);
+        std::os::unix::fs::symlink("a.yml", root.join(c)).unwrap();
+        commit(root, "open: link c to a");
+        let tip = head(root);
+        git(root, &["switch", "-q", "main"]);
+        write(root, c, "class: concept\n");
+        write(
+            root,
+            ".yidam/sangha/resolutions/e.md",
+            &record(&[format!("ma/one@{tip}")], "Nothing."),
+        );
+        commit(root, "resolve: e");
+
+        let checks = run(root);
+        assert!(checks.resolution_scope_unverifiable.passed());
+        let findings = checks.resolution_scope_unheld.violations;
+        assert_eq!(findings.len(), 1, "{findings:?}");
+        assert!(findings[0].detail.contains("seats `concept/c`"));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn regular_corpus_edge_cannot_come_from_a_symlink_whose_text_parses_as_yaml() {
+        let (tmp, _) = repo();
+        let root = tmp.path();
+        let a = ".yidam/corpus/concept/a.yml";
+        let text = "class: concept\nlinks:\n  - target: b.yml\n    relationship: asks\n";
+        git(root, &["switch", "-q", "ma/one"]);
+        std::fs::remove_file(root.join(a)).unwrap();
+        std::os::unix::fs::symlink(text, root.join(a)).unwrap();
+        commit(root, "open: link text happens to declare an edge");
+        let tip = head(root);
+        git(root, &["switch", "-q", "main"]);
+        write(root, a, text);
+        write(
+            root,
+            ".yidam/sangha/resolutions/e.md",
+            &record(&[format!("ma/one@{tip}")], "Nothing."),
+        );
+        commit(root, "resolve: e");
+
+        let checks = run(root);
+        assert!(checks.resolution_scope_unverifiable.passed());
+        let findings = checks.resolution_scope_unheld.violations;
+        assert_eq!(findings.len(), 1, "{findings:?}");
+        assert!(findings[0].detail.contains("concept/a -[asks]-> concept/b"));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn regular_corpus_file_replacing_a_symlink_introduces_a_node_and_its_edge() {
+        let (tmp, tip) = repo();
+        let root = tmp.path();
+        let c = ".yidam/corpus/concept/c.yml";
+        let text = "class: concept\nlinks:\n  - target: b.yml\n    relationship: asks\n";
+        std::os::unix::fs::symlink(text, root.join(c)).unwrap();
+        commit(root, "revise: store a symlink");
+        std::fs::remove_file(root.join(c)).unwrap();
+        write(root, c, text);
+        write(
+            root,
+            ".yidam/sangha/resolutions/e.md",
+            &record(&[format!("ma/one@{tip}")], "Nothing."),
+        );
+        commit(root, "resolve: e");
+
+        let checks = run(root);
+        assert!(checks.resolution_scope_unverifiable.passed());
+        let findings = checks.resolution_scope_unheld.violations;
+        assert_eq!(findings.len(), 1, "{findings:?}");
+        assert!(findings[0].detail.contains("seats `concept/c`"));
+        assert!(findings[0].detail.contains("1 edge(s)"));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn regular_corpus_audit_skips_a_symlink_added_by_the_settlement() {
+        let (tmp, tip) = repo();
+        let root = tmp.path();
+        std::os::unix::fs::symlink("a.yml", root.join(".yidam/corpus/concept/c.yml")).unwrap();
+        write(
+            root,
+            ".yidam/sangha/resolutions/e.md",
+            &record(&[format!("ma/one@{tip}")], "Nothing."),
+        );
+        commit(root, "resolve: e");
+
+        let checks = run(root);
+        assert!(checks.resolution_scope_unverifiable.passed());
+        assert!(checks.resolution_scope_unheld.passed());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn regular_corpus_executable_in_a_nested_repository_witnesses_a_node() {
+        use std::os::unix::fs::PermissionsExt;
+        let (tmp, _) = repo();
+        let root = tmp.path();
+        let nested = root.join("nested");
+        let c = ".yidam/corpus/concept/c[1].yml";
+        git(root, &["switch", "-q", "ma/one"]);
+        write(&nested, c, "class: concept\n");
+        std::fs::set_permissions(nested.join(c), std::fs::Permissions::from_mode(0o755)).unwrap();
+        commit(root, "open: hold a regular executable");
+        let tip = head(root);
+        git(root, &["switch", "-q", "main"]);
+        write(&nested, c, "class: concept\n");
+        write(
+            &nested,
+            ".yidam/sangha/resolutions/e.md",
+            &record(&[format!("ma/one@{tip}")], "Nothing."),
+        );
+        commit(root, "resolve: e");
+
+        let checks = run(&nested);
+        assert!(checks.resolution_scope_unverifiable.passed());
+        assert!(checks.resolution_scope_unheld.passed());
     }
 
     /// The same bytes cross into the graph. Confirm that Git really paired
