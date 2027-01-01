@@ -9,6 +9,11 @@
 //! the record and goes on. Neither writes over it: the write would keep the fields this binary
 //! knows and drop the rest.
 //!
+//! What a later yidam adds without a new format shows as a key this binary does not know (#3282).
+//! The file is read, and [`UnknownKeys`] is why it is not rewritten. 0.39.0 asks that of
+//! `tonpa.lock`, `index.lock`, the lint baseline and `consumption.json`, and not of a phase
+//! record. Its `phase run` drops such a key from one (#3431).
+//!
 //! The number is read on its own, before the record. A later format may change the type of any
 //! other field, and the answer has to survive that. It may also give the second of the number's
 //! two names, `format_version` and `format`, to a field of any type.
@@ -26,9 +31,6 @@
 //! - [`later_yaml`] and [`later_toml`] refuse a later number, before the file is parsed.
 //! - A rewrite drops a stated 1, which says no more than its absence. [`says_format`] is why
 //!   [`UnknownKeys`] does not stop it.
-//!
-//! What a later yidam adds without a new format shows as a key this binary does not know (#3282).
-//! The file is read, and [`UnknownKeys`] is why it is not rewritten.
 
 use std::collections::BTreeSet;
 
@@ -71,15 +73,18 @@ impl std::error::Error for Newer {}
 /// Keys a file holds that this binary does not know, where writing the file would drop them.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct UnknownKeys {
-    file: &'static str,
+    /// The file, as a reader would name it.
+    file: String,
     /// Each as a path, `package.mirror`, once however many entries hold it.
     keys: BTreeSet<String>,
 }
 
 impl UnknownKeys {
-    pub(crate) fn new(file: &'static str) -> Self {
-        let keys = BTreeSet::new();
-        Self { file, keys }
+    pub(crate) fn new(file: impl Into<String>) -> Self {
+        Self {
+            file: file.into(),
+            keys: BTreeSet::new(),
+        }
     }
 
     /// Note each name in `held` that `T` does not take. `under` goes in front of it.

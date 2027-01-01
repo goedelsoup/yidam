@@ -673,6 +673,125 @@ fn a_record_in_a_later_format_stops_the_run_and_is_left_as_it_is() {
     assert!(r.stderr.contains(&install), "{}", r.stderr);
 }
 
+/// Commit the record on the branch checked out, with `edit` made to it, and return its text.
+fn edit_record(f: &Fixture, edit: impl FnOnce(String) -> String) -> String {
+    let rel = ".yidam/phases/outcome-axis.yml";
+    let text = edit(std::fs::read_to_string(f.root().join(rel)).unwrap());
+    put(f, rel, &text);
+    commit_all(f, "phase: a later yidam added to this record");
+    text
+}
+
+/// Hold `phase run` to a stop that names each of `keys` and the release the pin does, and that
+/// leaves every ref, the record, the index and the working tree as they were. No step starts.
+#[track_caller]
+fn the_run_stops_over(f: &Fixture, keys: &str) {
+    let rel = ".yidam/phases/outcome-axis.yml";
+    let at = |f: &Fixture| {
+        let status = git(&f.root(), &["status", "--porcelain"]);
+        let record = git(&f.root(), &["show", &format!("HEAD:{rel}")]);
+        let on_disk = std::fs::read_to_string(f.root().join(rel)).unwrap();
+        (refs(f), status, record, on_disk, f.invocations())
+    };
+    crate::intersect::pin_release(&f.root(), crate::intersect::LATER);
+    let before = at(f);
+    let r = f.outcome(&["phase", "run"]);
+    assert_eq!(r.code, 2, "{}", r.said());
+    let said = format!(
+        "HEAD:{rel} holds what this yidam does not know, and writing the file would drop it: \
+         {keys}. A later yidam may have written it, so the file is left as it is"
+    );
+    assert!(r.stderr.contains(&said), "{}", r.stderr);
+    let install = format!("install {}", crate::intersect::LATER);
+    let first = r.stderr.lines().next().unwrap_or_default();
+    assert!(first.ends_with(&install), "{}", r.stderr);
+    assert_eq!(at(f), before);
+}
+
+/// #3431: a run stops before its first commit where the record holds a key this yidam does not
+/// know, because each commit of a run writes the record whole. What only reads goes on.
+#[test]
+fn a_key_this_yidam_does_not_know_stops_the_run_and_nothing_that_only_reads() {
+    for (key, edit) in [
+        (
+            "`owner`",
+            (
+                "phase: outcome-axis\n",
+                "phase: outcome-axis\nowner: someone\n",
+            ),
+        ),
+        (
+            "`input.seed`",
+            ("  baseline: main\n", "  baseline: main\n  seed: [1, 2]\n"),
+        ),
+    ] {
+        let f = corpus();
+        open_and_switch(&f);
+        let text = edit_record(&f, |ours| ours.replace(edit.0, edit.1));
+        assert!(text.contains(edit.1), "{text}");
+        the_run_stops_over(&f, key);
+        assert!(f.invocations().is_empty());
+
+        let plan = f.json(&["phase", "run", "--dry-run"]);
+        assert_eq!(plan["remaining"].as_array().unwrap().len(), 2, "{plan}");
+        let listed = f.outcome(&["phases", "--format", "json"]);
+        assert_eq!(listed.code, 0, "{}", listed.said());
+        assert!(!listed.stderr.contains("not read"), "{}", listed.stderr);
+        let listed: serde_json::Value = serde_json::from_str(&listed.stdout).unwrap();
+        assert_eq!(listed["phases"][0]["source"], "record", "{listed}");
+        f.ok(&["phase", "settle"]);
+    }
+}
+
+/// #3431: a run that was interrupted is stopped in the same way, for a key in any step it has
+/// recorded. The step that is left does not start. With the key gone the run completes.
+#[test]
+fn a_key_in_a_recorded_step_stops_the_run_that_would_resume() {
+    let f = corpus();
+    f.second_fails(true);
+    open_and_switch(&f);
+    assert!(!f.run(&["phase", "run"]).2, "the second step fails");
+    f.resync();
+    f.second_fails(false);
+
+    let ours = f.record("outcome-axis");
+    edit_record(&f, |ours| {
+        ours.replace("- step: first\n", "- step: first\n  host: a-machine\n") + "owner: someone\n"
+    });
+    the_run_stops_over(&f, "`completed.host`, `owner`");
+    assert_eq!(f.invocations(), ["first", "second"]);
+
+    edit_record(&f, |text| {
+        text.replace("  host: a-machine\n", "")
+            .replace("owner: someone\n", "")
+    });
+    assert_eq!(f.record("outcome-axis"), ours);
+    f.ok(&["phase", "run"]);
+    assert_eq!(f.invocations(), ["first", "second", "second"]);
+}
+
+/// #3431: a phase that has got through its plan is not written again, so its run has nothing to
+/// drop and goes on. A step added to the manifest gives it something to write.
+#[test]
+fn a_finished_phase_keeps_an_unknown_key_and_stops_once_its_plan_grows() {
+    let f = corpus();
+    open_and_switch(&f);
+    f.ok(&["phase", "run"]);
+    f.resync();
+    edit_record(&f, |ours| ours + "owner: someone\n");
+    let tip = git(&f.root(), &["rev-parse", "HEAD"]);
+    f.ok(&["phase", "run"]);
+    assert_eq!(git(&f.root(), &["rev-parse", "HEAD"]), tip);
+
+    let manifest = std::fs::read_to_string(f.root().join(CAPABILITIES)).unwrap();
+    let third = "\n[capability.third]\nkind = \"calculator\"\nrun = [\"false\"]\n\
+                 reads = [\".yidam/corpus/**\"]\nwrites = [\".yidam/computed/**\"]\n\
+                 verb = \"compute\"\n";
+    put(&f, CAPABILITIES, &format!("{manifest}{third}"));
+    commit_all(&f, "fix: a third step");
+    the_run_stops_over(&f, "`owner`");
+}
+
 /// #3281: a later step receipt stops the phase before its plan is recorded, so no commit lands.
 #[test]
 fn a_later_step_receipt_stops_the_phase_before_it_records_a_plan() {

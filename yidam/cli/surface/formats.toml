@@ -42,8 +42,13 @@ path = ".yidam/phases/*.yml"
 version = "src/cmd/phase/record.rs#FORMAT_VERSION"
 kept = "committed"
 read_by = "`phase`"
-newer = "`phase` stops, and leaves the record as it is."
-shown_by = ["cli/tests/suite/phase_record.rs::a_record_in_a_later_format_stops_the_run_and_is_left_as_it_is"]
+newer = "`phase` stops, and leaves the record as it is. A key this yidam does not know stops a `phase run` that would change the file."
+shown_by = [
+    "cli/tests/suite/phase_record.rs::a_record_in_a_later_format_stops_the_run_and_is_left_as_it_is",
+    "cli/tests/suite/phase_record.rs::a_key_this_yidam_does_not_know_stops_the_run_and_nothing_that_only_reads",
+    "cli/tests/suite/phase_record.rs::a_key_in_a_recorded_step_stops_the_run_that_would_resume",
+    "cli/tests/suite/phase_record.rs::a_finished_phase_keeps_an_unknown_key_and_stops_once_its_plan_grows",
+]
 
 [[format]]
 path = ".yidam/runs/intersect/**/*.json"

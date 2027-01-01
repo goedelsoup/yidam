@@ -337,7 +337,7 @@ rule yet, and links its issue.
 | File | Version | Read by | One that a later yidam wrote |
 |---|---|---|---|
 | `.yidam/runs/**/*.yml` | 3 | `run`, `gather`, `dispatch`, `phase`, `cluster` and `lint` | A command that would write over the receipt stops. `lint` says it was not compared. |
-| `.yidam/phases/*.yml` | 1 | `phase` | `phase` stops, and leaves the record as it is. |
+| `.yidam/phases/*.yml` | 1 | `phase` | `phase` stops, and leaves the record as it is. A key this yidam does not know stops a `phase run` that would change the file. |
 | `.yidam/runs/intersect/**/*.json` | 1 | `derive check` | `derive check` does not read the version. `intersect --land` stops, and leaves the record as it is. |
 | `.yidam/index.lock` | 1 | `vault` | It is refused. A key this yidam does not know stops a push that would change the file. |
 | `.yidam/tonpa/tonpa.lock` | 1 | `tonpa`, and each command that reads a dependency | It is refused. A key this yidam does not know stops a command that would change the file. |

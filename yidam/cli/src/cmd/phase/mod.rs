@@ -908,7 +908,13 @@ fn run_phase(dry_run: bool, format: Format) -> Result<()> {
         return crate::report::finish(&root, format, report, |r| println!("{}", render_run(r)));
     }
 
-    // Before the plan is recorded, so a run that would stop on a receipt lands no commit (#3281).
+    // Before the plan is recorded, so a run that would stop here lands no commit. A phase that has
+    // got through this plan writes nothing, so it goes on.
+    let replanned = rec.plan.as_deref() != Some(plan.as_slice());
+    if replanned || !outstanding.is_empty() {
+        record::refuse_unknown_keys(&root, "HEAD", &slug)?;
+    }
+    // For the same reason (#3281).
     if !outstanding.is_empty() {
         let names: Vec<&str> = plan.iter().map(String::as_str).collect();
         crate::cmd::run::refuse_later_receipts(&root, &manifest, &names)?;
@@ -919,7 +925,7 @@ fn run_phase(dry_run: bool, format: Format) -> Result<()> {
     // say "these steps ran" — never "and these did not", which is the whole of the difference
     // between `active` and `interrupted`.
     let mut recorded = Vec::new();
-    if rec.plan.as_deref() != Some(plan.as_slice()) {
+    if replanned {
         rec.plan = Some(plan.clone());
         commit_record(
             &root,
