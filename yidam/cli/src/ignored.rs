@@ -151,22 +151,21 @@ fn submodules(root: &Path) -> Result<Vec<String>> {
     let Some(top) = root.ancestors().find(|dir| dir.join(".git").exists()) else {
         return Ok(Vec::new());
     };
-    let file = top.join(".gitmodules");
-    if !file.is_file() {
+    if !top.join(".gitmodules").is_file() {
         return Ok(Vec::new());
     }
-    let read = Git::new(top)
-        .args(["config", "--file"])
-        .arg(&file)
-        .args(["--get-regexp", r"^submodule\..*\.path$"]);
-    // A file that declares no path makes git exit 1, and there is no submodule to ask.
-    let Ok(declared) = read.nul_fields() else {
-        return Ok(Vec::new());
-    };
+    // Named from `top`, where git runs: `root` is canonical, and on Windows git does not open the
+    // `\\?\` form of a file it is handed (#3403). Every key and not the paths alone, because
+    // `--get-regexp` fails where it matches none, and a file git cannot read has to be an error.
+    let declared = Git::new(top)
+        .args(["config", "--file", ".gitmodules", "--list"])
+        .nul_fields()?;
     Ok(declared
         .iter()
-        // `<key>`, a newline and the value.
-        .filter_map(|entry| Some(top.join(entry.split_once('\n')?.1)))
+        // `<key>`, a newline and the value. Git writes the key's first and last parts in lower case.
+        .filter_map(|entry| entry.split_once('\n'))
+        .filter(|(key, _)| key.starts_with("submodule.") && key.ends_with(".path"))
+        .map(|(_, path)| top.join(path))
         .filter(|dir| dir != root && dir.join(".git").exists())
         .filter_map(|dir| Some(crate::paths::slash(dir.strip_prefix(root).ok()?)))
         .collect())
@@ -175,7 +174,7 @@ fn submodules(root: &Path) -> Result<Vec<String>> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::git::fixture::{git, init, write};
+    use crate::git::fixture::{git, init, repo, write};
 
     fn wanted(rels: &[&str]) -> Vec<String> {
         rels.iter().map(ToString::to_string).collect()
@@ -301,6 +300,21 @@ mod tests {
             git(root, &["add", at, ".gitmodules"]);
             assert_eq!(left_out(root, &[ask]), [want], "a submodule at {at}");
         }
+    }
+
+    /// A `.gitmodules` that declares no path names no submodule. One git cannot read may name any,
+    /// so it is an error.
+    #[test]
+    fn a_gitmodules_git_cannot_read_is_an_error() {
+        let tmp = tempfile::tempdir().unwrap();
+        repo(tmp.path(), "genesis: a corpus");
+        for none in ["", "[submodule \"held\"]\n\turl = ../held\n\tpath\n"] {
+            write(tmp.path(), ".gitmodules", none);
+            assert!(left_out(tmp.path(), &["packages"]).is_empty(), "{none}");
+        }
+        write(tmp.path(), ".gitmodules", "<<<<<<< ours\n");
+        let why = Ignored::among(tmp.path(), &wanted(&["packages"])).unwrap_err();
+        assert!(why.to_string().contains(".gitmodules"), "{why}");
     }
 
     /// Only what a corpus is read from makes a second reading of it worth its cost.

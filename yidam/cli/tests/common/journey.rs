@@ -121,6 +121,14 @@ impl Scratch {
         }
     }
 
+    /// A repository at `root` that the caller built, and what keeps it there.
+    pub fn kept(root: PathBuf, keep: impl Any) -> Self {
+        Self {
+            root,
+            _keep: Box::new(keep),
+        }
+    }
+
     /// An empty directory, for a journey that starts with `init` or `clone`.
     pub fn empty() -> Self {
         let dir = tempfile::tempdir().unwrap();
