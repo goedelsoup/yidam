@@ -5,7 +5,6 @@ use serde::Deserialize;
 use std::path::Path;
 
 #[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
 struct Graph {
     nodes: Vec<String>,
     edges: Vec<(String, String, String)>,
@@ -14,7 +13,6 @@ struct Graph {
 type Introduction = (String, Option<(String, String)>, bool);
 
 #[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
 struct Settlement {
     name: String,
     parents: Vec<Graph>,
