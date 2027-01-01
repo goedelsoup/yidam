@@ -260,8 +260,13 @@ after one pass. The loop is not a quota.
 
    **A node or an edge here is decided rather than judged**, and `yidam lint` decides it —
    `resolution-scope-unheld` reads the `tips:` this record names, resolves each one, and asks
-   whether the node stood in the corpus there or was named in a position filed there. Article
-   V's third object, a *claim*, is deliberately not checked: a node and an edge carry an
+   whether the node stood in the corpus there or a participating position named it.
+   List each position as `positions/<elector>-<question>.md` under `positions:` in the
+   original record. Lint reads that file at its author's recorded tip. A copy carried
+   onto another branch cannot speak for the author. Name the node by its full ID or
+   link to its corpus file. An edge still needs its own witness in the corpus.
+
+   Article V's third object, a *claim*, is deliberately not checked: a node and an edge carry an
    identity of their own and a claim does not, so that judgement stays with the synthesizer
    under Article II. See the commentary under Article V in
    [CONSTITUTION.md](../.vendor/prelude/CONSTITUTION.md).

@@ -265,7 +265,7 @@ pub(crate) fn unheld(audits: &[ScopeAudit]) -> Check {
                         a.file.clone(),
                         format!(
                             "seats `{}`{edges} — no tip this record names holds that node, \
-                             and no position at one names it",
+                             and no participating position names it",
                             i.node
                         ),
                     ));
@@ -406,6 +406,7 @@ fn git_stdin(root: &Path, args: &[&str], input: &str) -> Result<String> {
 struct Settlement {
     commit: String,
     tips: Vec<String>,
+    positions: Vec<String>,
     remains_open: String,
 }
 
@@ -514,9 +515,23 @@ fn settlements(root: &Path) -> Result<Settlements> {
                 settled.unwrap_or_else(|| {
                     // Non-UTF-8 blobs carry no readable tips and get the usual warning.
                     let text = blobs.get(blob).map_or("", String::as_str);
+                    let head = crate::cmd::sangha::parse_resolution(text);
+                    // Older records only identify the question and the electors.
+                    // Infer their conventional filenames once, before any later move.
+                    let positions = if head.positions_declared {
+                        head.positions
+                    } else {
+                        let question = crate::cmd::sangha::evolution_of(path, text);
+                        head.tips
+                            .iter()
+                            .filter_map(|tip| seat(tip))
+                            .map(|name| format!("positions/{name}-{question}.md"))
+                            .collect()
+                    };
                     Settlement {
                         commit: sha.clone(),
-                        tips: crate::cmd::sangha::parse_resolution(text).tips,
+                        tips: head.tips,
+                        positions,
                         remains_open: remains_open(text),
                     }
                 })
@@ -712,45 +727,92 @@ fn present(
     Ok(out)
 }
 
-/// Whether any position filed at `rev` so much as names this node.
-///
-/// The second half of *held*, and the one that keeps the check honest about what Article V
-/// says. An elector who argued in prose for a node without committing the file held it in
-/// every sense the article means; requiring the file to exist on their branch would read
-/// "held by an elector" as "already built by an elector", which is a different and much
-/// stricter rule than the one written down.
-///
-/// Git selects candidate lines at the recorded tip. Read only the prose so
-/// filenames and Git formatting cannot contribute to the match. A longer id
-/// can still contain the whole search string, so check the same boundaries
-/// as the resolution's open questions.
-///
-/// `git grep` exits 1 when it finds nothing, which is an answer. Any other failure is not.
-fn named_in_a_position(root: &Path, rev: &str, node: &str) -> Result<bool> {
-    let out = crate::git::Git::new(root)
-        .args([
-            "grep",
-            "-h",
-            "--no-color",
-            "--no-line-number",
-            "--no-column",
-            "-I",
-            "-F",
-            "-e",
-            node,
-        ])
-        .rev(rev)
-        .paths([POSITIONS])
-        .output()
-        .map_err(|why| said("grep", &why))?;
-    match out.status.code() {
-        Some(0) => Ok(names_node(&String::from_utf8_lossy(&out.stdout), node)),
-        Some(1) => Ok(false),
-        _ => anyhow::bail!(
-            "`git grep` failed: {}",
-            String::from_utf8_lossy(&out.stderr).trim()
-        ),
+fn seat(tip: &str) -> Option<&str> {
+    let (branch, _) = tip.rsplit_once('@')?;
+    branch.strip_prefix("ma/").filter(|name| !name.is_empty())
+}
+
+/// A transported copy on another branch is no evidence of what the author
+/// held. Use the historical registry to disambiguate overlapping names,
+/// including a longer seat name that did not participate in this settlement.
+fn participating_positions(
+    root: &Path,
+    first: &Settlement,
+    resolved: &HashMap<String, String>,
+    prefix: &str,
+) -> Result<Vec<String>> {
+    let registries: Vec<_> = first
+        .tips
+        .iter()
+        .filter_map(|tip| resolved.get(tip))
+        .map(|rev| format!("{rev}:{prefix}.yidam/sangha/electors.md"))
+        .collect();
+    let mut names: Vec<String> = first
+        .tips
+        .iter()
+        .filter_map(|tip| seat(tip).map(str::to_string))
+        .collect();
+    for registry in files_at(root, &registries)?.values() {
+        names.extend(
+            crate::cmd::sangha::parse_electors(registry)
+                .into_iter()
+                .filter_map(|row| row.branch.strip_prefix("ma/").map(str::to_string)),
+        );
     }
+    let mut by_seat: HashMap<String, BTreeSet<String>> = HashMap::new();
+    for path in &first.positions {
+        let Some(file) = path.strip_prefix("positions/") else {
+            continue;
+        };
+        let Some(stem) = file.strip_suffix(".md") else {
+            continue;
+        };
+        if file.contains(['/', '\\', '\0']) || file == "README.md" {
+            continue;
+        }
+        let (author, question) = crate::cmd::sangha::split_position(stem, &names);
+        if !author.is_empty() && !question.is_empty() {
+            by_seat
+                .entry(author)
+                .or_default()
+                .insert(format!("{POSITIONS}/{file}"));
+        }
+    }
+
+    let mut texts = Vec::new();
+    for tip in &first.tips {
+        if let (Some(rev), Some(paths)) =
+            (resolved.get(tip), seat(tip).and_then(|s| by_seat.get(s)))
+        {
+            texts.extend(position_texts(root, rev, paths)?);
+        }
+    }
+    Ok(texts)
+}
+
+/// Literal pathspecs still match descendants when the path names a directory.
+/// Only an exact regular file at the recorded tip can supply position prose.
+fn position_texts(root: &Path, rev: &str, paths: &BTreeSet<String>) -> Result<Vec<String>> {
+    let entries = crate::git::Git::new(root)
+        .args(["ls-tree", "-r"])
+        .rev(rev)
+        .paths(paths)
+        .nul_fields()
+        .map_err(|why| said("ls-tree", &why))?;
+    let ids: Vec<String> = entries
+        .iter()
+        .filter_map(|entry| {
+            let (meta, path) = entry.split_once('\t')?;
+            if !meta.starts_with("100") || !paths.contains(path) {
+                return None;
+            }
+            meta.split_whitespace().nth(2).map(str::to_string)
+        })
+        .collect();
+    Ok(blobs(root, &ids)?
+        .into_values()
+        .filter(|text| !text.contains('\0'))
+        .collect())
 }
 
 fn is_record(file: &str) -> bool {
@@ -905,6 +967,7 @@ fn audit_history(root: &Path, files: &BTreeSet<String>) -> Result<Vec<ScopeAudit
             .iter()
             .filter_map(|t| resolved.get(t).cloned())
             .collect();
+        let mut positions = None;
         for c in changes.get(sha).into_iter().flatten() {
             if !is_instance(&c.path) || c.status == b'D' {
                 continue;
@@ -913,13 +976,16 @@ fn audit_history(root: &Path, files: &BTreeSet<String>) -> Result<Vec<ScopeAudit
             let previous = previous_instance(c);
             let tip_path = previous.unwrap_or(&c.path);
             if previous.is_none() {
-                let mut held = false;
-                for t in &tips {
-                    held = at_tip.contains(&(t.clone(), tip_path.to_string()))
-                        || named_in_a_position(root, t, &id)?;
-                    if held {
-                        break;
+                let mut held = tips
+                    .iter()
+                    .any(|t| at_tip.contains(&(t.clone(), tip_path.to_string())));
+                if !held && audit.unreadable_tips.is_empty() && !first.positions.is_empty() {
+                    // Read participating files at most once per settlement, and only
+                    // when a new node needs a witness from prose.
+                    if positions.is_none() {
+                        positions = Some(participating_positions(root, first, &resolved, &prefix)?);
                     }
+                    held = positions.iter().flatten().any(|text| names_node(text, &id));
                 }
                 audit.introduced.push(Introduced {
                     node: id.clone(),
@@ -1407,6 +1473,208 @@ mod tests {
         assert!(unheld.passed(), "{unheld:?}");
     }
 
+    fn position_record(tips: &[String], positions: &str) -> String {
+        record(tips, "Nothing.").replace("tips:", &format!("positions:{positions}\ntips:"))
+    }
+
+    #[test]
+    fn only_the_original_record_can_select_position_witnesses() {
+        let (tmp, _) = repo();
+        let root = tmp.path();
+        git(root, &["switch", "-q", "ma/one"]);
+        write(
+            root,
+            &format!("{POSITIONS}/one-reading.md"),
+            "See concept/listed.",
+        );
+        write(
+            root,
+            &format!("{POSITIONS}/one-e.md"),
+            "See concept/unlisted.",
+        );
+        write(
+            root,
+            &format!("{POSITIONS}/README.md"),
+            "See concept/example.",
+        );
+        commit(root, "open: record positions");
+        let tips = [format!("ma/one@{}", head(root))];
+        git(root, &["switch", "-q", "main"]);
+        for node in ["listed", "unlisted", "example"] {
+            write(
+                root,
+                &format!(".yidam/corpus/concept/{node}.yml"),
+                "class: concept\n",
+            );
+        }
+        let file = ".yidam/sangha/resolutions/e.md";
+        write(
+            root,
+            file,
+            &position_record(&tips, " positions/one-reading.md"),
+        );
+        commit(root, "resolve: e");
+        write(root, file, &position_record(&tips, " positions/one-e.md"));
+        commit(root, "revise: change the reading list");
+
+        let checks = run(root);
+        assert!(checks.resolution_scope_unverifiable.passed());
+        let findings = checks.resolution_scope_unheld.violations;
+        assert_eq!(findings.len(), 2, "{findings:?}");
+        for id in ["concept/unlisted", "concept/example"] {
+            assert!(findings.iter().any(|v| v.detail.contains(id)), "{id}");
+        }
+    }
+
+    #[test]
+    fn a_transported_position_cannot_witness_for_its_author() {
+        let (tmp, _) = repo();
+        let root = tmp.path();
+        git(root, &["switch", "-q", "-c", "ma/one-two"]);
+        write(
+            root,
+            &format!("{POSITIONS}/one-two-e.md"),
+            "See concept/original.",
+        );
+        commit(root, "open: the longer seat name");
+        let author = head(root);
+        git(root, &["switch", "-q", "ma/one"]);
+        write(
+            root,
+            &format!("{POSITIONS}/one-two-e.md"),
+            "See concept/copy.",
+        );
+        write(root, &format!("{POSITIONS}/one-e.md"), "See concept/mine.");
+        commit(root, "open: hold a different revision");
+        let other = head(root);
+        git(root, &["switch", "-q", "main"]);
+        for node in ["original", "copy", "mine"] {
+            write(
+                root,
+                &format!(".yidam/corpus/concept/{node}.yml"),
+                "class: concept\n",
+            );
+        }
+        write(
+            root,
+            ".yidam/sangha/resolutions/e.md",
+            &position_record(
+                &[format!("ma/one@{other}"), format!("ma/one-two@{author}")],
+                "\n  - positions/one-e.md\n  - positions/one-two-e.md",
+            ),
+        );
+        commit(root, "resolve: e");
+        let checks = run(root);
+        assert!(checks.resolution_scope_unverifiable.passed());
+        let findings = checks.resolution_scope_unheld.violations;
+        assert_eq!(findings.len(), 1, "{findings:?}");
+        assert!(findings[0].detail.contains("concept/copy"));
+    }
+
+    #[test]
+    fn an_explicit_list_cannot_select_non_positions_or_a_nonparticipant() {
+        let (tmp, _) = repo();
+        let root = tmp.path().join("nested");
+        let registry = ".yidam/sangha/electors.md";
+        write(
+            &root,
+            registry,
+            "| Name | Branch |\n| --- | --- |\n| one | ma/one |\n| one-two | ma/one-two |\n",
+        );
+        let files = [
+            "README.md",
+            "one-two-e.md",
+            "one-e.txt",
+            "sub/one-e.md",
+            "one-e.md/notes.md",
+            "one-other.md",
+        ];
+        for name in files {
+            write(&root, &format!("{POSITIONS}/{name}"), "See concept/c.");
+        }
+        commit(&root, "open: files beside the positions");
+        let tip = head(&root);
+        let list = "
+  - positions/README.md
+  - positions/one-two-e.md
+  - positions/one-e.txt
+  - positions/sub/one-e.md
+  - positions/one-e.md
+  - positions/one-*.md
+  - positions/../positions/one-other.md";
+        write(&root, ".yidam/corpus/concept/c.yml", "class: concept\n");
+        write(
+            &root,
+            ".yidam/sangha/resolutions/e.md",
+            &position_record(&[format!("ma/one@{tip}")], list),
+        );
+        write(&root, registry, "| one | ma/one |\n");
+        commit(&root, "resolve: e");
+        let checks = run(&root);
+        assert!(checks.resolution_scope_unverifiable.passed());
+        assert_eq!(checks.resolution_scope_unheld.violations.len(), 1);
+    }
+
+    #[test]
+    fn legacy_positions_are_specific_to_the_elector_and_evolution() {
+        let (tmp, _) = repo();
+        let root = tmp.path();
+        write(root, &format!("{POSITIONS}/one-old.md"), "See concept/c.");
+        write(root, &format!("{POSITIONS}/two-e.md"), "See concept/c.");
+        commit(root, "open: other positions");
+        let tip = head(root);
+        write(root, ".yidam/corpus/concept/c.yml", "class: concept\n");
+        write(
+            root,
+            ".yidam/sangha/resolutions/e.md",
+            &record(&[format!("ma/one@{tip}")], "Nothing."),
+        );
+        commit(root, "resolve: e");
+        assert_eq!(run(root).resolution_scope_unheld.violations.len(), 1);
+    }
+
+    #[test]
+    fn an_empty_position_list_does_not_enable_legacy_matching() {
+        let (tmp, _) = repo();
+        let root = tmp.path();
+        write(root, &format!("{POSITIONS}/one-e.md"), "See concept/c.");
+        commit(root, "open: a position");
+        let tip = head(root);
+        write(root, ".yidam/corpus/concept/c.yml", "class: concept\n");
+        write(
+            root,
+            ".yidam/sangha/resolutions/e.md",
+            &position_record(&[format!("ma/one@{tip}")], ""),
+        );
+        commit(root, "resolve: e");
+        assert_eq!(run(root).resolution_scope_unheld.violations.len(), 1);
+    }
+
+    #[test]
+    fn a_missing_position_blob_is_not_evidence_against_a_node() {
+        let (tmp, _) = repo();
+        let root = tmp.path();
+        let file = ".yidam/sangha/positions/one-e.md";
+        git(root, &["switch", "-q", "ma/one"]);
+        write(root, file, "See concept/c.");
+        commit(root, "open: a position");
+        let tip = head(root);
+        git(root, &["switch", "-q", "main"]);
+        write(root, ".yidam/corpus/concept/c.yml", "class: concept\n");
+        write(
+            root,
+            ".yidam/sangha/resolutions/e.md",
+            &position_record(&[format!("ma/one@{tip}")], " positions/one-e.md"),
+        );
+        commit(root, "resolve: e");
+        crate::git::fixture::lose(root, &format!("{tip}:{file}"));
+        let checks = run(root);
+        assert!(checks.resolution_scope_unheld.passed());
+        let warnings = checks.resolution_scope_unverifiable.violations;
+        assert_eq!(warnings.len(), 1, "{warnings:?}");
+        assert!(warnings[0].detail.contains("cat-file"));
+    }
+
     /// Held in prose. An elector who argued for a node without committing the file held it in
     /// every sense Article V means, and requiring the file would read "held by an elector" as
     /// "already built by an elector".
@@ -1462,6 +1730,13 @@ mod tests {
         let findings = checks.resolution_scope_unheld.violations;
         assert_eq!(findings.len(), 1, "{findings:?}");
         assert!(findings[0].detail.contains("`concept/c`"));
+    }
+
+    fn named_in_a_position(root: &Path, rev: &str, node: &str) -> Result<bool> {
+        let paths = BTreeSet::from([format!("{POSITIONS}/one-e.md")]);
+        Ok(position_texts(root, rev, &paths)?
+            .iter()
+            .any(|text| names_node(text, node)))
     }
 
     #[test]
@@ -2347,7 +2622,7 @@ mod tests {
         // `cat-file` answers `missing` for a name it does not know, and exits zero.
         let answer = git_stdin(root, &["cat-file", "--batch-check"], "nowhere\n").unwrap();
         assert_eq!(answer, "nowhere missing\n");
-        // `grep` exits 1 when it finds nothing. Naming a commit that is not there is a failure.
+        // A missing position is an empty answer. An unknown commit is a failure.
         assert!(!named_in_a_position(root, "HEAD", "concept/a").unwrap());
         assert!(named_in_a_position(root, "nowhere", "concept/a").is_err());
     }
