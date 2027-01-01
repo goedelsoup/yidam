@@ -233,17 +233,49 @@ fn count_in_masked_node(masked: &str, text: &str, fields: &[String]) -> ClaimCou
     combine(counts, structural, bracketed)
 }
 
+/// The claims a node makes, under the properties its class declares `type: claim`.
+///
+/// **The one count both forms of `corpus-index` print** (#3271), and the one `status` adds up,
+/// through [`status_counts`]. The table scanned the prose alone while the JSON read the declared
+/// properties too, so one node of an example read `2v / 0i / 1o` in one and 2 / 0 / 2 in the
+/// other. It takes the node and the whole ontology, so a caller has no class to look up for
+/// itself and no second way to ask.
+///
+/// A node whose class has no class file, or that does not parse, is counted by its prose.
+pub(crate) fn node_claims(node: &crate::corpus::Node, fields: &ClaimFields) -> ClaimCounts {
+    let class = node.inst.class.as_deref().unwrap_or_default();
+    Reading::of(node, fields.for_class(class)).counts
+}
+
 /// Status needs both answers. Share the masked prose and structural parse,
 /// keeping finding records in the open predicate alone.
 pub(crate) fn status_counts(node: &crate::corpus::Node, fields: &[String]) -> (bool, ClaimCounts) {
-    let text = &node.text;
     let label = node.inst.label.as_deref().unwrap_or_default();
-    let masked = crate::markdown::mask_fenced(&mask_links_and_records(text));
-    let (structural, bracketed) = fields::node_counts(node, fields);
-    let open = open::open_in(label, text, &masked, || structural.open > 0);
-    let mut counts = ClaimCounts::default();
-    tally(&masked, &mut counts);
-    (open, combine(counts, structural, bracketed))
+    let read = Reading::of(node, fields);
+    let open = open::open_in(label, &node.text, &read.masked, || read.structural_open);
+    (open, read.counts)
+}
+
+/// One reading of a parsed node: its prose with everything masked that is not the node's, and
+/// its tally over that prose and its declared properties.
+struct Reading {
+    masked: String,
+    structural_open: bool,
+    counts: ClaimCounts,
+}
+
+impl Reading {
+    fn of(node: &crate::corpus::Node, fields: &[String]) -> Self {
+        let masked = crate::markdown::mask_fenced(&mask_links_and_records(&node.text));
+        let (structural, bracketed) = fields::node_counts(node, fields);
+        let mut prose = ClaimCounts::default();
+        tally(&masked, &mut prose);
+        Self {
+            masked,
+            structural_open: structural.open > 0,
+            counts: combine(prose, structural, bracketed),
+        }
+    }
 }
 
 fn combine(

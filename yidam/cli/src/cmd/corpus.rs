@@ -177,16 +177,13 @@ pub struct CorpusIndexReport {
 }
 
 pub(crate) fn corpus_index_data(corpus: &Corpus) -> CorpusIndexReport {
-    let fields = crate::claims::ClaimFields::load(corpus.dir());
+    let fields = crate::claims::ClaimFields::from_classes(corpus.classes());
     let nodes = corpus
         .nodes()
         .iter()
         .map(|node| {
             let (path, text, inst) = (&node.path, &node.text, &node.inst);
-            let claims = crate::claims::count_in_node(
-                text,
-                fields.for_class(inst.class.as_deref().unwrap_or_default()),
-            );
+            let claims = crate::claims::node_claims(node, &fields);
             let edges = crate::claims::count_in_edges(text);
             let rel = path.strip_prefix(corpus.dir()).unwrap_or(path);
             IndexRow {
@@ -562,6 +559,110 @@ mod tests {
                 lint_says, graph_says,
                 "lint and graph-check disagree about which files are readable"
             );
+        }
+    }
+
+    /// Hold the three counts of each node together: the table's `Claims` cell, the JSON row and
+    /// what `status` adds up. Returns how many nodes the prose alone would count differently,
+    /// which is how many could have shown the table's old count to be wrong.
+    fn assert_every_claim_count_agrees(corpus: &Corpus) -> usize {
+        use crate::claims::{
+            count_edges_of, count_in_node, status_counts, ClaimCounts, ClaimFields,
+        };
+        let table = render_corpus_index("", corpus);
+        let with_edges = table.starts_with("| Instance | Class | Label | Links out | Claims | E");
+        let json = corpus_index_data(corpus).nodes;
+        let rows: Vec<&str> = table.lines().skip(2).collect();
+        assert_eq!(
+            (rows.len(), json.len()),
+            (corpus.nodes().len(), corpus.nodes().len())
+        );
+        let fields = ClaimFields::from_classes(corpus.classes());
+        let mut structural = 0;
+        for ((node, row), json) in corpus.nodes().iter().zip(rows).zip(json) {
+            let counts = ClaimCounts {
+                verified: json.claims_verified,
+                inference: json.claims_inference,
+                open: json.claims_open,
+            };
+            let declared = fields.for_class(node.inst.class.as_deref().unwrap_or_default());
+            assert_eq!(counts, status_counts(node, declared).1, "{}", node.rel);
+            assert_eq!(counts, count_in_node(&node.text, declared), "{}", node.rel);
+            let edges = match with_edges {
+                true => format!(" {} |", count_edges_of(&node.inst).cell()),
+                false => String::new(),
+            };
+            let tail = format!("| {} |{edges} {} |", counts.cell(), json.lines);
+            assert!(row.ends_with(&tail), "{}: {row} has no {tail}", node.rel);
+            structural += usize::from(counts != count_in_node(&node.text, &[]));
+        }
+        structural
+    }
+
+    /// The table, the JSON and `status` count the same claims on each node of every example
+    /// (#3271). The table read a node's prose and not the properties its class declares.
+    #[test]
+    fn every_example_index_counts_the_claims_its_json_and_status_do() {
+        let examples = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples");
+        let (mut corpora, mut structural) = (0, 0);
+        for entry in std::fs::read_dir(&examples).unwrap() {
+            let root = entry.unwrap().path();
+            if !root.join(".yidam").join("corpus").is_dir() {
+                continue;
+            }
+            structural += assert_every_claim_count_agrees(&Corpus::open(&root));
+            corpora += 1;
+        }
+        assert!(corpora > 0, "no example under {}", examples.display());
+        assert!(
+            structural > 0,
+            "no example node holds a claim outside its prose, so this held nothing"
+        );
+    }
+
+    /// The shapes the examples do not all hold, each with the count it should have.
+    #[test]
+    fn the_index_counts_every_shape_of_claim_as_its_json_does() {
+        let record = crate::findings::fixture::carrying(
+            "class: lead\ndescription: Seen. [inference]\n",
+            crate::findings::fixture::LOADED,
+        );
+        let nodes = [
+            ("both", "class: lead\ndescription: Paid. [open]\nproperties:\n  standing: open\n", "0v / 0i / 2o"),
+            ("bracketed", "class: lead\nproperties:\n  standing: '[verified]'\n", "1v / 0i / 0o"),
+            ("entries", "class: lead\nproperties:\n  effects:\n    - tag: open\n    - tag: inference\n", "0v / 1i / 1o"),
+            ("scoped", "class: lead\ndescription: Paid. [verified — as introduced]\nproperties:\n  standing: '[open — as amended]'\n", "1v / 0i / 1o"),
+            ("record", &record, "0v / 1i / 0o"),
+            ("edge", "class: lead\nproperties:\n  standing: verified\nlinks:\n  - target: both.yml\n    relationship: cites\n    claim_tag: '[open]'\n", "1v / 0i / 0o"),
+            ("bare", "class: place\ndescription: Here. [verified]\nproperties:\n  standing: open\n", "1v / 0i / 0o"),
+            ("no-class-file", "class: nobody\ndescription: Here. [verified]\nproperties:\n  standing: open\n", "1v / 0i / 0o"),
+            ("no-class", "description: Here. [verified]\nproperties:\n  standing: open\n", "1v / 0i / 0o"),
+            ("unreadable", "class: lead\ndescription: |\n  Here. [verified]\nproperties: {standing: open\n", "1v / 0i / 0o"),
+            ("plain", "class: lead\nlabel: nothing claimed\n", "—"),
+        ];
+        let tmp = tempfile::tempdir().unwrap();
+        let dir = tmp.path().join(".yidam").join("corpus");
+        std::fs::create_dir_all(dir.join("lead")).unwrap();
+        std::fs::write(
+            dir.join("lead.ont.yml"),
+            "class: lead\nproperties:\n  - name: standing\n    type: claim\n  - name: effects\n    type: list\n    fields:\n      - name: tag\n        type: claim\n",
+        )
+        .unwrap();
+        std::fs::write(dir.join("place.ont.yml"), "class: place\nlabel: Place\n").unwrap();
+        std::fs::write(dir.join("broken.ont.yml"), "class: [\n").unwrap();
+        for (name, text, _) in &nodes {
+            std::fs::write(dir.join("lead").join(format!("{name}.yml")), text).unwrap();
+        }
+
+        let corpus = Corpus::open(tmp.path());
+        assert_every_claim_count_agrees(&corpus);
+        let table = render_corpus_index("", &corpus);
+        for (name, _, cell) in nodes {
+            let row = table
+                .lines()
+                .find(|l| l.contains(&format!("(lead/{name}.yml)")))
+                .unwrap_or_else(|| panic!("no row for {name}:\n{table}"));
+            assert!(row.contains(&format!("| {cell} |")), "{name}: {row}");
         }
     }
 
