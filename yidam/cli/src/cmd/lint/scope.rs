@@ -477,9 +477,13 @@ impl PathChange {
                 // Resolve relative links at the prior subject path, then
                 // compare the target under its name in that same parent.
                 let before = links_of(path, text);
-                edges.retain(|edge| match renames[*parent].get(&edge.1) {
-                    Some(old) => !before.contains(&(edge.0.clone(), old.clone())),
-                    None => !before.contains(edge),
+                // An unchanged declaration predates the move even if its
+                // target was dangling until this settlement.
+                edges.retain(|edge| {
+                    !before.contains(edge)
+                        && !renames[*parent]
+                            .get(&edge.1)
+                            .is_some_and(|old| before.contains(&(edge.0.clone(), old.clone())))
                 });
             }
         }
@@ -504,7 +508,10 @@ fn introduced_changes(listing: Vec<String>) -> HashMap<String, CommitChanges> {
         for (parent, diff) in comparisons.into_iter().enumerate() {
             for c in diff {
                 if c.regular_before && (!c.regular_after || c.status == b'R') {
-                    *removed.entry(c.before().to_string()).or_insert(0) += 1;
+                    removed
+                        .entry(c.before().to_string())
+                        .or_insert_with(BTreeSet::new)
+                        .insert(parent);
                 }
                 paths
                     .entry(c.path.clone())
@@ -522,18 +529,27 @@ fn introduced_changes(listing: Vec<String>) -> HashMap<String, CommitChanges> {
             // A missing comparison means that parent already holds the result.
             // Its unchanged target may still be referenced by a changed subject.
             let inherited = comparisons.len() != count;
-            let existing = inherited
-                || comparisons
-                    .iter()
-                    .any(|(_, c)| previous_instance(c) == Some(&path));
+            let absent: BTreeSet<_> = comparisons
+                .iter()
+                .filter_map(|(parent, c)| (previous_instance(c) != Some(&path)).then_some(*parent))
+                .collect();
+            let existing = absent.len() < count;
             let prior = comparisons
                 .iter()
                 .filter_map(|(parent, c)| {
                     let source = previous_instance(c)?;
-                    if !existing && removed.get(source) != Some(&count) {
+                    let sources = removed.get(source);
+                    if !existing && sources.is_none_or(|parents| parents.len() != count) {
                         return None;
                     }
-                    if c.status == b'R' && c.regular_after && is_instance(&path) {
+                    // A rename removes the old path from the result. Every
+                    // parent that held it must have lacked the destination,
+                    // or that parent distinguished two separate targets.
+                    if c.status == b'R'
+                        && c.regular_after
+                        && is_instance(&path)
+                        && sources.is_some_and(|parents| parents.is_subset(&absent))
+                    {
                         renames[*parent].insert(path.clone(), source.to_string());
                     }
                     Some((*parent, source.to_string(), c.src.clone()))
@@ -1859,21 +1875,24 @@ mod tests {
 
     #[test]
     fn incoming_rename_inherited_from_one_parent_needs_no_second_record() {
-        let (tmp, _) = repo();
-        let root = tmp.path();
-        write(root, X_NODE, X_TEXT);
-        commit(root, "establish: x");
-        git(root, &["switch", "-c", "side"]);
-        git(root, &["mv", X_NODE, Y_NODE]);
-        commit(root, "rename: x to y");
-        git(root, &["switch", "main"]);
-        write(root, A_NODE, &incoming_link("x.yml", "asks"));
-        commit(root, "revise: link to x");
-        git(root, &["merge", "--no-ff", "--no-commit", "side"]);
-        write(root, A_NODE, &incoming_link("y.yml", "asks"));
-        commit(root, "resolve: repair the incoming link");
-        let warnings = run(root).resolution_scope_unverifiable.violations;
-        assert!(warnings.is_empty(), "{warnings:?}");
+        for (base, other) in [("main", "side"), ("side", "main")] {
+            let (tmp, _) = repo();
+            let root = tmp.path();
+            write(root, X_NODE, X_TEXT);
+            commit(root, "establish: x");
+            git(root, &["switch", "-c", "side"]);
+            git(root, &["mv", X_NODE, Y_NODE]);
+            commit(root, "rename: x to y");
+            git(root, &["switch", "main"]);
+            write(root, A_NODE, &incoming_link("x.yml", "asks"));
+            commit(root, "revise: link to x");
+            git(root, &["switch", base]);
+            git(root, &["merge", "--no-ff", "--no-commit", other]);
+            write(root, A_NODE, &incoming_link("y.yml", "asks"));
+            commit(root, "resolve: repair the incoming link");
+            let warnings = run(root).resolution_scope_unverifiable.violations;
+            assert!(warnings.is_empty(), "{warnings:?}");
+        }
     }
 
     #[test]
@@ -1939,6 +1958,116 @@ mod tests {
             .violations;
         assert_eq!(found.len(), 1, "{found:?}");
         assert!(found[0].detail.contains("concept/a -[asks]-> concept/y"));
+    }
+
+    #[test]
+    fn incoming_rename_cannot_collapse_targets_that_coexisted_in_any_parent() {
+        for edit_target in [false, true] {
+            let (tmp, _) = repo();
+            let root = tmp.path();
+            write(root, X_NODE, X_TEXT);
+            write(root, A_NODE, &incoming_link("x.yml", "asks"));
+            commit(root, "establish: a asks x");
+            let tip = head(root);
+            git(root, &["branch", "-f", "ma/one", &tip]);
+            git(root, &["switch", "-c", "side"]);
+            write(root, Y_NODE, X_TEXT);
+            commit(root, "establish: y beside x");
+            git(root, &["switch", "main"]);
+            git(root, &["merge", "--no-ff", "--no-commit", "side"]);
+            git(root, &["rm", X_NODE]);
+            if edit_target {
+                write(root, Y_NODE, &format!("{X_TEXT}extra: revised\n"));
+            }
+            write(root, A_NODE, &incoming_link("y.yml", "asks"));
+            let found = settle_incoming(root, &tip)
+                .resolution_scope_unheld
+                .violations;
+            let diff = crate::git::fixture::git_out(
+                root,
+                &["diff-tree", "-r", "-M", "--name-status", "HEAD^1", "HEAD"],
+            );
+            assert!(
+                diff.lines()
+                    .any(|line| line.starts_with('R') && line.ends_with(Y_NODE)),
+                "{diff}"
+            );
+            assert_eq!(found.len(), 1, "{found:?}");
+            assert!(found[0].detail.contains("concept/a -[asks]-> concept/y"));
+        }
+    }
+
+    #[test]
+    fn incoming_rename_summary_edit_does_not_introduce_a_previously_dangling_link() {
+        for edit_summary in [false, true] {
+            let (tmp, tip) = repo();
+            let root = tmp.path();
+            write(root, X_NODE, X_TEXT);
+            let link = incoming_link("y.yml", "asks");
+            write(root, A_NODE, &link);
+            commit(root, "revise: a already names the future target");
+            git(root, &["mv", X_NODE, Y_NODE]);
+            if edit_summary {
+                write(
+                    root,
+                    A_NODE,
+                    &link.replace("the second line also survives the move", "revised"),
+                );
+            }
+            let checks = settle_incoming(root, &tip);
+            assert!(
+                checks.resolution_scope_unheld.passed(),
+                "{:?}",
+                checks.resolution_scope_unheld
+            );
+        }
+    }
+
+    /// Characterize the limit of Git similarity. A shared template can make
+    /// a replacement look like a move even when the subject changed entirely.
+    #[test]
+    fn incoming_rename_similarity_can_pair_unrelated_instances() {
+        for shared_template in [true, false] {
+            let (tmp, tip) = repo();
+            let root = tmp.path();
+            let template = "class: concept\nkind: site\nstatus: published item\n";
+            write(
+                root,
+                X_NODE,
+                &format!("{template}label: North Bridge\nsummary: spans a river\n"),
+            );
+            write(root, A_NODE, &incoming_link("x.yml", "asks"));
+            commit(root, "establish: a asks about a bridge");
+            git(root, &["rm", X_NODE]);
+            let header = if shared_template {
+                template
+            } else {
+                "class: concept\n"
+            };
+            write(
+                root,
+                Y_NODE,
+                &format!("{header}label: Old Mill\nsummary: grinds grain\n"),
+            );
+            write(root, A_NODE, &incoming_link("y.yml", "asks"));
+            let found = settle_incoming(root, &tip)
+                .resolution_scope_unheld
+                .violations;
+            let diff = crate::git::fixture::git_out(
+                root,
+                &["diff-tree", "-r", "-M", "--name-status", "HEAD^", "HEAD"],
+            );
+            let paired = diff
+                .lines()
+                .any(|line| line.starts_with('R') && line.ends_with(Y_NODE));
+            assert_eq!(paired, shared_template, "{diff}");
+            if paired {
+                assert!(found.is_empty(), "{found:?}");
+            } else {
+                assert_eq!(found.len(), 1, "{found:?}");
+                assert!(found[0].detail.contains("1 edge(s)"));
+            }
+        }
     }
 
     fn merge_ours(root: &Path) {
