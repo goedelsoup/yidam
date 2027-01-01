@@ -332,6 +332,12 @@ theorem valid_resolution : Admissible review tips result := by
     Intact, Holds, SettlementsValid, Uncontested, result, review, tips, cartographer, quiet, marks,
     trail, synthesis, status, fee, Standing.rank]
 
+theorem invented_source_rejected :
+    ¬ Admissible review tips { result with sources := "invented" :: result.sources } := by
+  rintro ⟨_, _, ⟨_, cited, _⟩, _, _⟩
+  have witness := cited _ (List.Mem.head _)
+  simp [tips, cartographer] at witness
+
 -- The other side is verified, but that is not a match for "open".
 theorem promotion_rejected :
     ¬ Admissible review tips { result with
