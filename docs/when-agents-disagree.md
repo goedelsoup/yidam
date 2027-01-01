@@ -281,6 +281,15 @@ two sentences make equivalent claims. The synthesizer remains responsible
 for meaning and standing. Missing tip history can produce
 `resolution-scope-unverifiable`. Fetch the named history before relying on the audit.
 
+`resolution-tip-unreachable` warns when the original record names a readable
+commit outside every available local and remote-tracking ref for that elector.
+Fetch the branch and check the recorded hash. A stale ref can explain a
+mismatch. Reachability alone cannot establish authorship.
+
+Shallow clones and missing elector branches skip this warning.
+A single-branch clone still checks scope against every readable recorded tip.
+The warning never changes which tips count as evidence.
+
 In two test histories the same question node had the same `?` label.
 The record naming it passed lint. Replacing that link with “Treatment is disputed”
 triggered **`resolution-scope-unheld`**. The generic sentence lost the connection

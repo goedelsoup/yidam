@@ -991,6 +991,14 @@
       ]
     },
     {
+      "id": "resolution-tip-unreachable",
+      "title": "Recorded tip is outside the elector branch history",
+      "severity": "warn",
+      "rationale": "<RATIONALE>",
+      "escalation_eligible": false,
+      "violations": []
+    },
+    {
       "id": "elector-baseline-unmet",
       "title": "Elector branch declares a baseline it does not stand on",
       "severity": "error",

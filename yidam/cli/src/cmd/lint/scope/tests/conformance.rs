@@ -103,6 +103,29 @@ fn replay(case: &Settlement) {
     );
 
     compare(root, case);
+    // Git provenance and structural scope are independent. Move the
+    // elector ref behind its recorded commit, then remove the ref.
+    if matches!(case.name.as_str(), "complete-tip" | "unheld-node-and-link") {
+        let seat = if case.name == "complete-tip" {
+            "ma/seat1"
+        } else {
+            "ma/seat0"
+        };
+        let original = git_out(root, &["rev-parse", seat]);
+        let warning_count = || {
+            super::super::tip_unreachable(root, &audit_repo(root, &[]))
+                .violations
+                .len()
+        };
+        assert_eq!(warning_count(), 0);
+        git(root, &["branch", "-f", seat, &base]);
+        assert_eq!(warning_count(), 1);
+        compare(root, case);
+        git(root, &["branch", "-D", seat]);
+        assert_eq!(warning_count(), 0);
+        compare(root, case);
+        git(root, &["branch", seat, original.trim()]);
+    }
     if case.parents.len() == 1 && !case.introduced.is_empty() {
         // Keep the entire synthesis but omit its record during integration.
         // The receiving branch holds only the original parent graph.

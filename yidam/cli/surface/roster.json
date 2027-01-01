@@ -3131,6 +3131,7 @@
     {"name":"lint:resolution-independence-mismatch","severity":"info","tier":"stable"},
     {"name":"lint:resolution-scope-unheld","severity":"error","tier":"stable"},
     {"name":"lint:resolution-scope-unverifiable","severity":"warn","tier":"stable"},
+    {"name":"lint:resolution-tip-unreachable","severity":"warn","tier":"stable"},
     {"name":"lint:skill-status-unstated","severity":"info","tier":"stable"},
     {"name":"lint:slid-line-citation","severity":"error","tier":"stable"},
     {"name":"lint:source-unregistered","severity":"info","tier":"stable"},

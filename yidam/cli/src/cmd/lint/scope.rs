@@ -20,8 +20,9 @@
 //! Against the one derived repository that has run a sangha — 29 resolutions, 70 recorded
 //! tips, read-only:
 //!
-//! - **70 of 70** `ma/<elector>@<hash>` references resolve as commits, so the record's own
-//!   provenance is sound.
+//! - **70 of 70** `ma/<elector>@<hash>` references resolve as commits.
+//!   Article III's separate warning checks reachability from the named
+//!   elector's available refs. Neither test establishes authorship.
 //! - **4** instance files were added by a resolution across the whole history, and **4 of 4**
 //!   were held at no tip. That is 4 findings across 3 records: one commit wrote two of the
 //!   records, and both of them name the same seated node.
@@ -96,6 +97,8 @@ pub(crate) struct ScopeAudit {
     pub file: String,
     /// How many tips the record names.
     pub tips: usize,
+    /// Original readable citations and their full commit IDs, for Article III.
+    resolved_tips: BTreeMap<String, String>,
     /// Malformed tips and tips naming no commit in this clone, verbatim.
     pub unreadable_tips: Vec<String>,
     /// The record is committed and no commit in this clone can be said to have added it.
@@ -304,6 +307,99 @@ pub(crate) fn unheld(audits: &[ScopeAudit]) -> Check {
         }
     }
     Check::new(&RESOLUTION_SCOPE_UNHELD, violations)
+}
+
+pub const RESOLUTION_TIP_UNREACHABLE: CheckSpec = CheckSpec {
+    id: "resolution-tip-unreachable",
+    title: "Recorded tip is outside the elector branch history",
+    severity: Severity::Warn,
+    rationale: "Article III asks the resolution to name the tips it read. \
+        A readable commit can belong to an unrelated branch. \
+        When no available ref for the named elector contains it, check the recorded hash and fetch the branch history. \
+        A stale ref or rewritten branch can also explain the mismatch. \
+        Scope still uses the recorded commit.",
+};
+
+/// Use full ref names. A tag or a local branch named other/ma/one cannot
+/// speak for ma/one. A local branch and its tracking refs may differ, so
+/// accept a containing history from any of them.
+fn elector_refs(root: &Path) -> Result<HashMap<String, BTreeSet<String>>> {
+    let listing = git(
+        root,
+        &[
+            "for-each-ref",
+            "--format=%(refname) %(objectname)",
+            "refs/heads/ma",
+            "refs/remotes",
+        ],
+    )?;
+    let remotes: Vec<_> = git(root, &["remote"])?
+        .lines()
+        .map(str::to_string)
+        .collect();
+    let mut refs = HashMap::<String, BTreeSet<String>>::new();
+    for line in listing.lines() {
+        let Some((name, oid)) = line.split_once(' ') else {
+            continue;
+        };
+        let branch = name
+            .strip_prefix("refs/heads/")
+            .or_else(|| crate::git::tracked_branch(name.strip_prefix("refs/remotes/")?, &remotes));
+        if let Some(branch) = branch.filter(|b| b.starts_with("ma/")) {
+            refs.entry(branch.to_string())
+                .or_default()
+                .insert(oid.to_string());
+        }
+    }
+    Ok(refs)
+}
+
+/// Reachability is advisory. Only exit status 1 proves non-membership
+/// in a complete history. Never feed this result back into scope evidence.
+pub(crate) fn tip_unreachable(root: &Path, audits: &[ScopeAudit]) -> Check {
+    let quiet = || Check::new(&RESOLUTION_TIP_UNREACHABLE, Vec::new());
+    if audits.iter().all(|a| a.resolved_tips.is_empty())
+        || git(root, &["rev-parse", "--is-shallow-repository"])
+            .as_deref()
+            .ok()
+            != Some("false")
+    {
+        return quiet();
+    }
+    let Ok(refs) = elector_refs(root) else {
+        return quiet();
+    };
+    let mut compared = HashMap::new();
+    let mut violations = Vec::new();
+    for audit in audits {
+        for (tip, oid) in &audit.resolved_tips {
+            let Some((branch, _)) = parse_tip(tip) else {
+                continue;
+            };
+            let Some(heads) = refs.get(branch) else {
+                continue;
+            };
+            if heads.iter().all(|head| {
+                *compared.entry((oid, head)).or_insert_with(|| {
+                    oid != head
+                        && crate::git::Git::new(root)
+                            .args(["merge-base", "--is-ancestor"])
+                            .revs([oid, head])
+                            .output()
+                            .is_ok_and(|out| out.status.code() == Some(1) && out.stderr.is_empty())
+                })
+            }) {
+                violations.push(Violation::new(
+                    audit.file.clone(),
+                    format!(
+                        "recorded `{tip}` is outside every available history for `{branch}` — \
+                             fetch the elector branch and check the original citation"
+                    ),
+                ));
+            }
+        }
+    }
+    Check::new(&RESOLUTION_TIP_UNREACHABLE, violations)
 }
 
 pub const RESOLUTION_SCOPE_UNVERIFIABLE: CheckSpec = CheckSpec {
@@ -1620,6 +1716,11 @@ fn audit_history(root: &Path, head: &BTreeSet<String>) -> Result<Vec<ScopeAudit>
                 .as_ref()
                 .is_some_and(|s| !s.pending.is_empty()),
             tips: first.tips.len(),
+            resolved_tips: first
+                .tips
+                .iter()
+                .filter_map(|tip| Some((tip.clone(), resolved.get(tip)?.clone())))
+                .collect(),
             unreadable_tips: first
                 .tips
                 .iter()
@@ -1754,6 +1855,7 @@ mod tests {
         ScopeAudit {
             file: "r.md".into(),
             tips: 2,
+            resolved_tips: BTreeMap::new(),
             unreadable_tips: Vec::new(),
             history_truncated: false,
             unpaired: None,
@@ -2638,6 +2740,168 @@ mod tests {
             Some(&original)
         );
         assert!(run(root).resolution_scope_unheld.passed());
+    }
+
+    fn provenance(root: &Path) -> Check {
+        tip_unreachable(root, &audit_repo(root, &[]))
+    }
+
+    #[test]
+    fn tip_provenance_warns_without_disabling_the_scope_gate() {
+        let (tmp, _) = repo();
+        let root = tmp.path();
+        git(root, &["switch", "-c", "draft"]);
+        write(root, X_NODE, X_TEXT);
+        commit(root, "establish: draft x");
+        let tip = head(root);
+        git(root, &["switch", "main"]);
+        write(root, X_NODE, X_TEXT);
+        write(root, Y_NODE, X_TEXT);
+        let citation = format!("ma/one@{tip}");
+        write(
+            root,
+            E_RECORD,
+            &record(&[citation.clone(), citation.clone()], "Nothing."),
+        );
+        commit(root, "resolve: e");
+        let warning = provenance(root);
+        assert_eq!(warning.severity, Severity::Warn);
+        assert_eq!(warning.violations.len(), 1);
+        assert_eq!(warning.violations[0].node, E_RECORD);
+        assert!(warning.violations[0].detail.contains(&citation));
+        let checks = run(root);
+        assert!(checks.resolution_scope_unverifiable.passed());
+        let errors = checks.resolution_scope_unheld.violations;
+        assert_eq!(errors.len(), 1);
+        assert!(errors[0].detail.contains("concept/y"));
+        // Rewriting and then deleting the record cannot replace the original reference.
+        write(
+            root,
+            E_RECORD,
+            &record(&[format!("ma/one@{}", head(root))], "Nothing."),
+        );
+        commit(root, "revise: change citation");
+        assert_eq!(provenance(root).violations, warning.violations);
+        git(root, &["rm", E_RECORD]);
+        commit(root, "withdraw: remove record");
+        assert_eq!(provenance(root).violations, warning.violations);
+        // An elector can advance after the review, including through a merge.
+        git(root, &["switch", "ma/one"]);
+        commit(root, "revise: independent work");
+        git(root, &["merge", "--no-ff", "-m", "adopt: draft", "draft"]);
+        git(root, &["switch", "main"]);
+        assert!(provenance(root).passed());
+    }
+
+    #[test]
+    fn tip_provenance_requires_an_exact_local_or_tracking_ref() {
+        let (tmp, tip) = repo();
+        let root = tmp.path();
+        let branch = "ma/team/two";
+        let citation = format!("{branch}@{tip}");
+        let nested = root.join("nested");
+        write(&nested, E_RECORD, &record(&[citation], "Nothing."));
+        commit(root, "resolve: e");
+        git(root, &["switch", "--orphan", "unrelated"]);
+        commit(root, "establish: other history");
+        git(root, &["switch", "main"]);
+        git(root, &["tag", branch, "unrelated"]);
+        git(root, &["branch", "other/ma/team/two", "unrelated"]);
+        git(root, &["branch", "ma/team/twos", "unrelated"]);
+        assert!(provenance(&nested).passed());
+        git(root, &["remote", "add", "team/upstream", "."]);
+        let remote = "refs/remotes/team/upstream/ma/team/two";
+        git(root, &["update-ref", remote, "unrelated"]);
+        assert_eq!(provenance(&nested).violations.len(), 1);
+        git(root, &["branch", branch, &tip]);
+        assert!(provenance(&nested).passed());
+        git(root, &["update-ref", "refs/heads/ma/team/two", "unrelated"]);
+        assert_eq!(provenance(&nested).violations.len(), 1);
+        git(root, &["update-ref", remote, &tip]);
+        assert!(provenance(&nested).passed());
+    }
+
+    #[test]
+    fn tip_provenance_missing_ref_does_not_hide_single_branch_errors() {
+        let (tmp, tip) = repo();
+        let root = tmp.path();
+        write(root, X_NODE, X_TEXT);
+        write(
+            root,
+            E_RECORD,
+            &record(&[format!("ma/one@{tip}")], "Nothing."),
+        );
+        commit(root, "resolve: e");
+        let clone = tempfile::tempdir().unwrap();
+        let url = format!("file://{}", root.display());
+        git(
+            clone.path(),
+            &["clone", "--single-branch", "--branch", "main", &url, "."],
+        );
+        assert!(provenance(clone.path()).passed());
+        let checks = run(clone.path());
+        assert!(checks.resolution_scope_unverifiable.passed());
+        assert_eq!(checks.resolution_scope_unheld.violations.len(), 1);
+    }
+
+    #[test]
+    fn tip_provenance_git_failure_is_not_a_negative_ancestry_answer() {
+        let (tmp, tip) = repo();
+        let root = tmp.path();
+        git(root, &["switch", "ma/one"]);
+        commit(root, "revise: advance");
+        git(root, &["switch", "main"]);
+        write(root, X_NODE, X_TEXT);
+        write(
+            root,
+            E_RECORD,
+            &record(&[format!("ma/one@{tip}")], "Nothing."),
+        );
+        commit(root, "resolve: e");
+        crate::git::fixture::lose(root, "ma/one");
+        assert!(provenance(root).passed());
+        assert_eq!(run(root).resolution_scope_unheld.violations.len(), 1);
+    }
+
+    #[test]
+    fn tip_provenance_skips_unreadable_tips_and_shallow_history() {
+        let (tmp, tip) = repo();
+        let root = tmp.path();
+        git(root, &["switch", "ma/one"]);
+        commit(root, "revise: one");
+        commit(root, "revise: two");
+        git(root, &["switch", "main"]);
+        write(
+            root,
+            E_RECORD,
+            &record(&[format!("ma/one@{tip}")], "Nothing."),
+        );
+        commit(root, "resolve: e");
+        let clone = tempfile::tempdir().unwrap();
+        let url = format!("file://{}", root.display());
+        git(
+            clone.path(),
+            &[
+                "clone",
+                "--depth",
+                "2",
+                "--no-single-branch",
+                "--branch",
+                "main",
+                &url,
+                ".",
+            ],
+        );
+        assert!(run(clone.path()).resolution_scope_unverifiable.passed());
+        assert!(provenance(clone.path()).passed());
+        write(
+            root,
+            OTHER_RECORD,
+            &record(&["ma/one@bad".into(), "ma/one@0000000".into()], "Nothing."),
+        );
+        commit(root, "resolve: unreadable");
+        assert!(!run(root).resolution_scope_unverifiable.passed());
+        assert!(provenance(root).passed());
     }
 
     #[test]
