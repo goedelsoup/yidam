@@ -1,9 +1,9 @@
 import React from 'react';
 
 const SIZES = {
-  sm: { padding: '5px 12px', fontSize: 'var(--text-xs)',  minHeight: '30px' },
-  md: { padding: '7px 16px', fontSize: 'var(--text-sm)',  minHeight: '36px' },
-  lg: { padding: '10px 20px', fontSize: 'var(--text-base)', minHeight: '42px' },
+  sm: { padding: '5px 12px', fontSize: 'var(--text-xs)',  minHeight: 'var(--control-height-sm)' },
+  md: { padding: '7px 16px', fontSize: 'var(--text-sm)',  minHeight: 'var(--control-height-md)' },
+  lg: { padding: '10px 20px', fontSize: 'var(--text-base)', minHeight: 'var(--control-height-lg)' },
 };
 
 export function Button({
@@ -29,7 +29,7 @@ export function Button({
       onClick={link && disabled ? undefined : onClick}
       style={{
         display: 'inline-flex', alignItems: 'center', justifyContent: 'center',
-        gap: '6px', fontFamily: 'var(--font-ui)', fontWeight: 500,
+        gap: 'var(--space-1-5)', fontFamily: 'var(--font-ui)', fontWeight: 'var(--weight-medium)',
         letterSpacing: '0.01em', borderRadius: 'var(--radius-md)',
         borderWidth: '1px', borderStyle: 'solid', cursor: disabled ? 'not-allowed' : 'pointer',
         opacity: disabled ? 0.45 : 1, transition: 'var(--transition-colors)',

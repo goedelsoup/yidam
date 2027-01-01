@@ -12,11 +12,11 @@ export function PhaseTag({ phase }) {
   return (
     <span style={{
       display: 'inline-flex', alignItems: 'center',
-      padding: '2px 8px',
+      padding: 'var(--reference-inset)', lineHeight: 'var(--leading-normal)',
       borderRadius: 'var(--radius-sm)',
       fontFamily: 'var(--font-ui)',
-      fontSize: 'var(--text-xs)',
-      fontWeight: 500,
+      fontSize: 'var(--reference-size)',
+      fontWeight: 'var(--weight-medium)',
       letterSpacing: 'var(--tracking-wider)',
       textTransform: 'uppercase',
       whiteSpace: 'nowrap',
