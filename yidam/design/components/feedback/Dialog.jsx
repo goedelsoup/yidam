@@ -11,8 +11,7 @@ const FOCUSABLE = [
 
 // A modal dialog. While it is open it owns the keyboard: focus moves in, Tab and
 // Shift+Tab wrap inside the panel, Escape closes it, and on close focus goes back to the
-// element that had it before. `test/components.test.mjs` checks that each of these is still
-// spelled here; nothing exercises them in a browser.
+// element that had it before. `test/dialog.browser.mjs` exercises this in Chrome.
 export function Dialog({ open = false, onClose, title, children, footer, size = 'md' }) {
   const panel = useRef(null);
   const closeRef = useRef(onClose);
