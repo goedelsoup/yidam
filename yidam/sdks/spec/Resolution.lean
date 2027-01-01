@@ -242,14 +242,21 @@ theorem snapshot_scope_iff :
       (∀ c ∈ e.claims, NodeId.ordinary c.statement.node ∈ e.nodes ∧ TipSupports j ps c) := by
   simp [ArticleV, FreshNode, FreshEdge, ClaimsWithinScope, InheritedClaim]
 
--- Equivalent positive account of the audit on projected snapshots. For an
--- introduced edge, one participating tip must supply the entire witness.
+-- The structural audit can also receive a dangling declaration at a tip.
+-- Require a complete witness explicitly, even before checking grounding.
+def CompleteWitness (ps : List SanghaPosition) (edge : Edge) : Prop :=
+  ∃ p ∈ ps, edge ∈ p.edges ∧ edge.subject ∈ p.nodes ∧ edge.object ∈ p.nodes
+
+def GraphScope (j : Review) (ps : List SanghaPosition) (e : SanghaEvolution)
+    (parents : List ParentSnapshot) : Prop :=
+  (∀ n ∈ e.nodes, (∃ b ∈ parents, n ∈ b.nodes.map NodeId.ordinary) ∨ Licensed j ps e n) ∧
+  (∀ edge ∈ e.edges, (∃ b ∈ parents, edge ∈ b.edges) ∨ CompleteWitness ps edge)
+
+-- Equivalent positive account of the audit on projected snapshots.
 theorem scope_iff_inherited_or_witnessed (ground : Grounded j ps) :
-    ArticleV j ps e parents ↔
-      (∀ n ∈ e.nodes, (∃ b ∈ parents, n ∈ b.nodes.map NodeId.ordinary) ∨ Licensed j ps e n) ∧
-      (∀ edge ∈ e.edges, (∃ b ∈ parents, edge ∈ b.edges) ∨
-        ∃ p ∈ ps, edge ∈ p.edges ∧ edge.subject ∈ p.nodes ∧ edge.object ∈ p.nodes) ∧
-      ClaimsWithinScope j ps e parents := by
+    ArticleV j ps e parents ↔ GraphScope j ps e parents ∧ ClaimsWithinScope j ps e parents := by
+  unfold GraphScope
+  rw [and_assoc]
   constructor
   · rintro ⟨nodes, edges, claims⟩
     refine ⟨?_, ?_, claims⟩
