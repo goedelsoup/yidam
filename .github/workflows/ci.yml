@@ -529,9 +529,33 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: yidam/cli
-          key: receipt-compat
+          # `shared-key`, because `record-compat` below runs the same build. With `key`,
+          # rust-cache adds the job's id and each would keep a copy.
+          shared-key: released-cli
           save-if: ${{ github.ref == 'refs/heads/main' }}
       - run: mise run receipt-compat
+
+  record-compat:
+    # The last released CLI and this tree, each reading every record the other commits (#3284).
+    # People on two releases work in one repository, so neither may lose what the other wrote.
+    # `receipt-compat` above asks that of receipts alone, against the last release that wrote the
+    # receipt format before this one. This one asks it of every `committed` row of
+    # `surface/formats.toml`, against the last release, and mise.toml pins each. Its own job so
+    # that its check can be required without the other.
+    name: ci (records · last release)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - uses: jdx/mise-action@v5
+        with:
+          cache_save: ${{ github.ref == 'refs/heads/main' }}
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: yidam/cli
+          shared-key: released-cli
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+      - run: mise run record-compat
 
   doc:
     # The documentation, built (#1792). `cargo doc` crashed rustdoc on one intra-doc link and

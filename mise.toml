@@ -442,6 +442,16 @@ description = "Run the receipt-compatibility test against the last released CLI,
 env = { YIDAM_PREVIOUS_VERSION = "0.31.0", TZ = "UTC" }
 run = "scripts/receipt-compat.sh"
 
+# The last released CLI and this tree over one corpus with every record a repository commits, each
+# reading what the other wrote (#3284). Its own task and CI job for the reason above. The version is
+# the last final `cli/v*`, unlike the one above, which stays where the receipt format moved. A step
+# of the release process moves it, and `yidam/cli/tests/gates/last_release.rs` fails a pin left
+# behind.
+[tasks.record-compat]
+description = "Check that the last released CLI, which it downloads, and this tree read each other's committed records."
+env = { YIDAM_PREVIOUS_VERSION = "0.39.0", TZ = "UTC" }
+run = "scripts/record-compat.sh"
+
 # The last released CLI and this tree over the real derived repositories on this machine, listed
 # in `.local/fleet.txt`. No workflow can run it: most of those repositories are private and none
 # is on a runner. It is a step before a CLI release (VERSIONING.md). The script says what fails.
@@ -1522,10 +1532,10 @@ description = "Apply .github/repository.json (description, homepage, topics) to 
 run = "scripts/repo-metadata.sh"
 
 # What a pull request's checks run, as one local command (#1640). Each entry is the task a
-# pull-request job in .github/workflows/ci.yml calls; CI runs them as parallel jobs. Five jobs
+# pull-request job in .github/workflows/ci.yml calls; CI runs them as parallel jobs. Six jobs
 # have no entry because mise does not provision what they need: `verify` (lake and dafny),
-# `semver` (a `+stable` toolchain and the crates.io baseline), `receipt-compat` (a downloaded
-# release), `cross` (an apt cross-linker) and `quality` (other jobs' artifacts).
+# `semver` (a `+stable` toolchain and the crates.io baseline), `receipt-compat` and `record-compat`
+# (a downloaded release), `cross` (an apt cross-linker) and `quality` (other jobs' artifacts).
 # `local_ci.rs` holds this list to the workflow: a new pull-request job fails it until it is
 # here or excluded there with a reason.
 [tasks.ci]

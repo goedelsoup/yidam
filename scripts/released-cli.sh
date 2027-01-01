@@ -5,8 +5,8 @@
 #
 # The host's tarball from the `cli/v<version>` release, checked against that release's own
 # SHA256SUMS before anything in it is run, and kept under the CLI's target directory so a second
-# call downloads nothing. Only the path goes to stdout. Two callers need a binary this tree
-# cannot build: `receipt-compat.sh` and `fleet-check.py`.
+# call downloads nothing. Only the path goes to stdout. Three callers need a binary this tree
+# cannot build: `receipt-compat.sh`, `record-compat.sh` and `fleet-check.py`.
 set -euo pipefail
 
 version="${1:?usage: scripts/released-cli.sh <version>}"

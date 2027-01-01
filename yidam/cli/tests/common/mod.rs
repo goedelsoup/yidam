@@ -258,6 +258,32 @@ pub fn cleared_from(
     cmd
 }
 
+/// A released CLI that a mise task downloaded, and its version: for the tests that run one beside
+/// this build. They are `#[ignore]`, and `task` is what runs them.
+///
+/// Missing, it is a failure and not a skip. A comparison that compared nothing would pass.
+pub fn released_cli(task: &str) -> (PathBuf, String) {
+    let bin = std::env::var_os("YIDAM_PREVIOUS_BIN").unwrap_or_else(|| {
+        panic!(
+            "YIDAM_PREVIOUS_BIN is not set. Run `mise run {task}`, which downloads a released CLI \
+             and sets it; this test does not skip, because a compatibility check that compared \
+             nothing would pass"
+        )
+    });
+    let bin = PathBuf::from(bin);
+    assert!(bin.is_file(), "{} is not a file", bin.display());
+    let said = Run::of(cleared(&bin).arg("--version"));
+    let version = said.stdout.split_whitespace().nth(1).unwrap_or_default();
+    if let Ok(want) = std::env::var("YIDAM_PREVIOUS_VERSION") {
+        // A tag or a bare version, as `scripts/released-cli.sh` takes it.
+        let want = want.trim();
+        let want = want.strip_prefix("cli/").unwrap_or(want);
+        let want = want.strip_prefix('v').unwrap_or(want);
+        assert_eq!(version, want, "YIDAM_PREVIOUS_BIN says {}", said.said());
+    }
+    (bin, version.to_string())
+}
+
 /// The variables [`yidam`] hands on from the suite's environment, unchanged.
 ///
 /// Each says *where* something is or goes, not how anything behaves, and without it the binary

@@ -1789,8 +1789,8 @@ These matter only inside this repository.
 | `YIDAM_TEST_S3VECTORS_BUCKET` | string | — | unset | `s3vectors_live` | The bucket those tests use. They fail without it |
 | `YIDAM_TEST_S3VECTORS_REGION` | string | `us-east-1` | unset | `s3vectors_live` | Its region |
 | `YIDAM_TEST_STS_EMULATOR` | flag | — | unset | `vault_web_identity` | `1` or `true` runs the web identity tests against an STS emulator |
-| `YIDAM_PREVIOUS_VERSION` | string | — | unset | `receipt-compat` | The released CLI to check receipts against, as `0.17.0` or `cli/v0.17.0`. The task sets it |
-| `YIDAM_PREVIOUS_BIN` | path | — | unset | `receipt_compat` | That release's binary. The task downloads it; the test fails without it |
+| `YIDAM_PREVIOUS_VERSION` | string | — | unset | `receipt-compat`, `record-compat` | The released CLI to compare this tree with, as `0.17.0` or `cli/v0.17.0`. Each task sets its own |
+| `YIDAM_PREVIOUS_BIN` | path | — | unset | `receipt_compat`, `record_compat` | That release's binary. The task downloads it; the tests fail without it |
 | `YIDAM_JOURNEY_TRANSCRIPT` | flag | — | unset | the session journeys | `1` or `true` prints a passing journey's transcript too |
 | `YIDAM_E2E_CNI` | string | `calico` | unset | `cluster/e2e/run.sh` | `calico` or `cilium`: the CNI that enforces the egress policy |
 | `YIDAM_E2E_IMAGE` | string | built | unset | `cluster/e2e/run.sh` | An image already built from `yidam/cluster/Dockerfile` |

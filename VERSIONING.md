@@ -730,6 +730,11 @@ makes the bump to place in the table.
    `cargo publish` is the step that cannot be undone. Install channels runs each documented
    install line on a clean machine and asserts the version it gets. It first waits for the
    crates.io index to list the version, so a red there is a channel and not the lag.
+8. **Move the release that `record-compat` compares with.** After a `cli` release is published, set
+   `YIDAM_PREVIOUS_VERSION` in `[tasks.record-compat]` of [`mise.toml`](mise.toml) to it, in a pull
+   request. Run `mise run record-compat`, and delete each line of `EXPECTED` in
+   `yidam/cli/tests/suite/record_compat.rs` that it says no longer holds. Until then the job warns
+   on every run. The pull request that prepares the next `cli` release fails if this was missed.
 
 A job that fails is retried with *Re-run failed jobs* on that run, which also re-runs Install
 channels. After GitHub stops offering that, dispatch the one workflow: Tap with the tag as its
