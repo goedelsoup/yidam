@@ -43,21 +43,47 @@
 //!
 //! # What discharges it
 //!
-//! **A commit touching the node after the commit that recorded the version.** Of the three
-//! options #1200 lists this is the cheap one, and the one it calls easy to game — and a touch
-//! is still a person's act, in a commit, in review, which is where every other judgement in
-//! this corpus is checked. The precise option, pinning each citation to a digest, asks for a
-//! pin on every link, and a link has no pin to write. A quotation pinned to the new digest is
-//! covered anyway: the pin cannot be written until the digest exists, so writing it is a touch.
+//! **A commit that changes the node, after the commit that recorded the version, under a verb
+//! that says somebody read it.** That is any verb but an operational one, and `extract`
+//! ([`is_reading`](crate::git::subjects::is_reading)). A commit that adds the node counts whatever
+//! its verb, since the version was there to be read when the node was written.
+//!
+//! Any commit at all used to count, so a `fix:` appending a blank line to every node cleared the
+//! list (#3269). Counting only the epistemic verbs was measured and turned down: a history that
+//! never used the vocabulary holds readings too, and on one real corpus it took the nodes owed
+//! from about 345 to about 1,877.
+//!
+//! The verb is the author's word, in a commit, in review, which is where every other judgement in
+//! this corpus is checked. The precise option #1200 lists, pinning each citation to a digest, asks
+//! for a pin on every link, and a link has no pin to write. A quotation pinned to the new digest
+//! is a change like any other, and the verb it is committed under decides.
+//!
+//! # A node keeps its history when it is renamed
+//!
+//! `yidam rename` suggests `migrate:`, so the move is no reading, and what was read under the old
+//! name still counts (#3075). [`Touched::readings`] follows the names back:
+//!
+//! - A rename with edits in the same commit is followed while git finds the two files at least
+//!   half alike. Below that git reports a deletion and an addition, and the node reads as added.
+//! - Renames in a row are followed one after another.
+//! - A name used again belongs to whichever node held it at the time. A reading of the node that
+//!   left is not one of the node that came, nor the other way round.
+//! - A rename on a branch merged later is followed from the merge, and a reading the other side
+//!   made under the old name counts.
+//!
+//! A file moved into the corpus from outside it reads as added.
+//!
+//! A merge prints no diff, so a rename or a reading made only in a merge commit is not seen, and
+//! the node stays owed.
 //!
 //! # What rests on the nodes that cite it
 //!
 //! A node that cites no source can still rest on one that does, and touching the citing node
 //! answers nothing about it (#2874). Where the corpus names the relationships that carry
 //! support, in `[due] rests_on`, each node reached against those links from a citing node is
-//! owed a look too. **It is discharged by a commit touching it at or after one that touched the
-//! citing node**, both of them after the version: the same any-touch rule, one link on. The same
-//! commit counts, since revising a claim and its conclusion together is one act.
+//! owed a look too. **It is discharged by a reading of it at or after a reading of the citing
+//! node**, both of them after the version: the same rule, one link on. The same commit counts,
+//! since revising a claim and its conclusion together is one act.
 //!
 //! Every node on a chain is measured against the citing node the chain starts from, not against
 //! the node before it. A node that cites the source itself is left to the rule above, and the
@@ -73,17 +99,19 @@
 //! digests from one origin, or a pinned read. Every other entry is answered by one parse. For
 //! the rest, the process count does not grow with the catalog (#2218): one `git log` over the
 //! catalog gives every entry's commits, one `cat-file` reads what each held, and one `git log`
-//! from HEAD says which citing nodes have been touched since. The first is also the log each
+//! from HEAD says which citing nodes have been read since. The first is also the log each
 //! entry's age is read from (#2724). It used to be two `git log` per entry, which cost about
 //! three seconds of every `cycle` on a corpus with ninety such entries.
 
-use std::cell::OnceCell;
+use std::cell::{OnceCell, RefCell};
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::path::{Path, PathBuf};
+use std::rc::Rc;
 
 use crate::corpus::{normalize, Corpus};
+use crate::git::subjects::is_reading;
 use crate::parse::{parse_frontmatter, CatalogArtifact, CatalogLocation};
-use crate::paths::yidam_catalog_dir;
+use crate::paths::{yidam_catalog_dir, yidam_corpus_dir};
 use crate::walk::walk_md_files;
 
 /// One entry whose latest version postdates some of the nodes citing it.
@@ -98,7 +126,7 @@ pub(crate) struct Superseded {
     pub commit: String,
     /// Its commit date, as days since the epoch.
     pub day: i64,
-    /// Nodes citing the entry and untouched since that commit, repo-relative and sorted. Empty
+    /// Nodes citing the entry and not read since that commit, repo-relative and sorted. Empty
     /// when only [`Self::dependents`] are owed.
     pub nodes: Vec<String>,
     /// Nodes resting on a node that cites the entry and not looked at since, nearest first and
@@ -635,26 +663,59 @@ fn histories(root: &Path, log: &CatalogLog, rels: &[String]) -> Vec<Option<Vec<R
         .collect()
 }
 
-/// What every commit reachable from HEAD touched, read once to answer [`Touched::after`] for
-/// every entry (#2218). A commit is its index here, which is what the walks below step over.
+/// One commit changing one path.
+struct Change {
+    /// The commit's index in [`Touched`].
+    commit: usize,
+    /// Whether the path came to be here in this commit, by an addition or a rename.
+    arrived: bool,
+    /// The path a rename came from.
+    was: Option<String>,
+    /// Whether the change is a reading of the node, as the module's *What discharges it* says.
+    read: bool,
+}
+
+/// What every commit reachable from HEAD did to the corpus, read once to answer
+/// [`Touched::after`] for every entry (#2218). A commit is its index here, which is what the
+/// walks below step over.
 struct Touched {
     index: HashMap<String, usize>,
     /// Each commit's parents. `None` for a parent named by a commit and not itself in the log,
     /// which is where a shallow clone ends.
     parents: Vec<Option<Vec<usize>>>,
-    /// The commits that changed each path. A merge changes none, as `log` without `-m` prints
-    /// no diff for one, and `<since>..HEAD -- <nodes>` never counted it.
-    by_path: HashMap<String, Vec<usize>>,
+    /// The changes to each path, keyed by the path the commit left. A merge makes none, as `log`
+    /// without `-m` prints no diff for one.
+    by_path: HashMap<String, Vec<Change>>,
     /// [`Self::parents`] the other way round, built on the first walk that needs it.
     children: OnceCell<Vec<Vec<usize>>>,
+    /// [`Self::readings`] of each node asked for, since several entries ask for the same one.
+    readings: RefCell<HashMap<String, Rc<[usize]>>>,
+    /// [`Self::at_or_after`] for each commit that brought a name here or took it away. One
+    /// commit often moves many nodes.
+    spans: RefCell<HashMap<usize, Rc<[bool]>>>,
 }
 
 impl Touched {
     /// `None` when git refuses.
     fn read(root: &Path) -> Option<Self> {
+        let corpus = yidam_corpus_dir(root);
         let listing = crate::git::Git::new(root)
-            .args(["log", "--format=%x00%H %P", "--name-only", "--relative"])
+            .args([
+                "log",
+                "--format=%x00%H%x00%P%x00%s",
+                "--name-status",
+                "-M",
+                "--relative",
+                // Every commit, for the walks over parents, with the changes outside the corpus
+                // left out. Comparing those was three quarters of this read on a history of
+                // 11,879 commits.
+                "--full-history",
+                "--sparse",
+                // `log.follow` applies to one path, and would drop the commits that left it alone.
+                "--no-follow",
+            ])
             .rev("HEAD")
+            .paths([corpus.strip_prefix(root).unwrap_or(&corpus)])
             .nul_fields()
             .ok()?;
         let mut t = Self {
@@ -662,14 +723,34 @@ impl Touched {
             parents: Vec::new(),
             by_path: HashMap::new(),
             children: OnceCell::new(),
+            readings: RefCell::default(),
+            spans: RefCell::default(),
         };
-        for ([head], paths) in crate::git::named_changes(listing) {
-            let mut f = head.split_whitespace();
-            let commit = t.intern(f.next().unwrap_or_default());
-            let parents = f.map(|p| t.intern(p)).collect();
+        // `--name-status -z` ends a status with a NUL as it ends a path, so what `named_changes`
+        // calls paths is each status with the one path or two after it.
+        for ([sha, parents, subject], fields) in crate::git::named_changes(listing) {
+            let commit = t.intern(&sha);
+            let parents = parents.split_whitespace().map(|p| t.intern(p)).collect();
             t.parents[commit] = Some(parents);
-            for path in paths {
-                t.by_path.entry(path).or_default().push(commit);
+            let reading = is_reading(&subject);
+            let mut fields = fields.into_iter();
+            while let (Some(status), Some(first)) = (fields.next(), fields.next()) {
+                let (path, was) = match status.as_bytes().first() {
+                    // A deletion leaves nothing to have read.
+                    Some(b'D') => continue,
+                    Some(b'R') => match fields.next() {
+                        Some(to) => (to, Some(first)),
+                        None => break,
+                    },
+                    _ => (first, None),
+                };
+                let added = status == "A";
+                t.by_path.entry(path).or_default().push(Change {
+                    commit,
+                    arrived: added || was.is_some(),
+                    was,
+                    read: added || reading,
+                });
             }
         }
         Some(t)
@@ -689,10 +770,10 @@ impl Touched {
     ///
     /// The range by reachability, as git reads it: a commit merged in after `since` counts
     /// whatever its date. Unlike `log -- <nodes>`, this does not simplify history, so a node
-    /// changed on a side branch whose change a merge then discarded counts as touched.
+    /// read on a side branch whose change a merge then discarded counts as read.
     ///
     /// `None` when `since` is not in HEAD's history, which the caller reads as *everything owed
-    /// is unknown* rather than as *nothing was touched*. The second would report every citing
+    /// is unknown* rather than as *nothing was read*. The second would report every citing
     /// node as owed on a clone that simply cannot see the range.
     fn after(&self, since: &str) -> Option<Vec<bool>> {
         let since = *self.index.get(since)?;
@@ -707,25 +788,86 @@ impl Touched {
         Some(after)
     }
 
-    /// Whether some commit in `range` touched `node`.
-    fn touched(&self, range: &[bool], node: &str) -> bool {
-        self.by_path
-            .get(node)
-            .is_some_and(|cs| cs.iter().any(|&c| range[c]))
+    /// The commits that read the node now at `node`, under this name or one it had before.
+    ///
+    /// A name is held from the commit that brought a node to it until the one that took the node
+    /// away, so each is followed with the commit that left it. Of several arrivals at one name the
+    /// node's own is the last, or the last on each side of a merge. A change made beside the
+    /// rename, on a branch that had not seen it, is a change to the old name and counts there.
+    fn readings(&self, node: &str) -> Rc<[usize]> {
+        if let Some(known) = self.readings.borrow().get(node) {
+            return Rc::clone(known);
+        }
+        let mut out = Vec::new();
+        let mut names: Vec<(&str, Option<usize>)> = vec![(node, None)];
+        let mut at = 0;
+        while let Some(&(name, left)) = names.get(at) {
+            at += 1;
+            let gone = left.map(|c| self.span(c));
+            let held: Vec<&Change> = self
+                .by_path
+                .get(name)
+                .into_iter()
+                .flatten()
+                .filter(|c| !gone.as_ref().is_some_and(|g| g[c.commit]))
+                .collect();
+            let arrivals: Vec<&Change> = held.iter().copied().filter(|c| c.arrived).collect();
+            // Added once and never moved here, which is nearly every node: all of it is its own.
+            if arrivals.len() <= 1 && arrivals.iter().all(|c| c.was.is_none()) {
+                out.extend(held.iter().filter(|c| c.read).map(|c| c.commit));
+                continue;
+            }
+            let own: Vec<(&Change, Rc<[bool]>)> = arrivals
+                .iter()
+                .map(|c| (*c, self.span(c.commit)))
+                .filter(|(c, span)| {
+                    let later = |o: &&Change| o.commit != c.commit && span[o.commit];
+                    !arrivals.iter().any(later)
+                })
+                .collect();
+            let held_by_it = |c: &&&Change| own.iter().any(|(_, span)| span[c.commit]);
+            out.extend(
+                held.iter()
+                    .filter(held_by_it)
+                    .filter(|c| c.read)
+                    .map(|c| c.commit),
+            );
+            for (c, _) in own {
+                let before = c.was.as_deref().map(|was| (was, Some(c.commit)));
+                names.extend(before.filter(|b| !names.contains(b)));
+            }
+        }
+        let out: Rc<[usize]> = out.into();
+        self.readings
+            .borrow_mut()
+            .insert(node.to_string(), Rc::clone(&out));
+        out
     }
 
-    /// The commits at or after one in `range` that touched `node`, or `None` when none did.
-    fn since_touch(&self, range: &[bool], node: &str) -> Option<Vec<bool>> {
-        let mut stack: Vec<usize> = self
-            .by_path
-            .get(node)?
-            .iter()
-            .copied()
-            .filter(|&c| range[c])
-            .collect();
-        if stack.is_empty() {
-            return None;
+    /// Whether some commit in `range` read `node`.
+    fn read_in(&self, range: &[bool], node: &str) -> bool {
+        self.readings(node).iter().any(|&c| range[c])
+    }
+
+    /// The commits at or after one in `range` that read `node`, or `None` when none did.
+    fn since_reading(&self, range: &[bool], node: &str) -> Option<Vec<bool>> {
+        let readings = self.readings(node);
+        let within: Vec<usize> = readings.iter().copied().filter(|&c| range[c]).collect();
+        (!within.is_empty()).then(|| self.at_or_after(within))
+    }
+
+    /// [`Self::at_or_after`] one commit, kept.
+    fn span(&self, commit: usize) -> Rc<[bool]> {
+        if let Some(known) = self.spans.borrow().get(&commit) {
+            return Rc::clone(known);
         }
+        let span: Rc<[bool]> = self.at_or_after(vec![commit]).into();
+        self.spans.borrow_mut().insert(commit, Rc::clone(&span));
+        span
+    }
+
+    /// The commits in `stack` and every one that descends from them, as a mask over the index.
+    fn at_or_after(&self, mut stack: Vec<usize>) -> Vec<bool> {
         let children = self.children.get_or_init(|| {
             let mut out = vec![Vec::new(); self.parents.len()];
             for (child, parents) in self.parents.iter().enumerate() {
@@ -741,7 +883,7 @@ impl Touched {
                 stack.extend(&children[c]);
             }
         }
-        Some(seen)
+        seen
     }
 }
 
@@ -842,7 +984,7 @@ impl Cites {
     }
 }
 
-/// The nodes resting on one of `citing` and not looked at since it was, each by its shortest
+/// The nodes resting on one of `citing` and not read since it was, each by its shortest
 /// path. `range` is the commits after the version.
 fn owed_dependents(
     cites: &Cites,
@@ -857,10 +999,10 @@ fn owed_dependents(
         if paths.is_empty() {
             continue;
         }
-        let since = touched.since_touch(range, from);
+        let since = touched.since_reading(range, from);
         for path in paths {
             let node = path[path.len() - 1];
-            if since.as_ref().is_some_and(|s| touched.touched(s, node)) {
+            if since.as_ref().is_some_and(|s| touched.read_in(s, node)) {
                 continue;
             }
             match owed.get(node) {
@@ -966,7 +1108,7 @@ pub(crate) fn read<'a>(
                 format!("`{path}` at {}", m.to.get(..8).unwrap_or(&m.to)),
             )
         });
-        // The later of the two events, so a node touched after the last one owes nothing.
+        // The later of the two events, so a node read after the last one owes nothing.
         let Some((at, version)) = digested.into_iter().chain(moved).max_by_key(|(at, _)| *at)
         else {
             continue;
@@ -991,7 +1133,7 @@ pub(crate) fn read<'a>(
         };
         let mut owed: Vec<String> = nodes
             .iter()
-            .filter(|n| !touched.touched(&range, n))
+            .filter(|n| !touched.read_in(&range, n))
             .cloned()
             .collect();
         let dependents = owed_dependents(cites, touched, &range, nodes);

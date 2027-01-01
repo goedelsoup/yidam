@@ -344,7 +344,7 @@ fn a_changed_source_appends_a_second_record() {
 
 /// #1200, end to end. A re-fetch that records a new version names the node that read the
 /// old one — in the report and in the commit it makes — and `due` holds that node until a
-/// commit touches it. The first fetch has nothing to supersede and names nobody.
+/// commit says it was read again. The first fetch has nothing to supersede and names nobody.
 #[test]
 fn a_new_version_names_the_nodes_that_read_the_old_one() {
     const NODE: &str = ".yidam/corpus/record/hydrant-count.yml";
@@ -390,7 +390,7 @@ fn a_new_version_names_the_nodes_that_read_the_old_one() {
     let due = s.run(&["due"]).ok();
     assert!(due.contains(NODE), "due holds the node:\n{due}");
 
-    // A commit to the node discharges it.
+    // A `revise:` of the node discharges it.
     let node = s.root().join(NODE);
     let mut text = std::fs::read_to_string(&node).unwrap();
     text.push_str("properties_note: re-read against the new edition\n");

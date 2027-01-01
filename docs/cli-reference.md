@@ -1060,7 +1060,7 @@ corpus said about itself, never a number in the binary. The reasoning is
 | `catalog` | How long since a source record was retrieved, or whether a pinned read's file changed | `[catalog] ttl_days`, or an entry's own; none for a pinned read | days; changed files |
 | `questions` | How long an owed question has gone unanswered; one marked `unanswerable` is named, not counted | `[due] questions_after` | corpus commits |
 | `phases` | How long a bounded inquiry has been in flight | `[due] phases_after` | days |
-| `superseded` | How long a node has cited a source that changed since it was last committed | `[due] superseded_after` | days |
+| `superseded` | How long a node has cited a source that changed since it was last read | `[due] superseded_after` | days |
 | `asks` | How long an open question to another corpus has stood against a pin that corpus has since moved from | `[due] asks_after` | days, from the re-pin |
 | `coverage` | Members of a declared universe that no instance carries | `[[due.coverage]]` | members |
 | `template` | Releases the origin has cut past the one this pin installs | `[due] template_after` | releases |
@@ -1121,7 +1121,7 @@ lists each node resting on one that cites the source. Each line gives the path b
 ```
 
 `--format json` carries the rows under `dependents`, with the whole `path`. A row stays until the
-node is touched with or after the node it rests on. `--strict` fails until then. The clock
+node is read again with or after the node it rests on. `--strict` fails until then. The clock
 reads `ok` only once both have been looked at. Being listed does not make a node wrong.
 
 **A date a node carries is read against a window** (RFC-0090). A renewal or a filing date is a
@@ -1165,7 +1165,7 @@ The world does not stop moving because nobody committed.
 | `catalog` | `yidam propose`, which already drafts an `open:` against each expired source. A changed pinned read needs a person to re-read the file and move its `commit:` |
 | `questions` | A person. Deciding a question is answered is a resolution event, and Article V confines those to a sangha |
 | `phases` | A person. Settling a phase or abandoning it is not a mechanical consequence of a finding |
-| `superseded` | A person re-reading the source, and a commit to each node it lists. Any commit touching the node counts. A node listed for resting on another needs its commit with or after that one's |
+| `superseded` | A person re-reading the source, and a commit to each node it lists. [An operational verb does not count](configuration.md#due), except `extract:`. A node listed for resting on another needs its commit with or after that one's |
 | `asks` | A person reading the far side at its new pin, then marking the ask `answered` (with `answered_at:`) or moving its `pin:` to the new commit |
 | `coverage` | A person adding an instance for each missing member, or narrowing the universe that lists it |
 | `template` | A person reading the release notes since the pin, then running `mise run yidam-vendor-update` |
@@ -3794,7 +3794,7 @@ after it inherits the new one. A record that says nothing carries nothing forwar
 
 A re-capture with **new bytes** is a new version of the source. Every node citing the entry was
 read against an earlier one. The report and the `refresh:` commit both name them, and `yidam due`
-keeps naming each one until a commit touches it:
+keeps naming each one until it is read again:
 
 ```console
 $ yidam catalog fetch local-registry --location 0

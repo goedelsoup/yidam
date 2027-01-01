@@ -187,7 +187,7 @@ and a pin changes only how it is answered for one kind of source.
 
 **The superseded clock** treats a re-read as a new edition when, and only when, the object
 changed. An edit that moves `commit` from `86ba7d0` to `1d062a6d` supersedes the earlier read if
-the two object ids differ. The nodes that cite the entry and were last touched before that commit
+the two object ids differ. The nodes that cite the entry and were last read before that commit
 are then owed a re-read, by the clock's existing rule. If the ids match, the move supersedes
 nothing. Re-dating a read whose code did not change no longer asks anything of the nodes that
 cite it, and the catalog clock never asked for that re-read in the first place.
@@ -203,13 +203,32 @@ cite it, and the catalog clock never asked for that re-read in the first place.
 > - **Depth: no limit.** Each node is entered once, which ends a cycle. Over the same corpora a
 >   named relationship ran out within three hops, so a limit would shorten nothing and could hide a
 >   conclusion. The text report shows 20, and JSON lists all.
-> - **What discharges a dependent: a commit touching it at or after one that touched the citing node
->   its path starts from**, both after the version. That is this clock's any-touch rule and keeps
->   its weakness: a punctuation fix clears it, and a node that still holds needs an edit saying so.
->   Every node on a chain is measured against the citing node, not the one before it.
+> - **What discharges a dependent: a reading of it at or after a reading of the citing node its path
+>   starts from**, both after the version. A node that still holds needs an edit saying so. What
+>   counts as a reading was any commit touching the node, until the amendment below. Every node on a
+>   chain is measured against the citing node, not the one before it.
 > - **`--strict` fails on one.** It is owed as a citing node is, and only where the corpus asked.
 >
 > The last three were chosen by the implementer for the owner to confirm.
+
+> **Amended 2027-01-01 (#3269, #3075): the commit's verb says whether a node was read.** Any commit
+> touching a node used to discharge it. A `fix:` appending a blank line to every node cleared the
+> whole list, and `yidam rename` cleared the node it moved.
+>
+> - **A commit whose verb is not operational discharges the nodes it changes, and so does
+>   `extract`.** `extract` takes a claim from a source, which is a reading of it. A verb outside the
+>   vocabulary counts, and so does a subject with none. A scope is dropped first, and a revert is
+>   read by the subject it reverts.
+> - **A commit that adds the node counts whatever its verb.** The new version was there to be read.
+> - **Counting epistemic verbs alone was measured and turned down.** On one real corpus it took the
+>   nodes owed from about 345 to about 1,877.
+> - **A rename is followed.** `yidam rename` suggests `migrate:`, so neither the move nor the links
+>   it rewrites is a reading. A reading under the old name still counts. Git follows a rename while
+>   half the file is unchanged, and past that the node reads as added.
+> - **A dependent is held to the same rule**, at both ends.
+>
+> The verb is the author's word. A `revise:` that only moves a comma still discharges the node, and
+> review is where that is caught. Decided by the owner on 2026-12-31.
 
 This is what replaces the hand-written `refresh:`. The person still re-reads, but only when `due`
 names an entry whose code changed. When they do, the nodes that rest on that entry are listed
