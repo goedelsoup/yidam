@@ -242,6 +242,31 @@ fn a_signal_from_an_ignored_file_is_refused_and_says_so() {
     }
 }
 
+/// An ignored class file declares nothing in a block either. Its `type: claim` would put a claim
+/// in the index that every clone, which has no such file, leaves out (#3271).
+#[test]
+fn an_ignored_class_file_declares_no_claim_the_index_counts() {
+    const CLASS: &str = ".yidam/corpus/lead.ont.yml";
+    let c = Corpus::new("");
+    c.put(
+        ".yidam/corpus/lead/paid.yml",
+        "class: lead\nlabel: Paid\nproperties:\n  standing: open\n",
+    );
+    c.yidam(&["regen"]).ok();
+    c.commit("establish: a node whose class has no file");
+    c.put(
+        CLASS,
+        "class: lead\nlabel: Lead\nproperties:\n  - name: standing\n    type: claim\n",
+    );
+    let untracked = c.stale();
+    assert!(
+        untracked.iter().any(|b| b == "corpus-index"),
+        "{untracked:?}"
+    );
+    c.ignore(CLASS);
+    assert_eq!(c.stale(), [""; 0]);
+}
+
 /// A rule does not apply to a file git tracks, and neither does this.
 #[test]
 fn a_tracked_file_that_matches_a_rule_still_counts() {

@@ -66,13 +66,14 @@ pub(crate) fn render_corpus_index(link_prefix: &str, corpus: &Corpus) -> String 
         )
     };
     let mut rows = vec![head.to_string(), rule.to_string()];
+    // Once, and from the corpus's own classes: a class file that git ignores is left out of a
+    // committed block, as its nodes are (#3232), so its `type: claim` is not counted in one
+    // checkout and missing in every clone.
+    let fields = crate::claims::ClaimFields::from_classes(corpus.classes());
     for node in corpus.nodes() {
         let (path, text) = (&node.path, &node.text);
-        // Masked, like every other node-scoped reading: a link that wrote `claim_tag:
-        // "[open]"` is visible to the byte scan and is the edge's claim, not the node's, and
-        // a tag in a finding record's `detail` is nobody's (#2360).
-        let claims =
-            crate::claims::count_in_source(&crate::claims::mask_links_and_records(text)).cell();
+        // The count the JSON form reports and `status` adds up, by the same function (#3271).
+        let claims = crate::claims::node_claims(node, &fields).cell();
         let edges = if with_edges {
             format!(" {} |", crate::claims::count_in_edges(text).cell())
         } else {
