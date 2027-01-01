@@ -130,6 +130,7 @@ mod lint_fix;
 // Runs a workflow step written in POSIX shell.
 #[cfg(unix)]
 mod lint_install_retry;
+mod lint_lost_clock;
 mod lint_resolve;
 mod lint_warn_baseline;
 mod mcp_act_tier;

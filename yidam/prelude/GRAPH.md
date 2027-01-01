@@ -648,6 +648,7 @@ entry stands:
 
 ```yaml
 expire_after: 200        # corpus-touching commits an entry may survive
+expire_record: baseline-expiry   # the decision record that argues it, and states the same number
 violations:
   dangling-edge:
     - node: .yidam/corpus/concept/tailwater.yml
@@ -656,9 +657,10 @@ violations:
 ```
 
 Past that, the entry stops forgiving and the violation gates again. **Blessing does not reset
-the clock** — `since` is carried forward. The two ways out of an expired entry are to fix the
-finding, or to raise `expire_after` and say in the commit message why this corpus needs longer
-than it said it did. [why](GRAPH.evidence.md#baseline-expiry)
+the clock** — `since` is carried forward, unless it names no commit in this history. The two ways
+out of an expired entry are to fix the finding, or to raise `expire_after` here and in its record,
+which says why this corpus needs longer. A number with no record fails.
+[why](GRAPH.evidence.md#baseline-expiry)
 
 Absent, entries never expire, which is where every baseline starts.
 

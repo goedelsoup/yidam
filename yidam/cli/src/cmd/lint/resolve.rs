@@ -17,6 +17,10 @@
 //! merge may run where the vault cache is empty, and no run there can say whether a baselined
 //! drift still occurs (#3354).
 //!
+//! **No clock is started here.** A `since` that names no commit in the merge's history gives way
+//! to one that does, and otherwise stays as it was written. `lint` names it, and a blessing is
+//! what starts it again (#3270).
+//!
 //! **What a person wrote is not chosen between.** Two notes are both kept. Where the sides
 //! differ on `expire_after`, `expire_record` or the argument block, only that stays in
 //! conflict, over entries already merged.
@@ -29,6 +33,7 @@ use anyhow::{bail, Context, Result};
 
 use super::baseline::{self, Baseline, Entry, RELATIVE};
 use super::model::{Check, Undecided};
+use super::unread;
 use crate::conflict;
 use crate::git::Git;
 
@@ -166,6 +171,7 @@ impl Pair {
         true
     }
 
+    /// The one entry the two sides make, with the earlier of their clocks.
     fn merged(&self, detail: Option<&str>, older: &impl Fn(&str, &str) -> bool) -> Entry {
         let since = |e: &Option<Entry>| e.as_ref().and_then(|e| e.since.clone());
         let note = |e: &Option<Entry>| e.as_ref().and_then(|e| e.note.clone());
@@ -277,11 +283,16 @@ impl Merged {
 
 /// Merge the sides' entries against the run in `checks`.
 ///
-/// `older(a, b)` is whether commit `a` is the earlier of the two. `unasked` is what it is to
-/// [`Baseline::blessed`]: checks this run has no news about.
+/// `older(a, b)` is whether commit `a` is the earlier of the two. `corpus_commits` and `unasked`
+/// are what they are to [`Baseline::blessed`]: the clock entries are aged on, and the checks this
+/// run has no news about.
+///
+/// A finding takes the entry that [`baseline::pair`] would give it from the merged file: one that
+/// quotes it, and else the oldest on its node.
 pub(super) fn merge(
     sides: &Sides,
     checks: &[Check],
+    corpus_commits: &[String],
     unasked: &[&str],
     older: impl Fn(&str, &str) -> bool,
 ) -> Merged {
@@ -309,6 +320,9 @@ pub(super) fn merge(
             .collect();
 
         let mut waiting = pairs(ours, theirs, false);
+        baseline::oldest_first(&mut waiting, |p| {
+            baseline::age(&p.merged(None, &older), corpus_commits)
+        });
         // With the message its violation has now, or none where it was not decided.
         let mut kept: Vec<(Pair, Option<&str>)> = Vec::new();
         let mut unmatched: Vec<(&str, &str)> = Vec::new();
@@ -491,9 +505,26 @@ fn older(root: &Path, a: &str, b: &str) -> bool {
 
 /// Write the merge and say what became of it. `Err` where a person still has to choose.
 pub(super) fn write(root: &Path, sides: &Sides, checks: &[Check]) -> Result<String> {
-    let merged = merge(sides, checks, &super::unasked(checks), |a, b| {
-        older(root, a, b)
-    });
+    let corpus_commits = unread::asked(root, super::history::read_corpus_commits(root))
+        .with_context(|| {
+            format!("{RELATIVE} was left as it was: git could not be asked how old its entries are")
+        })?;
+    let staged = sides.staged.iter().flat_map(|(a, b)| [a, b]);
+    let held = [&sides.ours, &sides.theirs].into_iter().chain(staged);
+    let lost = baseline::lost_clocks(root, held, &corpus_commits);
+    let merged = merge(
+        sides,
+        checks,
+        &corpus_commits,
+        &super::unasked(checks),
+        // The clock of one that is gone cannot be read, so it is never the earlier. This clone can
+        // still hold such a commit, which a rebase here leaves behind.
+        |a, b| match (lost.contains(a), lost.contains(b)) {
+            (false, true) => true,
+            (true, false) => false,
+            _ => older(root, a, b),
+        },
+    );
     let (text, left) = render(sides, &merged)?;
     crate::whole_file::write_whole(&baseline::path(root), &text)
         .with_context(|| format!("writing {RELATIVE}"))?;

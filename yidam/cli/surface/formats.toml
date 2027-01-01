@@ -372,7 +372,7 @@ sources = [
 
 [[elsewhere]]
 why = "The file is gone before the command ends."
-sources = ["src/cmd/lint/attest.rs", "src/worktree.rs"]
+sources = ["src/cmd/lint/attest.rs", "src/staged.rs", "src/worktree.rs"]
 
 [[elsewhere]]
 why = "The file is one secret, with no fields."

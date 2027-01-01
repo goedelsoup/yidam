@@ -15,8 +15,8 @@
   "operational": 1,
   "entries": [
     {
-      "hash": "ddeb411e27cb3538707b1eb12268f0717aac70e5",
-      "short": "ddeb411e",
+      "hash": "65cb8166a51c557d679d55bae3bf99247c59c8c6",
+      "short": "65cb8166",
       "kind": "operational",
       "verb": "regen",
       "subject": "regen: REGEN blocks refreshed",

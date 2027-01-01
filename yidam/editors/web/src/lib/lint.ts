@@ -155,7 +155,8 @@ export function gateVerdict(gate: NonNullable<LintReport['gate']>): {
         detail:
           `out of time after ${e.commits} commit(s) — nothing introduced it, and blessing ` +
           'will not clear it, because the entry\u2019s recorded commit is carried forward ' +
-          'rather than restamped. Fix the finding, or raise expire_after in the baseline.',
+          'rather than restamped. Fix the finding, or raise expire_after in the baseline and ' +
+          'in the decision record it names.',
       })),
       ...stale.map((e): GateCause => ({
         kind: 'stale',

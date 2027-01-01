@@ -371,6 +371,16 @@ fn an_unargued_expiry_blocks_as_lint_fails_it() {
     assert!(b.detail.contains("no-such-decision"), "{}", b.detail);
     assert!(r.next.iter().any(|a| a.act == "yidam lint"));
     assert!(!read_cycle(root, true, today()).unwrap().passed);
+
+    // A number with no record named fails `lint` too, and its remedy is to write one (#3356).
+    std::fs::write(crate::cmd::lint::baseline::path(root), "expire_after: 5\n").unwrap();
+    let r = read(root);
+    let rows = r.blocked.iter().filter(|b| b.check == "expire_record");
+    let [b] = rows.collect::<Vec<_>>()[..] else {
+        panic!("one block for the expiry: {:?}", r.blocked)
+    };
+    assert!(b.detail.starts_with("no decision record"), "{}", b.detail);
+    assert!(b.remedy.contains("write a decision record"), "{}", b.remedy);
 }
 
 /// **A baseline that does not parse blocks, and is not read as an empty one.** `yidam lint`

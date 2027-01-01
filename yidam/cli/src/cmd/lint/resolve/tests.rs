@@ -34,8 +34,12 @@ fn sides(ours: &[Entry], theirs: &[Entry]) -> Sides {
 }
 
 /// Commits are named by their age here: `1` came before `2`.
+fn commits() -> Vec<String> {
+    (1..=5).map(|n| n.to_string()).collect()
+}
+
 fn merged(sides: &Sides, found: &[(&str, &str)]) -> (Vec<Entry>, Vec<(String, String)>) {
-    let mut m = merge(sides, &[check("c", found)], &[], |a, b| a < b);
+    let mut m = merge(sides, &[check("c", found)], &commits(), &[], |a, b| a < b);
     (m.violations.remove("c").unwrap_or_default(), m.dropped)
 }
 
@@ -154,7 +158,7 @@ fn an_unasked_check_keeps_what_neither_side_removed() {
     );
     let mut s = sides(&[a.clone(), held.clone()], std::slice::from_ref(&b));
     let run = |s: &Sides| {
-        let mut m = merge(s, &[], &["c"], |a, b| a < b);
+        let mut m = merge(s, &[], &commits(), &["c"], |a, b| a < b);
         (m.violations.remove("c").unwrap_or_default(), m.dropped)
     };
     assert_eq!(run(&s), (vec![a.clone(), b.clone(), held.clone()], vec![]));
@@ -181,7 +185,7 @@ fn an_undecided_entry_is_kept_unless_a_side_removed_it() {
     };
     let run = |s: &Sides, found: &[(&str, &str)]| {
         let ran = check("c", found).leaving(vec![undecided.clone()]);
-        let mut m = merge(s, &[ran], &[], |a, b| a < b);
+        let mut m = merge(s, &[ran], &commits(), &[], |a, b| a < b);
         (m.violations.remove("c").unwrap_or_default(), m.dropped)
     };
     let gone = || vec![("c".to_string(), "n".to_string())];
@@ -241,5 +245,69 @@ fn the_older_commit_is_the_ancestor_then_the_earlier_date() {
     for (first, second) in [(&*parent, &*child), (&*child, &*cousin), (&*cousin, gone)] {
         assert!(older(root, first, second), "{first} {second}");
         assert!(!older(root, second, first), "{second} {first}");
+    }
+}
+
+/// Every order of `of`.
+fn orders(of: &[Entry]) -> Vec<Vec<Entry>> {
+    if of.len() < 2 {
+        return vec![of.to_vec()];
+    }
+    let mut out = Vec::new();
+    for at in 0..of.len() {
+        let mut rest = of.to_vec();
+        let first = rest.remove(at);
+        for mut tail in orders(&rest) {
+            tail.insert(0, first.clone());
+            out.push(tail);
+        }
+    }
+    out
+}
+
+/// A reworded finding takes the entry here that the gate gives it, the oldest on its node and not
+/// the first in the file (#2891). Both sides hold the same entries, so the merge has nothing to
+/// add to what a blessing of either would leave.
+#[test]
+fn a_reworded_finding_takes_the_entry_the_gate_gives_it() {
+    let held = [
+        entry("n", "a", "3", "of a"),
+        entry("n", "b", "1", "of b"),
+        entry("n", "c", "rebased-away", "of c"),
+        entry("n", "d", "", "of d"),
+    ];
+    for entries in orders(&held) {
+        for found in [
+            &["reworded"][..],
+            &["reworded", "b"],
+            &["reworded", "a"],
+            &["one", "two"],
+            &["one", "two", "three"],
+        ] {
+            let found: Vec<(&str, &str)> = found.iter().map(|d| ("n", *d)).collect();
+            let no_one = Default::default();
+            let previous = baseline("c", &entries);
+            let gate =
+                Baseline::blessed(&[check("c", &found)], &previous, &commits(), &no_one, &[]);
+            // A blessing starts the clock of the one with none, and a merge starts no clock.
+            let said = |entries: &[Entry]| {
+                let mut said: Vec<_> = entries
+                    .iter()
+                    .map(|e| (e.detail.clone(), e.note.clone()))
+                    .collect();
+                said.sort();
+                said
+            };
+            let (kept, _) = merged(&sides(&entries, &entries), &found);
+            assert_eq!(
+                said(&kept),
+                said(gate.entries("c")),
+                "{entries:?} {found:?}"
+            );
+            for e in kept {
+                let own = held.iter().find(|h| h.note == e.note).unwrap();
+                assert_eq!(e.since, own.since);
+            }
+        }
     }
 }

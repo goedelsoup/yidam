@@ -501,8 +501,11 @@ that matters, because the question is asked before adopting rather than after.
 `since` is carried forward so that re-running `--bless` records new debt without forgiving old
 debt a second time.
 
-Raising `expire_after` and saying in the commit message why this corpus needs longer than it said
-it did puts that argument in the repository, in a diff somebody reviews.
+A `since` that names no commit in this history has no age, so its entry would never expire. A squash
+or a rebase leaves one. `lint` names those entries, and `--bless` starts their clock again.
+
+Raising `expire_after` in the decision record as well as in the baseline puts the argument for it in
+a file somebody reviews and a reader can find.
 
 ## two-clocks
 

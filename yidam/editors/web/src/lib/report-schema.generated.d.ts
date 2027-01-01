@@ -191,11 +191,22 @@ export interface YidamReportEnvelope {
       commits: number;
     }[];
     /**
+     * Entries still in force whose `since` names no commit in this history, after a squash or a rebase (#3270). They never expire, and `lint --bless` starts their clock again. They fail nothing, so `passed` can be true beside them. Absent when there are none, and in a shallow clone, which cannot say.
+     */
+    lost_baseline_clocks?: {
+      check: string;
+      node: string;
+      /**
+       * The `since` as the baseline has it.
+       */
+      since: string;
+    }[];
+    /**
      * `lint`: this corpus's `[lint] escalate_after`, the corpus-touching commits a dated finding may hold before it escalates to an error. Absent when `.yidam/config.toml` sets none, which is the state where nothing escalates. Each finding's own `severity` still says whether it escalated; this names the number that decided it (RFC-0028 Erratum 9, #1584).
      */
     escalate_after?: number;
     /**
-     * Whether the decision record the baseline names in `expire_record` argues its `expire_after` (RFC-0066 §5.2). Absent when the baseline declares neither. `disagrees` and `not_held` fail the gate; `unargued` is a warning for one minor release.
+     * Whether the decision record the baseline names in `expire_record` argues its `expire_after` (RFC-0066 §5.2). Absent when the baseline declares neither. Every state but `argued` fails the gate. `unargued`, a number with no record, was a warning before `cli/v0.40.0` (#3356).
      */
     expiry_record?: {
       state: "argued" | "unargued" | "disagrees" | "not_held";

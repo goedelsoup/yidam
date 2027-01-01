@@ -265,6 +265,25 @@ its notes, and accepts anything the merge itself broke. If you already took a si
 The entries are merged already. Keep one version, delete the markers, and run `yidam lint`.
 [`lint`](cli-reference.md#checks-and-gates) has the full rule.
 
+## The lint baseline's expiry has no record
+
+**`no decision record argues the baseline's expire_after`.** `.yidam/lint-baseline.yml` sets
+`expire_after` and no `expire_record`. This fails the gate from `cli/v0.40.0`. Write a decision record
+that states the same number, and name it in the baseline.
+[The lint baseline](configuration.md#yidamlint-baselineyml) shows both files.
+
+## A baseline entry's `since` is gone
+
+**`have a since that names no commit in this history`.** The history was squashed, rebased or copied
+without that commit. The entry has no age, so it never expires. The gate does not fail on it. Start
+its clock again at the newest corpus commit:
+
+```sh
+yidam lint --bless
+```
+
+A blessing also accepts every finding the run reports, so read those first.
+
 ## A REGEN block names a command no generator writes
 
 **`1 REGEN block(s) name a command no generator writes`.** No generator writes that block, so

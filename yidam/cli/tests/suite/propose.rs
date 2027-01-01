@@ -1388,26 +1388,36 @@ fn accept_reads_what_the_expiry_record_says() {
         run.stdout
     );
 
-    let record = |n: usize| {
-        let dir = root.join(".yidam/decisions");
-        std::fs::create_dir_all(&dir).unwrap();
-        std::fs::write(
-            dir.join("clock.yml"),
-            format!("id: clock\nsummary: Fifty.\nrationale: Enough.\nexpire_after: {n}\n"),
-        )
-        .unwrap();
-    };
-    record(50);
+    clock_record(root, 50);
     commit(root, "decide: fifty commits");
     let run = accepted(root, &hand_drafted(root, "again", remark));
     assert!(run.stdout.contains("The gate passes"), "{}", run.stdout);
 
-    let raised = hand_drafted(root, "raised", |_| record(60));
+    let raised = hand_drafted(root, "raised", |root| clock_record(root, 60));
     let before = state(root);
     let run = propose(root, &["accept", &raised]);
     run.refuted();
     assert!(run.stderr.contains("clock states 60"), "{}", run.stderr);
     assert_eq!(state(root), before);
+
+    // A number with no record at all (#3356).
+    let text = std::fs::read_to_string(&baseline).unwrap();
+    let unargued = text.replacen("expire_record: clock\n", "", 1);
+    assert_ne!(unargued, text);
+    let unnamed = hand_drafted(root, "unnamed", |_| {
+        std::fs::write(&baseline, &unargued).unwrap();
+    });
+    let before = state(root);
+    let run = propose(root, &["accept", &unnamed]);
+    run.refuted();
+    let said = "no decision record argues the baseline's expire_after 50";
+    assert!(run.stderr.contains(said), "{}", run.stderr);
+    assert_eq!(state(root), before);
+
+    std::fs::write(&baseline, &unargued).unwrap();
+    commit(root, "decide: a number nobody argues");
+    let run = accepted(root, &hand_drafted(root, "more", remark));
+    assert!(run.stdout.contains(said), "{}", run.stdout);
 }
 
 /// The orphan was a warning, and this commit is the one that ages it into a failure. Any commit
@@ -1571,14 +1581,26 @@ fn one_expired() -> tempfile::TempDir {
     dir
 }
 
-/// Set the baseline's `expire_after`.
+/// Set the baseline's `expire_after`, argued by a record as `lint` requires (#3356).
 fn expire_after(root: &Path, commits: usize) {
     let path = root.join(".yidam/lint-baseline.yml");
     let text = std::fs::read_to_string(&path).unwrap();
-    let clock = format!("\nexpire_after: {commits}\nviolations:");
+    let clock = format!("\nexpire_after: {commits}\nexpire_record: clock\nviolations:");
     let set = text.replacen("\nviolations:", &clock, 1);
     assert_ne!(set, text);
     std::fs::write(path, set).unwrap();
+    clock_record(root, commits);
+}
+
+/// The decision record `clock`, which argues an `expire_after` of `commits`.
+fn clock_record(root: &Path, commits: usize) {
+    let dir = root.join(".yidam/decisions");
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(
+        dir.join("clock.yml"),
+        format!("id: clock\nsummary: A limit.\nrationale: Enough.\nexpire_after: {commits}\n"),
+    )
+    .unwrap();
 }
 
 /// The question is about the finding that fails the gate, and not about one of its check on the

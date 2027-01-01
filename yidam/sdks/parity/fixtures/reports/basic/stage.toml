@@ -108,6 +108,7 @@ content = '''
 # Hand-written, not blessed: see `stage.toml`, which writes this file and resolves the
 # `since` below to a real commit in this repository's history.
 expire_after: 2
+expire_record: baseline-expiry
 violations:
   dangling-edge:
     - node: .yidam/corpus/concept/low-flow.yml
@@ -119,6 +120,17 @@ violations:
   unknown-class:
     - node: .yidam/corpus/concept/mixing-zone.yml
       detail: "class `mixing-zone` is not declared by the ontology"
+'''
+
+# The record that argues the number above. Without it the gate would fail for a fourth reason,
+# which `upgrade_offers.rs` in the CLI's suite holds on a corpus of its own (#3356).
+[[commits.write]]
+file = ".yidam/decisions/baseline-expiry.yml"
+content = '''
+id: baseline-expiry
+summary: A baselined finding may stand for two commits that touch the corpus.
+rationale: This history has three, so one entry is out of time and the rest of the fixture is not.
+expire_after: 2
 '''
 
 # A domain crate, so `check-diff` has code to read and the golden pins something other than

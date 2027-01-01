@@ -317,6 +317,11 @@ record without it does not fail to parse.
 | `expire_after` with no `expire_record` | The number is honoured. One line under the ratchet result says no record argues the expiry. This line is a **warning for one minor release** and a ratchet failure after that (Migration). |
 | `expire_record` naming a record that is not held | The ratchet fails and names the record. This is the rule for a stale entry: a baseline that disagrees with the repository fails. |
 
+> **Amended 2027-01-01 ([#3356](https://github.com/rigpai/yidam/issues/3356)): the warning period is
+> over.** From `cli/v0.40.0`, `expire_after` with no `expire_record` fails the ratchet. It was warned
+> about from `cli/v0.27.0`, which is longer than the one minor release written here. The line names the
+> state and says how to write the record. This settles the first item under *Unresolved*.
+
 The record carries the number, so a raise cannot be made in the baseline alone. If only
 `expire_after` changes, the baseline and its record disagree and the ratchet fails. The raise
 has to change the record too, or name a new record, so the argument lands in a reviewed file
@@ -330,6 +335,15 @@ rather than a commit message.
   `expire_record`.
 
 The lines about `--bless` not restamping `since` are kept.
+
+> **Amended 2027-01-01 ([#3270](https://github.com/rigpai/yidam/issues/3270),
+> [#2891](https://github.com/rigpai/yidam/issues/2891)): two entries do get a new `since`.** A blessing
+> stamps an entry that has none, and one whose `since` names no commit in this history. Neither has an
+> age, so neither could ever expire. `lint` names the second kind until they are blessed, and the gate
+> does not fail on them. An entry whose clock can be read keeps its `since`.
+>
+> §5.1 says a `note` is matched by check and node. It follows its entry. Where one node has several,
+> equal messages pair first and the rest pair the oldest entry first. `lint --resolve` uses that rule too.
 
 ## What this does not do
 
