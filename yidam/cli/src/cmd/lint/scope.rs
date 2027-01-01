@@ -1395,6 +1395,8 @@ pub(crate) fn checks(audits: &[ScopeAudit]) -> Checks {
 
 #[cfg(test)]
 mod tests {
+    mod conformance;
+
     use super::*;
 
     // ── the pure readings ─────────────────────────────────────────────────────

@@ -96,6 +96,40 @@ For these inputs the runner checks that neither reaches a local instance
 or creates a cycle. It does not equate their path spellings or require
 agreement about the separate `dangling-edge` finding.
 
+## Resolution settlements
+
+[ResolutionFixtures.lean](../spec/ResolutionFixtures.lean) supplies parent,
+elector and result trees. Lean computes which nodes and triples are absent
+from every parent and whether a participating tip holds each introduction.
+In [resolutions.json](resolutions.json), each introduction gives a subject,
+either `null` or a relationship and target, and a held flag. The separate
+`accepted` verdict comes from `GraphScope`. A named unresolved question can
+pass without a witness. Its outgoing edges still need one.
+
+The [Rust test](../../cli/src/cmd/lint/scope/tests/conformance.rs) commits
+the trees on separate branches, records the actual tip hashes and settles
+the result and record together. It compares the full list of introductions,
+including held flags, and the scope verdict. An unverifiable audit fails the
+test. For merges and named questions it repeats the comparison after replacing
+the record and again after deleting it in a later commit.
+
+Lean receives explicit moves for the single-parent rename examples.
+`projected_links` checks the two endpoint substitutions and a collision.
+Git sees only the files and must detect the moves. The examples do not
+establish a similarity threshold. They supply the question mapping and
+exercise structural scope only. They cannot decide tensions from prose,
+compare claim standing or establish full admissibility.
+
+Edit `cases` in the Lean source. From `yidam/sdks/spec`, regenerate with
+
+```sh
+lake build Yidam
+lake env lean --run ResolutionFixtures.lean write
+```
+
+From the repository root, `mise run verify` checks freshness byte for byte.
+Run `mise run test-cli git_settlements_match_lean` to replay the histories.
+
 ## Parity surface
 
 | Function | Contract |

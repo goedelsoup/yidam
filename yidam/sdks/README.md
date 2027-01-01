@@ -51,10 +51,12 @@ yidam/sdks/
     Events.lean           ← exploratory node events and provenance
     Projection.lean       ← insertion, composition and rename proofs
     Resolution.lean       ← collective resolution and checked examples
+    ResolutionFixtures.lean ← evaluate structural scope for Git settlements
     lakefile.lean         ← the Lake package `lake build Yidam` compiles
     lean-toolchain        ← elan's pin, and the only one
   parity/                 ← cross-language fixtures
     dafny.json            ← outputs of spec/fixtures.py for the SDKs and CLI
+    resolutions.json      ← settlement trees and Lean expectations
     check_links.py        ← compare graph, lint and rename results with Dafny
     fixtures/             ← one directory per function, one TOML file per case
     mcp/                  ← the MCP tool contract (see parity/mcp/README.md)
@@ -541,6 +543,14 @@ whose targets used to dangle. Lean does not infer moves from Git similarity,
 read position files, reconstruct settlement history or model missing evidence.
 These proofs describe the membership rule on supplied inputs. They do not
 verify the Rust implementation.
+
+[Executable settlement examples](parity/README.md#resolution-settlements)
+compare the CLI audit with Lean on temporary Git histories. For grounded
+positions, `scope_iff_inherited_or_witnessed` splits Article V into
+`GraphScope` and `ClaimsWithinScope`. The examples evaluate only `GraphScope`.
+Its `CompleteWitness` requires the edge and both endpoints at one tip.
+Even when a tip contains a dangling link and grounding fails, we can
+still evaluate that structural check directly.
 
 #### Corpus laws and extensions
 

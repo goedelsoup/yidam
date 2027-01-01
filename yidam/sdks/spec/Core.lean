@@ -1,6 +1,7 @@
 import Events
 import Projection
 import Resolution
+import ResolutionFixtures
 
 -- Yidam core: type-theoretic corpus and resolution model.
 --
