@@ -72,7 +72,7 @@ const report = cycle && cycle.ok ? cycle.result : null
     report && (
       <>
         <section>
-          <h2>cycle</h2>
+          <h2 class="ds-heading">cycle</h2>
           <p class="rationale">
             {report.due === 0 ? 'Nothing owed.' : `${report.due} owed.`} Being owed is not
             being broken — the report's own rule, and this page renders it as one.
@@ -144,7 +144,7 @@ const report = cycle && cycle.ok ? cycle.result : null
         </section>
 
         <section>
-          <h2>propose</h2>
+          <h2 class="ds-heading">propose</h2>
           <p class="rationale">
             Draft the commits this corpus's own findings license, onto a{' '}
             <code>propose/&lt;head&gt;</code> branch. Three verbs and no others — <code>open</code>,{' '}

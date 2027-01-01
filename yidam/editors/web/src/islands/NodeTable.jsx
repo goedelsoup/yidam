@@ -64,7 +64,6 @@ export function NodeTable({ nodes }) {
           value={query}
           onChange={(event) => setQuery(event.target.value)}
           placeholder="node, label or class"
-          size="sm"
           // The count is the helper text, so a filter that is hiding rows says so in the
           // place a person is already looking. An empty table and a filtered-to-nothing
           // table are the same picture otherwise — the mistake this surface keeps finding.
@@ -81,36 +80,40 @@ export function NodeTable({ nodes }) {
           No node matches <code>{query.trim()}</code>. The corpus has {nodes.length}.
         </p>
       ) : (
-        <table className="corpus">
+        <table className="corpus nodes" aria-label="Corpus nodes">
           <thead>
             <tr>
-              <th>Node</th>
-              <th>Class</th>
-              <th>Edges</th>
+              <th scope="col">Node</th>
+              <th scope="col">Class</th>
+              <th scope="col">Edges</th>
             </tr>
           </thead>
           <tbody>
             {shown.map((node) => (
               <tr key={node.node}>
                 <td>
-                  <a href={nodeHref(node.node)}>
+                  <a className="node-link" href={nodeHref(node.node)}>
+                    {node.label && <span className="node-title">{node.label}</span>}
                     <code>{node.node}</code>
                   </a>
-                  {node.label && <div className="node-label">{node.label}</div>}
                 </td>
-                <td>{node.class ?? '—'}</td>
-                <td>
-                  <ul className="edges">
-                    {(node.links ?? []).map((link, index) => (
-                      <li
-                        key={`${link.relationship}:${link.target}:${index}`}
-                        className={link.exists === false ? 'dangling' : undefined}
-                      >
-                        <span className="relationship">{link.relationship}</span>{' '}
-                        <code>{link.resolved || link.target}</code>
-                      </li>
-                    ))}
-                  </ul>
+                <td data-label="Class">{node.class ?? '—'}</td>
+                <td data-label="Edges">
+                  {node.links?.length ? (
+                    <ul className="edges">
+                      {node.links.map((link, index) => (
+                        <li
+                          key={`${link.relationship}:${link.target}:${index}`}
+                          className={link.exists === false ? 'dangling' : undefined}
+                        >
+                          <span className="relationship">{link.relationship}</span>{' '}
+                          <code>{link.resolved || link.target}</code>
+                        </li>
+                      ))}
+                    </ul>
+                  ) : (
+                    <span className="node-empty">—</span>
+                  )}
                 </td>
               </tr>
             ))}

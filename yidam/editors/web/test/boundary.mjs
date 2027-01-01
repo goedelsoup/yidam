@@ -45,7 +45,7 @@ const BIN = path.join(pkg, 'bin')
 const BUILD_TIME_ALLOWED = path.resolve(pkg, '..', '..', 'design')
 
 /**
- * What may be imported from there: the stylesheet, and the component entry point.
+ * What may be imported from there: stylesheets, the component entry point and shell artwork.
  *
  * This was `.css` alone until #606's hydration spike, on the argument that "a JavaScript
  * module from there would be a shared runtime this package has not argued for". The spike is
@@ -68,6 +68,12 @@ const BUILD_TIME_ALLOWED = path.resolve(pkg, '..', '..', 'design')
  */
 const DESIGN_ENTRY = path.join(BUILD_TIME_ALLOWED, 'index.js')
 
+const SHELL_ARTWORK = new Set(
+  ['favicon.svg', 'logo.svg', 'logo-dark.svg'].map((file) =>
+    path.join(BUILD_TIME_ALLOWED, 'assets', file + '?url'),
+  ),
+)
+
 /** Every source file under a directory, discovered rather than listed. */
 function sources(dir = SRC, found = []) {
   for (const entry of readdirSync(dir)) {
@@ -75,9 +81,7 @@ function sources(dir = SRC, found = []) {
     if (statSync(full).isDirectory()) {
       sources(full, found)
     } else if (/\.(ts|tsx|js|jsx|astro|mjs|css)$/.test(entry)) {
-      // `.css` too, and not as an afterthought: the one import in this package that leaves
-      // the package root is `app.css`'s `@import` of the design system, so a scan that read
-      // only JavaScript would be a scan that never saw the case the rule is about.
+      // Include the design system @import in app.css alongside the JavaScript imports.
       found.push(full)
     }
   }
@@ -181,10 +185,11 @@ test('src/ escapes the package root only for the design system', () => {
           'yidam/design/. Only the design system may be reached at build time.',
       )
       assert.ok(
-        spec.endsWith('.css') || resolved === DESIGN_ENTRY,
-        `${rel} imports ${spec} from yidam/design/. Only its stylesheets and its ` +
-          '`index.js` entry point — never `components/<group>/**`, which the design ' +
-          "system's own adherence lint has forbidden since before it had a consumer.",
+        spec.endsWith('.css') ||
+          resolved === DESIGN_ENTRY ||
+          (rel === path.join('src', 'layouts', 'Shell.astro') && SHELL_ARTWORK.has(resolved)),
+        `${rel} imports ${spec} from yidam/design/. Only stylesheets, the index.js entry ` +
+          'point and the shell’s logo and favicon URLs are allowed.',
       )
     }
   }

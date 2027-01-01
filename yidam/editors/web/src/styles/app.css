@@ -14,109 +14,211 @@
  * already inlined this by the time either exists.
  *
  * Every colour below is a `var(--…)` and none is a literal. That keeps this surface inside
- * the gate's scope whichever way #611 is decided — the scan's extension list is `css`,
- * `astro`, `jsx`, and `tsx` is not on it.
+ * the design token gate and lets each theme supply its own palette.
  */
 
 @import "../../../../design/tokens.css";
 
-body {
-  margin: 0;
-  font-family: var(--font-ui);
-  color: var(--text-primary);
+body.ds-page {
+  margin-block: 0;
+  overflow-wrap: anywhere;
   background: var(--surface-base);
   line-height: var(--leading-normal);
 }
 
 code {
-  font-family: var(--font-mono);
+  font: var(--text-sm)/var(--leading-normal) var(--font-mono);
 }
 
-main {
-  max-width: 68rem;
-  margin: 0 auto;
-  padding: 1.5rem 1.25rem 4rem;
-}
-
-.shell-header {
-  border-bottom: 1px solid var(--border-ui-subtle);
+.skip-link {
+  position: absolute;
+  top: var(--space-2);
+  left: var(--page-gutter);
+  padding: var(--space-inset-sm);
   background: var(--surface-raised);
-  padding: 0.75rem 1.25rem;
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.75rem 1.5rem;
-  align-items: baseline;
-  justify-content: space-between;
+  color: var(--text-primary);
+  transform: translateY(-150%);
+}
+
+.skip-link:focus { transform: none; }
+
+.shell-header .ds-masthead {
+  margin-bottom: var(--space-3);
 }
 
 .shell-header nav {
   display: flex;
-  gap: 1rem;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1) var(--space-5);
 }
 
-.shell-header a {
-  color: var(--text-primary);
+.shell-header nav a {
+  padding-block: var(--space-2);
+  color: var(--text-secondary);
   text-decoration: none;
-  border-bottom: 1px solid transparent;
+  border-bottom: var(--border-thick) solid transparent;
 }
 
-.shell-header a:hover,
-.shell-header a:focus-visible {
+.shell-header nav a:is(:hover, :focus-visible, [aria-current]) {
+  color: var(--text-primary);
   border-bottom-color: var(--border-accent);
 }
 
-/* Which corpus, and which binary answered for it. On every page rather than on a settings
- * screen, because a person whose editor disagrees with CI needs this string more than they
- * need any page behind it. */
+.shell-header nav a[aria-current] {
+  font-weight: var(--weight-semibold);
+  border-bottom-color: var(--text-accent);
+}
+
+/* Keep the whole path and the binary's resolution reason available at every width. */
 .shell-provenance {
-  margin: 0;
-  font-size: var(--text-sm);
-  color: var(--text-secondary);
   display: flex;
-  gap: 0.75rem;
   flex-wrap: wrap;
-}
-
-.shell-binary {
-  white-space: nowrap;
-}
-
-/* Degrading loudly is the contract, so the degraded state is loud. Open-question colours,
- * because that is what an unanswered handshake is. */
-.shell-unavailable {
+  justify-content: space-between;
+  gap: var(--space-1) var(--stack-gap);
   margin: 0;
-  padding: 0.75rem 1.25rem;
+  color: var(--text-secondary);
+  font-size: var(--reference-size);
+}
+
+.shell-provenance code { font-size: inherit; }
+
+.shell-unavailable {
+  margin: var(--stack-gap) 0 0;
+  padding: var(--space-inset-sm);
   background: var(--status-open-bg);
   color: var(--status-open-fg);
-  border-bottom: 1px solid var(--status-open-border);
+  border: var(--border-thin) solid var(--status-open-border);
+  border-radius: var(--radius-md);
+}
+
+main { margin-top: var(--section-gap); }
+main .ds-title { margin-bottom: var(--space-5); }
+main .ds-title:has(+ .node-id) { margin-bottom: var(--node-heading-gap); }
+main section + section { margin-top: var(--section-gap); }
+main .ds-heading { margin-bottom: var(--node-gap); }
+
+main h3 {
+  margin: var(--space-5) 0 var(--space-2);
+  font: var(--weight-semibold) var(--text-base)/var(--leading-snug) var(--font-ui);
+}
+
+main h3 code {
+  font-size: var(--reference-size);
+  font-weight: var(--weight-regular);
+  color: var(--text-secondary);
 }
 
 .status-grid {
   display: grid;
-  grid-template-columns: max-content 1fr;
-  gap: 0.35rem 1.25rem;
+  grid-template-columns: fit-content(38%) minmax(0, 1fr);
+  gap: var(--space-2) var(--space-6);
   margin: 0;
+  font-variant-numeric: tabular-nums;
 }
 
-.status-grid dt {
-  color: var(--text-secondary);
-}
-
-.status-grid dd {
-  margin: 0;
-}
+.status-grid dt { color: var(--text-secondary); }
+.status-grid dd { margin: 0; }
 
 table.corpus {
   width: 100%;
   border-collapse: collapse;
+  font-size: var(--text-sm);
 }
 
-table.corpus th,
-table.corpus td {
-  text-align: left;
+.corpus :is(th, td) {
+  text-align: start;
   vertical-align: top;
-  padding: 0.5rem 0.75rem 0.5rem 0;
-  border-bottom: 1px solid var(--border-ui-subtle);
+  padding: var(--node-gap) var(--space-4) var(--node-gap) 0;
+  border-bottom: var(--border-thin) solid var(--border-ui);
+}
+
+.corpus :is(th, td):last-child { padding-inline-end: 0; }
+.corpus th {
+  color: var(--text-secondary);
+  font-weight: var(--weight-medium);
+  border-bottom-color: var(--border-ui-strong);
+}
+
+.nodes th:first-child { width: 40%; }
+.nodes th:nth-child(2) { width: 16%; }
+.corpus code { font-size: var(--reference-size); }
+.corpus .edges li + li { margin-top: var(--space-1); }
+
+.node-link {
+  display: inline-flex;
+  flex-direction: column;
+  max-width: 100%;
+  gap: var(--space-1);
+  text-decoration: none;
+}
+
+.node-title {
+  font: var(--heading-weight) var(--node-title-size)/var(--leading-tight) var(--font-display);
+  letter-spacing: var(--heading-tracking);
+}
+
+.node-title + code { color: var(--text-secondary); }
+.node-link > :first-child {
+  text-decoration: underline;
+  text-decoration-color: var(--border-accent);
+  text-underline-offset: 0.15em;
+}
+
+.node-link:is(:hover, :focus-visible) > :first-child { text-decoration-color: currentColor; }
+
+@media (width < 42rem) {
+  .shell-header nav {
+    flex-basis: 100%;
+    gap: var(--space-1) var(--space-4);
+  }
+
+  /* Keep the native column headings for assistive technology. Repeat the
+     secondary field names beside their values when a row stacks. */
+  .corpus thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+
+  .corpus tr {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--space-2);
+    padding-block: var(--stack-gap);
+    border-bottom: var(--border-thin) solid var(--border-ui);
+  }
+
+  .corpus td {
+    border: 0;
+    padding: 0;
+  }
+
+  .corpus td[data-label] {
+    display: grid;
+    grid-template-columns: 6em minmax(0, 1fr);
+    gap: var(--space-2);
+  }
+
+  .corpus td[data-label]::before {
+    content: attr(data-label) / "";
+    color: var(--text-secondary);
+  }
+}
+
+@media (width < 30rem) {
+  .shell-header nav {
+    display: grid;
+    grid-template-columns: auto auto auto;
+    justify-content: space-between;
+    gap: var(--space-1) var(--space-2);
+  }
+  .shell-header nav a { justify-self: start; }
+  .status-grid { grid-template-columns: minmax(0, 1fr); gap: 0; }
+  .status-grid dt { font-size: var(--text-sm); }
+  .status-grid dd + dt { margin-top: var(--node-gap); }
 }
 
 .node-label {
@@ -134,12 +236,13 @@ main a {
 }
 
 .node-id {
-  margin: 0 0 1rem;
+  margin: 0 0 var(--stack-gap);
   color: var(--text-secondary);
 }
 
 .node-description {
-  max-width: 46rem;
+  max-width: var(--node-measure);
+  font: var(--text-lg)/var(--leading-relaxed) var(--font-serif);
 }
 
 /* An absence, said out loud. A node with no inbound edges and a page that renders nothing
@@ -153,7 +256,7 @@ main a {
  * is composing in — and the design system's `Input` is width-hungry by default. */
 .node-filter {
   max-width: 22rem;
-  margin-bottom: 1rem;
+  margin-bottom: var(--stack-gap);
 }
 
 ul.edges,
@@ -163,13 +266,23 @@ ul.questions {
   padding: 0;
 }
 
+.questions li {
+  padding-block: var(--node-gap);
+  border-bottom: var(--border-thin) solid var(--border-ui);
+}
+
+.questions p {
+  margin: var(--node-heading-gap) 0 0;
+  font: var(--text-base)/var(--leading-relaxed) var(--font-serif);
+}
+
 .relationship {
   color: var(--text-secondary);
 }
 
 /* A dangling edge is the binary's verdict, rendered. Nothing here decides it. */
 .dangling code {
-  color: var(--danger-text);
+  color: var(--status-open-fg);
   text-decoration: line-through;
 }
 
@@ -198,7 +311,7 @@ ul.questions {
 
 .rationale {
   color: var(--text-secondary);
-  margin: 0.25rem 0 0.5rem;
+  margin: var(--space-1) 0 var(--space-2);
 }
 
 /* Baseline membership outranks severity in both directions — inherited debt reads quieter,
@@ -231,7 +344,7 @@ ul.questions {
 .gate-causes {
   color: var(--text-secondary);
   font-size: var(--text-sm);
-  margin: 0.25rem 0 0.75rem;
+  margin: var(--space-1) 0 var(--space-3);
 }
 
 /* The act page. The two buttons sit together because they are one run with a flag flipped;
@@ -239,17 +352,18 @@ ul.questions {
  * outage — the outage colours are `.shell-unavailable`'s and mean no server answered. */
 .propose-actions {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 0.75rem;
-  margin: 0.5rem 0 1rem;
+  gap: var(--space-3);
+  margin: var(--space-2) 0 var(--space-4);
 }
 
 .proposal-head {
-  margin: 0.5rem 0;
+  margin: var(--space-2) 0;
 }
 
 .proposals {
-  padding-left: 1.25rem;
+  padding-left: var(--space-5);
 }
 
 .proposals.skipped {
@@ -262,16 +376,16 @@ ul.questions {
 }
 
 .proposal-commits {
-  padding-left: 1.25rem;
+  padding-left: var(--space-5);
   font-size: var(--text-sm);
 }
 
 .proposal-refused {
-  margin: 0.5rem 0;
-  padding: 0.5rem 0.75rem;
+  margin: var(--space-2) 0;
+  padding: var(--space-2) var(--space-3);
   background: var(--status-open-bg);
   color: var(--status-open-fg);
-  border: 1px solid var(--status-open-border);
+  border: var(--border-thin) solid var(--status-open-border);
   white-space: pre-wrap;
 }
 
@@ -281,7 +395,7 @@ ul.questions {
 .node-form {
   display: grid;
   grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-  gap: 2rem;
+  gap: var(--space-8);
 }
 
 @media (max-width: 60rem) {
@@ -294,11 +408,11 @@ ul.questions {
 .node-form-side {
   display: flex;
   flex-direction: column;
-  gap: 0.75rem;
+  gap: var(--space-3);
 }
 
 .node-form h3 {
-  margin: 0.75rem 0 0;
+  margin: var(--space-3) 0 0;
 }
 
 .node-form-side textarea {
@@ -307,7 +421,8 @@ ul.questions {
 
 .claim-tags {
   display: flex;
-  gap: 0.5rem;
+  flex-wrap: wrap;
+  gap: var(--space-2);
 }
 
 /* One link, as a row of its own. The remove button sits under the fields rather than beside
@@ -315,22 +430,22 @@ ul.questions {
 .link-row {
   display: flex;
   flex-direction: column;
-  gap: 0.5rem;
-  padding: 0.5rem 0 0.75rem;
-  border-bottom: 1px solid var(--border-subtle);
+  gap: var(--space-2);
+  padding: var(--space-2) 0 var(--space-3);
+  border-bottom: var(--border-thin) solid var(--border-subtle);
 }
 
 /* A verdict that was true of a child that has since exited, or of a text before one nobody could
  * judge. Quieter than the diagnostics it
  * annotates and louder than `.rationale`: it is a fact about the page, not about the node. */
 .verdict-stale {
-  margin: 0.25rem 0;
+  margin: var(--space-1) 0;
   color: var(--text-secondary);
   font-style: italic;
 }
 
 .diagnostics {
-  padding-left: 1.25rem;
+  padding-left: var(--space-5);
 }
 
 .diagnostics.stale {

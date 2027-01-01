@@ -10,7 +10,24 @@
 import { session } from '../lib/session.ts'
 import { describeBinary, describeRootMismatch, describeUnavailable } from '../lib/messages.ts'
 import { spawnReport } from '../lib/cli.ts'
+import favicon from '../../../../design/assets/favicon.svg?url'
+import logo from '../../../../design/assets/logo.svg?url'
+import logoDark from '../../../../design/assets/logo-dark.svg?url'
 import '../styles/app.css'
+
+const pages = [
+  ['/', 'Status'],
+  ['/browse', 'Browse'],
+  ['/reports', 'Reports'],
+  ['/open-questions', 'Open questions'],
+  ['/act', 'Act'],
+  ['/draft', 'Draft'],
+] as const
+const path = Astro.url.pathname.replace(/\/$/, '') || '/'
+function currentPage(href: string) {
+  if (href === path) return 'page'
+  if (href === '/browse' && path.startsWith('/node/')) return 'location'
+}
 
 interface Props {
   title: string
@@ -42,21 +59,30 @@ const label =
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <link rel="icon" href={favicon} />
     <title>{title} — yidam-edit</title>
   </head>
-  <body>
+  <body class="ds-page">
+    <a class="skip-link" href="#content">Skip to content</a>
     <header class="shell-header">
-      <nav>
-        <a href="/">Status</a>
-        <a href="/browse">Browse</a>
-        <a href="/reports">Reports</a>
-        <a href="/open-questions">Open questions</a>
-        <a href="/act">Act</a>
-        <a href="/draft">Draft</a>
-      </nav>
+      <div class="ds-masthead">
+        <a href="/" aria-label="yidam status">
+          <picture>
+            <source media="(prefers-color-scheme: dark)" srcset={logoDark} />
+            <img src={logo} alt="yidam" />
+          </picture>
+        </a>
+        <nav aria-label="Editor">
+          {pages.map(([href, name]) => (
+            <a href={href} aria-current={currentPage(href)}>
+              {name}
+            </a>
+          ))}
+        </nav>
+      </div>
       <p class="shell-provenance">
         <code>{root}</code>
-        <span class="shell-binary">{label}</span>
+        <span>{label}</span>
       </p>
     </header>
 
@@ -76,8 +102,8 @@ const label =
       )
     }
 
-    <main>
-      <h1>{title}</h1>
+    <main id="content" tabindex="-1">
+      <h1 class="ds-title">{title}</h1>
       <slot />
     </main>
   </body>
