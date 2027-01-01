@@ -72,7 +72,7 @@ use anyhow::Result;
 use super::history::{blobs, files_at, is_instance};
 use super::model::{Check, CheckSpec, Severity, Violation};
 use super::unread::said;
-use crate::cmd::sangha::Resolution;
+use crate::cmd::sangha::{parse_tip, Resolution};
 use crate::corpus::resolve_target;
 
 pub(super) const RESOLUTIONS: &str = ".yidam/sangha/resolutions";
@@ -96,7 +96,7 @@ pub(crate) struct ScopeAudit {
     pub file: String,
     /// How many tips the record names.
     pub tips: usize,
-    /// The ones naming no commit in this clone, verbatim.
+    /// Malformed tips and tips naming no commit in this clone, verbatim.
     pub unreadable_tips: Vec<String>,
     /// The record is committed and no commit in this clone can be said to have added it.
     ///
@@ -151,12 +151,27 @@ impl ScopeAudit {
             );
         }
         if !self.unreadable_tips.is_empty() {
-            return Some(format!(
-                "{} of {} tip(s) name no commit here — {}",
-                self.unreadable_tips.len(),
-                self.tips,
-                self.unreadable_tips.join(", ")
-            ));
+            let (malformed, missing): (Vec<_>, Vec<_>) = self
+                .unreadable_tips
+                .iter()
+                .map(String::as_str)
+                .partition(|tip| parse_tip(tip).is_none());
+            let mut reasons = Vec::new();
+            if !malformed.is_empty() {
+                reasons.push(format!(
+                    "malformed tip(s), expected `ma/<elector>@<hash>` — {}",
+                    malformed.join(", ")
+                ));
+            }
+            if !missing.is_empty() {
+                reasons.push(format!(
+                    "{} of {} tip(s) name no commit here — {}",
+                    missing.len(),
+                    self.tips,
+                    missing.join(", ")
+                ));
+            }
+            return Some(reasons.join("; "));
         }
         None
     }
@@ -936,9 +951,8 @@ fn resolve_tips(root: &Path, tips: &BTreeSet<String>) -> Result<HashMap<String, 
     let asked: Vec<_> = tips
         .iter()
         .filter_map(|tip| {
-            let hash = tip.rsplit('@').next()?;
-            (hash.len() >= 4 && hash.bytes().all(|b| b.is_ascii_hexdigit()))
-                .then(|| (tip, hash.to_ascii_lowercase()))
+            let (_, hash) = parse_tip(tip)?;
+            Some((tip, hash.to_ascii_lowercase()))
         })
         .collect();
     if asked.is_empty() {
@@ -1007,8 +1021,7 @@ fn present_pairs(
 }
 
 fn seat(tip: &str) -> Option<&str> {
-    let (branch, _) = tip.rsplit_once('@')?;
-    branch.strip_prefix("ma/").filter(|name| !name.is_empty())
+    parse_tip(tip)?.0.strip_prefix("ma/")
 }
 
 /// A transported copy on another branch is no evidence of what the author
@@ -3668,6 +3681,90 @@ mod tests {
         assert_eq!(warnings.len(), 1, "{warnings:?}");
         assert_eq!(warnings[0].node, file);
         assert!(warnings[0].detail.contains("ma/one@deadbeef"));
+    }
+
+    #[test]
+    fn participating_tip_diagnostic_separates_malformed_and_missing() {
+        let mut a = audit(vec![]);
+        a.unreadable_tips = vec!["ma/one@HEAD".into(), "ma/two@deadbee".into()];
+        let why = a.unverifiable().unwrap();
+        assert!(
+            why.contains("malformed") && why.contains("ma/one@HEAD"),
+            "{why}"
+        );
+        assert!(
+            why.contains("1 of 2 tip(s) name no commit here — ma/two@deadbee"),
+            "{why}"
+        );
+    }
+
+    #[test]
+    fn participating_tip_requires_one_elector_and_one_object_id() {
+        let (tmp, _) = repo();
+        let tip = crate::git::fixture::git_out(tmp.path(), &["rev-parse", "HEAD"]);
+        let short = format!("ma/team-one@{}", tip[..10].to_ascii_uppercase());
+        let full = format!("ma/one@{tip}");
+        let mut tips = BTreeSet::from([short.clone(), full.clone()]);
+        for prefix in [
+            "",
+            "@",
+            "draft/unrelated@",
+            "ma/@",
+            "ma/one@draft@",
+            "ma/one@@",
+            "ma/one @",
+            "ma/../one@",
+            "ma/one..two@",
+            "ma//one@",
+            "ma/one~1@",
+            "ma/one.lock@",
+        ] {
+            tips.insert(format!("{prefix}{tip}"));
+        }
+        let resolved = resolve_tips(tmp.path(), &tips).unwrap();
+        assert_eq!(resolved, HashMap::from([(short, tip.clone()), (full, tip)]));
+    }
+
+    #[test]
+    fn malformed_participating_tips_never_witness_nodes_or_edges() {
+        let (tmp, tip) = repo();
+        let root = tmp.path();
+        git(root, &["switch", "-c", "draft/unrelated"]);
+        let linked = format!("{X_TEXT}{X_LINK}");
+        write(root, X_NODE, &linked);
+        commit(root, "establish: only the draft holds x and its edge");
+        let draft = head(root);
+        git(root, &["switch", "main"]);
+        let valid = format!("ma/one@{tip}");
+        let bad = format!("ma/one@draft@{draft}");
+        write(root, X_NODE, &linked);
+        write(
+            root,
+            E_RECORD,
+            &record(&[valid.clone(), bad.clone()], "Nothing."),
+        );
+        commit(root, "resolve: e");
+
+        let check = || {
+            let audits = audit_repo(root, &[]);
+            assert_eq!(audits.len(), 1);
+            let a = &audits[0];
+            assert_eq!(a.unreadable_tips, std::slice::from_ref(&bad));
+            assert_eq!(a.introduced.len(), 2);
+            assert!(a.introduced.iter().all(|i| !i.held), "{a:?}");
+            let warnings = unverifiable(&audits).violations;
+            assert_eq!(warnings.len(), 1);
+            assert!(warnings[0].detail.contains("malformed"), "{warnings:?}");
+            assert!(warnings[0].detail.contains(&bad));
+            assert!(unheld(&audits).passed());
+        };
+        check();
+        write(root, E_RECORD, &record(&[valid], "Nothing."));
+        commit(root, "revise: drop the malformed tip");
+        check();
+        git(root, &["rm", E_RECORD]);
+        commit(root, "withdraw: remove the record");
+        check();
     }
 
     #[test]

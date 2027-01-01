@@ -424,9 +424,9 @@ fn standing(
         // crisp definition and, measured, the only available one: nothing records who
         // was notified, so "notified and declined" cannot be told from "never asked".
         .filter(|r| {
-            !r.tips
-                .iter()
-                .any(|t| t.split('@').next().unwrap_or(t) == e.name)
+            !r.tips.iter().any(|t| {
+                crate::cmd::sangha::parse_tip(t).is_some_and(|(branch, _)| branch == e.name)
+            })
         })
         .filter_map(|r| Some((r, settlement.get(&r.evolution)?)))
         .filter(|(_, sha)| reachable.contains(*sha))

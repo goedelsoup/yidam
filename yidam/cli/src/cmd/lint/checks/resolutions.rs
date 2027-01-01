@@ -189,24 +189,27 @@ pub fn resolution_elector_unregistered(
 ) -> Check {
     let mut violations = Vec::new();
     for r in records {
-        // A tip is `ma/<elector>@<hash>`; the seat is the part before the `@`.
-        let named = r
-            .tips
-            .iter()
-            .map(|t| (t.split('@').next().unwrap_or(t), "read as a tip"))
-            .chain(
-                r.synthesized_by
-                    .iter()
-                    .map(|s| (s.as_str(), "named as the executor")),
-            );
-        for (branch, how) in named {
+        let check_branch = |branch: &str, how: &str, violations: &mut Vec<Violation>| {
             if branch.is_empty() || registered.iter().any(|b| b == branch) {
-                continue;
+                return;
             }
             violations.push(Violation::new(
                 r.file.clone(),
                 format!("`{branch}` is {how} and `electors.md` registers no such branch"),
             ));
+        };
+        for tip in &r.tips {
+            if let Some((branch, _)) = crate::cmd::sangha::parse_tip(tip) {
+                check_branch(branch, "read as a tip", &mut violations);
+            } else {
+                violations.push(Violation::new(
+                    r.file.clone(),
+                    format!("malformed tip `{tip}` — expected `ma/<elector>@<hash>`"),
+                ));
+            }
+        }
+        for branch in &r.synthesized_by {
+            check_branch(branch, "named as the executor", &mut violations);
         }
     }
     Check::new(&RESOLUTION_ELECTOR_UNREGISTERED, violations)
@@ -389,7 +392,7 @@ mod resolution_record_tests {
         Resolution {
             rounds: String::new(),
             positions: vec![],
-            ..record(file, &[], &["ma/auditor@a", "ma/advocate@b"])
+            ..record(file, &[], &["ma/auditor@aaaaaaa", "ma/advocate@bbbbbbb"])
         }
     }
 
@@ -422,11 +425,36 @@ mod resolution_record_tests {
     }
 
     #[test]
+    fn malformed_participating_tips_fail_even_with_a_registered_prefix() {
+        for tip in [
+            "@abcdef1",
+            "ma/auditor@draft@abcdef1",
+            "ma/auditor@HEAD",
+            "ma/auditor",
+            "ma/auditor@",
+            "ma/auditor@abc",
+            "ma/auditor@abcdef1~1",
+            "ma/@abcdef1",
+            "draft/unrelated@abcdef1",
+            "abcdef1",
+        ] {
+            let r = [record("resolutions/e.md", &[], &[tip])];
+            let c = resolution_elector_unregistered(&r, &registered());
+            assert_eq!(c.violations.len(), 1, "{tip}: {c:?}");
+            let detail = &c.violations[0].detail;
+            assert!(
+                detail.contains("malformed") && detail.contains(tip),
+                "{detail}"
+            );
+        }
+    }
+
+    #[test]
     fn an_unregistered_executor_is_an_error() {
         let r = [record(
             "resolutions/e.md",
             &["ma/stranger"],
-            &["ma/auditor@a"],
+            &["ma/auditor@aaaaaaa"],
         )];
         let c = resolution_elector_unregistered(&r, &registered());
         assert_eq!(c.violations.len(), 1, "{c:#?}");
@@ -442,7 +470,11 @@ mod resolution_record_tests {
     /// resolution standing on a position nobody registered.
     #[test]
     fn an_unregistered_tip_is_an_error_too() {
-        let r = [record("resolutions/e.md", &["ma/auditor"], &["ma/ghost@a"])];
+        let r = [record(
+            "resolutions/e.md",
+            &["ma/auditor"],
+            &["ma/ghost@aaaaaaa"],
+        )];
         let c = resolution_elector_unregistered(&r, &registered());
         assert_eq!(c.violations.len(), 1, "{c:#?}");
         assert!(c.violations[0].detail.contains("tip"), "{c:#?}");
@@ -465,7 +497,7 @@ mod resolution_record_tests {
     /// rationale on the check for the condition under which that changes.
     #[test]
     fn a_record_naming_no_executor_warns_and_does_not_gate() {
-        let r = [record("resolutions/e.md", &[], &["ma/auditor@a"])];
+        let r = [record("resolutions/e.md", &[], &["ma/auditor@aaaaaaa"])];
         let c = resolution_executor_unrecorded(&r, false);
         assert_eq!(c.violations.len(), 1, "{c:#?}");
         assert_eq!(c.severity, Severity::Warn);
@@ -482,7 +514,7 @@ mod resolution_record_tests {
     /// only that the severity follows it, which is the half that lives here.
     #[test]
     fn a_registry_binding_a_key_per_seat_makes_it_gate() {
-        let r = [record("resolutions/e.md", &[], &["ma/auditor@a"])];
+        let r = [record("resolutions/e.md", &[], &["ma/auditor@aaaaaaa"])];
         let c = resolution_executor_unrecorded(&r, true);
         assert_eq!(c.violations.len(), 1, "{c:#?}");
         assert_eq!(c.severity, Severity::Error, "{c:#?}");

@@ -50,7 +50,7 @@ pub(super) fn seats(root: &Path, records: &[Resolution]) -> Vec<String> {
     let read = records
         .iter()
         .flat_map(|r| &r.tips)
-        .map(|tip| tip.split('@').next().unwrap_or(tip).to_string());
+        .filter_map(|tip| crate::cmd::sangha::parse_tip(tip).map(|(branch, _)| branch.to_string()));
     let branches: BTreeSet<String> = registered
         .chain(read)
         .filter(|branch| branch.starts_with("ma/"))

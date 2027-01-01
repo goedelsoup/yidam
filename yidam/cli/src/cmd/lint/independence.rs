@@ -431,10 +431,7 @@ pub(crate) fn independence_mismatch(audits: &[IndependenceAudit]) -> Check {
 /// `unrecorded` — the same answer a tip naming a commit the clone lacks gets, and for the same
 /// reason.
 fn split_tip(tip: &str) -> (&str, Option<&str>) {
-    match tip.split_once('@') {
-        Some((branch, hash)) if !hash.is_empty() => (branch, Some(hash)),
-        _ => (tip, None),
-    }
+    crate::cmd::sangha::parse_tip(tip).map_or((tip, None), |(branch, hash)| (branch, Some(hash)))
 }
 
 /// `<hash>:.yidam/sangha/dispatch/<name>.toml`, for the seat `branch` names. `prefix` is
@@ -1157,5 +1154,8 @@ mod tests {
         );
         assert_eq!(split_tip("ma/auditor"), ("ma/auditor", None));
         assert_eq!(split_tip("ma/auditor@"), ("ma/auditor@", None));
+        for bad in ["ma/auditor@HEAD", "ma/auditor@draft@abcde", "@abcde"] {
+            assert_eq!(split_tip(bad), (bad, None));
+        }
     }
 }
