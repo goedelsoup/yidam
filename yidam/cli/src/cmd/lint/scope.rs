@@ -332,7 +332,8 @@ fn node_id(path: &str) -> String {
     crate::corpus::NodeId::written(path).into_string()
 }
 
-/// The edges a node declares, as `(relationship, target node id)`.
+/// The edges a node declares, as `(relationship, resolved target path)`.
+/// Keep the exact path until reporting so Git can check the object at the same tip.
 ///
 /// Targets resolve against the declaring file's directory, exactly as the replay and the
 /// orphan checks resolve them, so an edge written `../class/x.yml` and one written
@@ -353,7 +354,7 @@ fn links_of(path: &str, text: &str) -> BTreeSet<(String, String)> {
             let resolved = crate::paths::slash(&resolve_target(Path::new(path), target));
             Some((
                 l.relationship.clone().unwrap_or_else(|| "link".to_string()),
-                node_id(&resolved),
+                resolved,
             ))
         })
         .collect()
@@ -717,16 +718,24 @@ fn present(
     revs: &[String],
     paths: &BTreeSet<String>,
 ) -> Result<HashSet<(String, String)>> {
+    let asked = revs
+        .iter()
+        .flat_map(|r| paths.iter().map(move |p| (r.clone(), p.clone())))
+        .collect();
+    present_pairs(root, prefix, asked)
+}
+
+fn present_pairs(
+    root: &Path,
+    prefix: &str,
+    mut asked: Vec<(String, String)>,
+) -> Result<HashSet<(String, String)>> {
     let mut out = HashSet::new();
-    if revs.is_empty() || paths.is_empty() {
+    // Each request is a line, so a path holding a newline would be two. It reads as absent.
+    asked.retain(|(_, p)| !p.contains('\n'));
+    if asked.is_empty() {
         return Ok(out);
     }
-    // Each request is a line, so a path holding a newline would be two. It reads as absent.
-    let paths = || paths.iter().filter(|p| !p.contains('\n'));
-    let asked: Vec<(String, String)> = revs
-        .iter()
-        .flat_map(|r| paths().map(move |p| (r.clone(), p.clone())))
-        .collect();
     let input: String = asked
         .iter()
         .map(|(r, p)| format!("{r}:{prefix}{p}\n"))
@@ -928,8 +937,7 @@ fn audit_history(root: &Path, head: &BTreeSet<String>) -> Result<Vec<ScopeAudit>
     let resolved = resolve_tips(root, &all_tips)?;
     let prefix = crate::git::prefix(root);
 
-    // One pass to collect what has to be read, then two batched reads. Doing this per record
-    // would spawn a subprocess per file per tip.
+    // Batch the reads across settlements to avoid spawning Git per file per tip.
     let mut want_paths: BTreeSet<String> = BTreeSet::new();
     let mut want_blobs: BTreeSet<String> = BTreeSet::new();
     for sha in &shas {
@@ -947,14 +955,28 @@ fn audit_history(root: &Path, head: &BTreeSet<String>) -> Result<Vec<ScopeAudit>
     }
     let live_tips: Vec<String> = resolved.values().cloned().collect();
     let at_tip = present(root, &prefix, &live_tips, &want_paths)?;
-    // The node's text at each tip, for the edge half: an edge is held when the same
-    // `(relationship, target)` stands on the same node somewhere in the tips.
+    // Read source content once. Probe only the targets each tip actually names,
+    // including unchanged nodes outside the settlement diff.
     let tip_blobs: Vec<String> = at_tip
         .iter()
         .map(|(r, p)| format!("{r}:{prefix}{p}"))
         .collect();
-    let mut blobs = blobs(root, &want_blobs.into_iter().collect::<Vec<_>>())?;
-    blobs.extend(files_at(root, &tip_blobs)?);
+    let blobs = blobs(root, &want_blobs.into_iter().collect::<Vec<_>>())?;
+    let sources = files_at(root, &tip_blobs)?;
+    let mut tip_edges = HashMap::new();
+    let mut targets = BTreeSet::new();
+    for (rev, path) in &at_tip {
+        if let Some(text) = sources.get(&format!("{rev}:{prefix}{path}")) {
+            let edges = links_of(path, text);
+            for (_, target) in &edges {
+                if is_instance(target) {
+                    targets.insert((rev.clone(), target.clone()));
+                }
+            }
+            tip_edges.insert((rev.clone(), path.clone()), edges);
+        }
+    }
+    let endpoints = present_pairs(root, &prefix, targets.into_iter().collect())?;
 
     for file in &files {
         let Some(first) = adds.get(file) else {
@@ -1018,13 +1040,17 @@ fn audit_history(root: &Path, head: &BTreeSet<String>) -> Result<Vec<ScopeAudit>
                 .unwrap_or_default();
             for edge in after.difference(&before) {
                 let held = tips.iter().any(|t| {
-                    blobs
-                        .get(&format!("{t}:{prefix}{tip_path}"))
-                        .is_some_and(|text| links_of(tip_path, text).contains(edge))
+                    // A dangling link cannot borrow a target from another elector.
+                    // Links outside the instance graph still compare by declaration.
+                    tip_edges
+                        .get(&(t.clone(), tip_path.to_string()))
+                        .is_some_and(|edges| edges.contains(edge))
+                        && (!is_instance(&edge.1)
+                            || endpoints.contains(&(t.clone(), edge.1.clone())))
                 });
                 audit.introduced.push(Introduced {
                     node: id.clone(),
-                    edge: Some(edge.clone()),
+                    edge: Some((edge.0.clone(), node_id(&edge.1))),
                     held,
                 });
             }
@@ -1351,11 +1377,11 @@ mod tests {
              \x20 - target: keith.yml\n    relationship: plays-with\n",
         );
         assert!(
-            l.contains(&("plays-in".into(), "band/napalm".into())),
+            l.contains(&("plays-in".into(), ".yidam/corpus/band/napalm.yml".into())),
             "{l:?}"
         );
         assert!(
-            l.contains(&("plays-with".into(), "person/keith".into())),
+            l.contains(&("plays-with".into(), ".yidam/corpus/person/keith.yml".into())),
             "{l:?}"
         );
     }
@@ -1969,6 +1995,143 @@ mod tests {
         let checks = run(root);
         assert!(checks.resolution_scope_unheld.passed());
         assert!(checks.resolution_scope_unverifiable.passed());
+    }
+
+    const RESTS_ON_C: &str =
+        "class: concept\nlinks:\n  - target: c.yml\n    relationship: rests-on\n";
+
+    #[test]
+    fn same_tip_edge_cannot_combine_a_dangling_link_with_another_seats_target() {
+        let (tmp, _) = repo();
+        let root = tmp.path();
+        let a = ".yidam/corpus/concept/a.yml";
+        let c = ".yidam/corpus/concept/c.yml";
+        git(root, &["switch", "-q", "ma/one"]);
+        write(root, a, RESTS_ON_C);
+        commit(root, "revise: declare an edge without its target");
+        let one = head(root);
+        git(root, &["switch", "-q", "-c", "ma/two", "main"]);
+        write(root, c, "class: concept\n");
+        write(root, a, &RESTS_ON_C.replace("rests-on", "asks"));
+        commit(
+            root,
+            "establish: hold both nodes with a different relationship",
+        );
+        let two = head(root);
+        git(root, &["switch", "-q", "main"]);
+        write(root, a, RESTS_ON_C);
+        write(root, c, "class: concept\n");
+        write(
+            root,
+            ".yidam/sangha/resolutions/e.md",
+            &record(
+                &[format!("ma/one@{one}"), format!("ma/two@{two}")],
+                "Nothing.",
+            ),
+        );
+        commit(root, "resolve: e");
+
+        let checks = run(root);
+        assert!(checks.resolution_scope_unverifiable.passed());
+        let findings = checks.resolution_scope_unheld.violations;
+        assert_eq!(findings.len(), 1, "{findings:?}");
+        assert!(findings[0]
+            .detail
+            .contains("concept/a -[rests-on]-> concept/c"));
+    }
+
+    #[test]
+    fn same_tip_edge_needs_its_unchanged_target_in_the_nested_corpus() {
+        let (tmp, _) = repo();
+        let root = tmp.path();
+        let nested = root.join("nested");
+        let a = ".yidam/corpus/concept/a.yml";
+        let c = ".yidam/corpus/concept/c.yml";
+        write(&nested, a, "class: concept\n");
+        write(&nested, c, "class: concept\n");
+        commit(root, "establish: nested nodes");
+        git(root, &["switch", "-q", "ma/one"]);
+        write(root, c, "class: concept\n");
+        write(&nested, a, RESTS_ON_C);
+        commit(root, "revise: only the outer corpus holds the target");
+        let tip = head(root);
+        git(root, &["switch", "-q", "main"]);
+        write(&nested, a, RESTS_ON_C);
+        write(
+            &nested,
+            ".yidam/sangha/resolutions/e.md",
+            &record(&[format!("ma/one@{tip}")], "Nothing."),
+        );
+        commit(root, "resolve: e");
+
+        let checks = run(&nested);
+        assert!(checks.resolution_scope_unverifiable.passed());
+        let findings = checks.resolution_scope_unheld.violations;
+        assert_eq!(findings.len(), 1, "{findings:?}");
+        assert!(findings[0]
+            .detail
+            .contains("concept/a -[rests-on]-> concept/c"));
+    }
+
+    #[test]
+    fn same_tip_edge_requires_the_exact_target_path_before_displaying_its_id() {
+        let (tmp, _) = repo();
+        let root = tmp.path();
+        let a = ".yidam/corpus/concept/a.yml";
+        write(root, ".yidam/corpus/concept/c.yml", "class: concept\n");
+        commit(root, "establish: c");
+        git(root, &["switch", "-q", "ma/one"]);
+        write(root, ".yidam/corpus/concept/c.yml", "class: concept\n");
+        write(root, a, &RESTS_ON_C.replace("c.yml", "c"));
+        commit(
+            root,
+            "revise: link to a different path with the same display id",
+        );
+        let tip = head(root);
+        git(root, &["switch", "-q", "main"]);
+        write(root, a, RESTS_ON_C);
+        write(
+            root,
+            ".yidam/sangha/resolutions/e.md",
+            &record(&[format!("ma/one@{tip}")], "Nothing."),
+        );
+        commit(root, "resolve: e");
+
+        let checks = run(root);
+        assert!(checks.resolution_scope_unverifiable.passed());
+        let findings = checks.resolution_scope_unheld.violations;
+        assert_eq!(findings.len(), 1, "{findings:?}");
+        assert!(findings[0]
+            .detail
+            .contains("concept/a -[rests-on]-> concept/c"));
+    }
+
+    #[test]
+    fn same_tip_edge_accepts_one_complete_witness_with_an_equivalent_relative_path() {
+        let (tmp, one) = repo();
+        let root = tmp.path();
+        let a = ".yidam/corpus/concept/a.yml";
+        write(root, ".yidam/corpus/concept/c.yml", "class: concept\n");
+        commit(root, "establish: c");
+        git(root, &["switch", "-q", "-c", "ma/two"]);
+        write(root, a, &RESTS_ON_C.replace("c.yml", "../concept/c.yml"));
+        commit(root, "revise: hold the complete edge");
+        let two = head(root);
+        git(root, &["switch", "-q", "main"]);
+        write(root, a, RESTS_ON_C);
+        write(
+            root,
+            ".yidam/sangha/resolutions/e.md",
+            &record(
+                &[format!("ma/one@{one}"), format!("ma/two@{two}")],
+                "Nothing.",
+            ),
+        );
+        commit(root, "resolve: e");
+
+        let checks = run(root);
+        assert!(checks.resolution_scope_unverifiable.passed());
+        assert!(checks.resolution_scope_unheld.passed());
     }
 
     /// A tip held the source, and the record licenses the question as a new
