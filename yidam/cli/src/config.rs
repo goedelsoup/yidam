@@ -1,7 +1,7 @@
 use anyhow::Result;
 use serde::Deserialize;
 use std::collections::BTreeMap;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 /// The file, relative to the repository root.
 pub(crate) const FILE: &str = ".yidam/config.toml";
@@ -1426,7 +1426,8 @@ impl Config {
 
     /// The one place precedence is decided: today, the file over the defaults.
     fn resolve(root: &Path) -> std::result::Result<YidamConfig, LoadError> {
-        let path = root.join(FILE);
+        // Part by part, so an error names it with the separator of the system (#3403).
+        let path: PathBuf = root.iter().chain(Path::new(FILE)).collect();
         if !path.exists() {
             return Ok(YidamConfig::default());
         }
