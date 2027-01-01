@@ -130,6 +130,8 @@ bootstrapped, or a later one did. The floor may rise at a major release, and not
 - The authorship manifest, or a feed under `.yidam/warehouse/feeds/`.
 - A projection's `corpus.toml`, the `interval:` of a class file, or the `refusals:` of
   `universal.yml`. The rest of those two YAML files ignores a key it does not know.
+- A file under `.yidam/corpus/` or `.yidam/decisions/` whose name or place this binary does not read.
+  [`file-not-read`](cli-reference.md#files-lint-refuses-because-yidam-does-not-read-them) reports it.
 - A source pack's `pack.toml`, whether you wrote it or a re-vendor did.
 - `routes.yml`, or the `policy:` of a kuten profile, in the vendored prelude.
 - The file `yidam serve --oauth` names, against the pin of the corpus it serves.

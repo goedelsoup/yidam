@@ -120,15 +120,12 @@ pub fn unclaimed_among(
 /// Whether `rel` is a node file: a tracked `*.yml` in a class directory under
 /// `.yidam/corpus/`, which is not an ontology (RFC-0058 §2.3).
 ///
-/// The rule [`crate::walk::walk_corpus_instances`] walks by: depth two or more, so
+/// The rule [`crate::walk::walk_corpus_instances`] walks by, asked of [`crate::walk::reads`], so
 /// `universal.yml` and the `.ont.yml` files beside it are not nodes. A node's `description` is
 /// markdown, so a figure quoted there can be a block like one in a document. Only its inline
 /// blocks are read — see [`block_commands`].
 pub fn is_node_file(rel: &str) -> bool {
-    rel.strip_prefix(".yidam/corpus/")
-        .is_some_and(|inner| inner.contains('/'))
-        && rel.ends_with(".yml")
-        && !rel.ends_with(".ont.yml")
+    crate::walk::reads(rel) == Some(crate::walk::Reads::Node)
 }
 
 /// Whether REGEN blocks are read in the tracked file `rel`: markdown, and node files.

@@ -56,9 +56,8 @@ impl Overlay {
     /// has not been saved once was read by nobody — an editor's `:e concept/new.yml` got no
     /// verdict until the first `:w`, and the web editor's node form (#607) is a buffer that
     /// by design is *never* written, so it got none at all. Same shape as `read`: the walk
-    /// answers for what is on disk, and the overlay answers for what is not, with the same
-    /// predicate `walk_corpus_instances` applies — under the corpus, at least a class
-    /// directory deep, `.yml`, and not a class file.
+    /// answers for what is on disk, and the overlay answers for what is not, by the same rule:
+    /// [`crate::walk::reads`].
     ///
     /// A buffer whose file *does* exist is the walk's already and is not repeated here.
     pub fn unsaved_instances(&self, corpus: &Path) -> Vec<PathBuf> {
@@ -70,10 +69,8 @@ impl Overlay {
                 let Ok(rel) = p.strip_prefix(corpus) else {
                     return false;
                 };
-                let name = rel.file_name().map(|n| n.to_string_lossy());
-                rel.components().count() >= 2
-                    && p.extension().is_some_and(|x| x == "yml")
-                    && name.is_some_and(|n| !n.ends_with(".ont.yml"))
+                let rel = format!(".yidam/corpus/{}", crate::paths::slash(rel));
+                crate::walk::reads(&rel) == Some(crate::walk::Reads::Node)
             })
             .cloned()
             .collect();

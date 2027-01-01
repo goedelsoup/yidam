@@ -8,6 +8,10 @@
     "rationale": "The `yidam:` block is where `yidam propose` records the questions it has opened, and a block the parser rejects was read as no findings at all — so one entry missing its `check:` lost every finding on the document and nothing said so. What follows is not a gap in a report: a document with no readable block looks like a document with nothing outstanding, so `propose` opens every finding on it again with a fresh `opened_at`, and the ids an author has already closed come back. The file itself parses — unknown top-level keys are carried, so no instance, class, catalog entry or decision record reports a parse failure — which is why this is reported apart from `malformed-yaml`. Nothing but `propose` writes under this key, so a block of the wrong shape is never something a corpus chose."
   },
   {
+    "id": "file-not-read",
+    "rationale": "yidam reads three kinds of file here, and knows each by its name and its place: a node, `.yml` in the directory of its class; a class file, `.ont.yml` directly in `.yidam/corpus/`; and a decision record, `.yml` directly in `.yidam/decisions/`. Any other file is skipped. A node named `two.yaml` is then in the repository and not in the corpus: no check looks at it, no query finds it, and every report passes. An error, because what the author wrote is silently not there. The files that belong here and are none of the three are allowed: `README.md`, `ACTIONS.md` in the directory of a class, `universal.yml` and `corpus.toml` directly in `.yidam/corpus/`, and git's own `.gitkeep`, `.gitignore` and `.gitattributes`. Nothing else is, an image beside a node included: register a source in `.yidam/catalog/`, and keep other material outside `.yidam/`. Only tracked files are read for this, so a draft is reported once it is staged."
+  },
+  {
     "id": "missing-class",
     "rationale": "An instance's class is what binds it to a schema. Without one there is nothing to validate the node against and nothing to render it as — it is a YAML file in a corpus directory, not a node."
   },

@@ -1,0 +1,6 @@
+class: concept
+label: No class
+description: A node outside the directory of a class.
+links:
+  - target: ../concept/retrieval.yml
+    relationship: relates-to

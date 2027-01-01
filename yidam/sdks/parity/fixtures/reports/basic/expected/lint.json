@@ -50,6 +50,14 @@
       "violations": []
     },
     {
+      "id": "file-not-read",
+      "title": "File in the corpus or the decision records that yidam does not read",
+      "severity": "error",
+      "rationale": "<RATIONALE>",
+      "escalation_eligible": false,
+      "violations": []
+    },
+    {
       "id": "missing-class",
       "title": "Instance declaring no class",
       "severity": "error",

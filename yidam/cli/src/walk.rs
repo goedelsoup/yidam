@@ -64,6 +64,59 @@ pub(crate) fn not_named_git(e: &DirEntry) -> bool {
     e.depth() == 0 || !is_git_name(e.file_name())
 }
 
+/// What yidam reads a file under `.yidam/corpus/` or `.yidam/decisions/` as.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Reads {
+    /// An instance, from [`walk_corpus_instances`].
+    Node,
+    /// A class file, from [`walk_ont_files`].
+    Class,
+    /// A decision record, from [`walk_decision_files`].
+    Record,
+}
+
+/// What a file called `name` is read as, `below` directories under `.yidam/corpus/`.
+///
+/// The one place that says which names and depths are read. The walks below ask it, and so does
+/// every reader that has a path and no disk: a revision in git, a buffer in an editor. `lint`'s
+/// `file-not-read` reports what it gives `None` for (#3332), so a walk that took a file by a rule
+/// of its own would read a file that check calls unread.
+fn corpus_reads(below: usize, name: &std::ffi::OsStr) -> Option<Reads> {
+    let class = name.to_string_lossy().ends_with(".ont.yml");
+    match below {
+        0 => class.then_some(Reads::Class),
+        _ => (!class && is_yml(name)).then_some(Reads::Node),
+    }
+}
+
+/// [`corpus_reads`], for a file under `.yidam/decisions/`.
+fn decisions_reads(below: usize, name: &std::ffi::OsStr) -> Option<Reads> {
+    (below == OWN_FILES && is_yml(name)).then_some(Reads::Record)
+}
+
+/// In lower case alone, and a file named `.yml` has no extension.
+fn is_yml(name: &std::ffi::OsStr) -> bool {
+    Path::new(name).extension().is_some_and(|x| x == "yml")
+}
+
+/// What the file at `rel` is read as: a `/`-separated path from the corpus's root, judged by its
+/// name and depth. `None` for every path outside the two directories.
+///
+/// It says nothing of what is on disk. A walk also passes over a symbolic link and everything in a
+/// git directory.
+pub(crate) fn reads(rel: &str) -> Option<Reads> {
+    let (dir, inner) = rel.strip_prefix(".yidam/")?.split_once('/')?;
+    let (below, name) = match inner.rsplit_once('/') {
+        Some((dirs, name)) => (dirs.split('/').count(), name),
+        None => (0, inner),
+    };
+    match dir {
+        "corpus" => corpus_reads(below, name.as_ref()),
+        "decisions" => decisions_reads(below, name.as_ref()),
+        _ => None,
+    }
+}
+
 /// Every entry under `dir` that `keep` accepts, in sorted order. A git directory is never
 /// entered: see [`not_git`].
 ///
@@ -163,10 +216,10 @@ pub fn walk_corpus_instances(corpus: &Path) -> Vec<PathBuf> {
             dir,
             ANY_DEPTH,
             |_| true,
+            // The walk starts in the class directory, so its own files are one below the corpus.
             |e| {
                 e.file_type().is_file()
-                    && e.path().extension().is_some_and(|x| x == "yml")
-                    && !e.file_name().to_string_lossy().ends_with(".ont.yml")
+                    && corpus_reads(e.depth(), e.file_name()) == Some(Reads::Node)
             },
         )
     })
@@ -177,13 +230,22 @@ pub fn walk_corpus_instances(corpus: &Path) -> Vec<PathBuf> {
     paths
 }
 
+/// How many directories below the start of its walk a file is. `None` for what is no file, and for
+/// a file the walk started at.
+fn files_below(e: &DirEntry) -> Option<usize> {
+    e.file_type().is_file().then(|| e.depth().checked_sub(1))?
+}
+
 // Class schema files live directly in the corpus dir and end in .ont.yml.
 pub fn walk_ont_files(corpus: &Path) -> Vec<PathBuf> {
     walk_files(
         corpus,
         1,
         |_| true,
-        |e| e.file_type().is_file() && e.file_name().to_string_lossy().ends_with(".ont.yml"),
+        |e| {
+            files_below(e).and_then(|below| corpus_reads(below, e.file_name()))
+                == Some(Reads::Class)
+        },
     )
 }
 
@@ -192,7 +254,7 @@ pub fn walk_decision_files(decisions_dir: &Path) -> Vec<PathBuf> {
         decisions_dir,
         OWN_FILES + 1,
         |_| true,
-        |e| e.file_type().is_file() && e.path().extension().is_some_and(|x| x == "yml"),
+        |e| files_below(e).is_some_and(|below| decisions_reads(below, e.file_name()).is_some()),
     )
 }
 
@@ -232,6 +294,72 @@ mod tests {
         let found = walk_ont_files(&corpus);
         assert_eq!(found.len(), 1);
         assert!(found[0].ends_with("reach.ont.yml"));
+    }
+
+    /// What [`reads`] says of a path is what the walks do with the file, for every name and depth
+    /// below. `file-not-read` is built on it, so a walk that took a file by another rule fails here.
+    #[test]
+    fn the_rule_for_a_path_is_what_the_walks_read() {
+        let tmp = TempDir::new().unwrap();
+        let root = tmp.path();
+        let (corpus, decisions) = (root.join(".yidam/corpus"), root.join(".yidam/decisions"));
+        let mut all = Vec::new();
+        for dir in ["corpus", "decisions"] {
+            for (i, below) in ["", "note/", "note/sub/", "a.yml/"].iter().enumerate() {
+                for (j, name) in [
+                    "a.yml",
+                    "a.YML",
+                    "a.yaml",
+                    "a.md",
+                    "a.ont.yml",
+                    "a.ont.yaml",
+                    "a.Ont.yml",
+                    "a",
+                    ".yml",
+                    ".ont.yml",
+                    ".a.yml",
+                    "universal.yml",
+                    "README.md",
+                    "a.b.yml",
+                ]
+                .iter()
+                .enumerate()
+                {
+                    // A name of its own each, for a disk that ignores case.
+                    let name = match name.strip_prefix('a') {
+                        Some(rest) => format!("n{i}-{j}{rest}"),
+                        None => name.to_string(),
+                    };
+                    let rel = format!(".yidam/{dir}/{below}{name}");
+                    let at = rel.split('/').fold(root.to_path_buf(), |p, s| p.join(s));
+                    fs::create_dir_all(at.parent().unwrap()).unwrap();
+                    fs::write(at, "x").unwrap();
+                    all.push(rel);
+                }
+            }
+        }
+        let walked = |paths: Vec<PathBuf>, as_: Reads| {
+            paths
+                .into_iter()
+                .map(move |p| (crate::paths::rel_to(root, &p), as_))
+        };
+        let mut want: Vec<(String, Reads)> = walked(walk_corpus_instances(&corpus), Reads::Node)
+            .chain(walked(walk_ont_files(&corpus), Reads::Class))
+            .chain(walked(walk_decision_files(&decisions), Reads::Record))
+            .collect();
+        let mut got: Vec<(String, Reads)> = all
+            .into_iter()
+            .filter_map(|rel| reads(&rel).map(|r| (rel, r)))
+            .collect();
+        want.sort_by(|a, b| a.0.cmp(&b.0));
+        got.sort_by(|a, b| a.0.cmp(&b.0));
+        assert_eq!(got, want);
+        for kind in [Reads::Node, Reads::Class, Reads::Record] {
+            assert!(got.iter().any(|(_, r)| *r == kind), "{kind:?}");
+        }
+        assert_eq!(reads("docs/a.yml"), None);
+        assert_eq!(reads(".yidam/catalog/a.yml"), None);
+        assert_eq!(reads(".yidam/a.yml"), None);
     }
 
     /// Every walker returns sorted paths, and does so on every run.

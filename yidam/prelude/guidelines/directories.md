@@ -368,6 +368,10 @@ from here* or *does this corpus cover that*. See [Reading the corpus](reading-th
 **Node conventions:**
 
 - One concept per file; one file per concept
+- A node is `<class>/<name>.yml`, and a class file is `<class>.ont.yml` here. yidam skips any
+  other file (a `.yaml`, Markdown, an image), and `file-not-read` **gates** on it. `README.md`, a
+  class's `ACTIONS.md` and `universal.yml` belong. A source goes in `.yidam/catalog/`, and other
+  material outside `.yidam/`.
 - Filenames are kebab-case, descriptive, and stable — renaming a node severs edges, so choose
   well. Do not include dates in filenames; the git history has dates.
 - Size: 2–10 sentences is often right. If a node grows beyond a screen, decompose it. A class
@@ -497,9 +501,9 @@ one role against each seat's corpus and prints one table.
 Structured records of choices made during this repository's life — from the genesis bootstrap
 onward.
 
-**What belongs here:** One YAML file per decision. A decision is any choice that shaped the
-repository's structure, ontology, or direction — confirmed ontology sketches, approved implied
-edges, connector and calculator selections, governance resolutions.
+**What belongs here:** One `<id>.yml` per decision, directly here. A decision is any choice that
+shaped the repository's structure, ontology, or direction — confirmed ontology sketches, approved
+implied edges, connector and calculator selections, governance resolutions.
 
 **Format:**
 

@@ -94,6 +94,7 @@ mod embed_dry_run;
 mod embed_records;
 mod example_corpus;
 mod exit_codes;
+mod file_not_read;
 mod findings_corpus;
 mod first_corpus;
 mod fit;

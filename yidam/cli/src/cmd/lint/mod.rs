@@ -29,6 +29,7 @@ pub(crate) mod line_citations;
 pub(crate) mod lineage;
 pub(crate) mod local_citations;
 pub(crate) mod model;
+pub(crate) mod not_read;
 pub(crate) mod pins;
 pub(crate) mod prose_commits;
 pub(crate) mod questions;
@@ -349,6 +350,12 @@ const ROSTER: &[Entry] = &[
         spec: &checks::FINDINGS_MALFORMED,
         asked: Asked::Always,
         run: |i| checks::findings_malformed(i.nodes(), i.classes(), i.sources(), i.decisions()),
+    },
+    // Third, for what did not read at all: every check below is about the files a walk returned.
+    Entry {
+        spec: &not_read::FILE_NOT_READ,
+        asked: Asked::Always,
+        run: not_read::file_not_read,
     },
     Entry {
         spec: &checks::MISSING_CLASS,

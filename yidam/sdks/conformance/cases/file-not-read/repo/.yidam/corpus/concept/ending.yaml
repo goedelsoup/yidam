@@ -1,0 +1,6 @@
+class: concept
+label: Ending
+description: A node whose name ends in yaml.
+links:
+  - target: ../concept/retrieval.yml
+    relationship: relates-to

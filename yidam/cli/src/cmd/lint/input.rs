@@ -32,6 +32,13 @@ use super::{
     ttl, unread, Options,
 };
 
+/// Every path git tracks under the root, or why git could not list them. Empty with no reason where
+/// there is no repository to ask.
+pub(crate) struct Tracked {
+    pub(crate) files: Vec<String>,
+    pub(crate) unread: Option<String>,
+}
+
 /// The files [`Input::authored_text`] read, and why git could not name the rest where it could
 /// not (#3138).
 pub(crate) struct Authored<'a> {
@@ -76,6 +83,7 @@ pub(crate) struct Input<'a> {
     commitments: OnceLock<Vec<commitments::Commitments>>,
     prose_paths: OnceLock<Vec<PathBuf>>,
     regen_files: OnceLock<Vec<(String, std::borrow::Cow<'a, str>)>>,
+    tracked: OnceLock<Tracked>,
     authored_text: OnceLock<Authored<'a>>,
     links: OnceLock<(Vec<checks::ProseLink>, Vec<checks::UnauthoredLink<'a>>)>,
     object_links: OnceLock<Vec<checks::ProseLink>>,
@@ -150,6 +158,7 @@ impl<'a> Input<'a> {
             commitments: OnceLock::new(),
             prose_paths: OnceLock::new(),
             regen_files: OnceLock::new(),
+            tracked: OnceLock::new(),
             authored_text: OnceLock::new(),
             links: OnceLock::new(),
             object_links: OnceLock::new(),
@@ -602,6 +611,25 @@ impl<'a> Input<'a> {
         })
     }
 
+    /// Every tracked path under the root, listed once for the checks that ask.
+    ///
+    /// `ls-files` without `--full-name`, so the paths are relative to the root even where the
+    /// root is a directory inside a larger checkout.
+    pub(crate) fn tracked(&self) -> &Tracked {
+        self.tracked.get_or_init(
+            || match unread::asked(self.root, unread::tracked(self.root)) {
+                Ok(files) => Tracked {
+                    files,
+                    unread: None,
+                },
+                Err(why) => Tracked {
+                    files: Vec::new(),
+                    unread: Some(why.to_string()),
+                },
+            },
+        )
+    }
+
     /// Every file this repository authors, read (#1068).
     ///
     /// [`Self::regen_files`], and then whatever else git tracks under the root: code,
@@ -610,9 +638,8 @@ impl<'a> Input<'a> {
     /// `.yidam/` and `docs/` called 32 of 61 decision records uncited that a file in their own
     /// repository names by path, 23 of them from outside that walk.
     ///
-    /// `ls-files` without `--full-name`, so the paths are relative to the root even where the
-    /// root is a directory inside a larger checkout. A root git does not answer for tracks
-    /// nothing, and the prose walk is then the whole of it. A binary file reads as empty.
+    /// A root git does not answer for tracks nothing ([`Self::tracked`]), and the prose walk is
+    /// then the whole of it. A binary file reads as empty.
     ///
     /// Only files no declared region covers, which is narrower than `regen_files`. A generated
     /// or vendored file is reportable, since a generator or an upstream can act on a finding
@@ -632,11 +659,9 @@ impl<'a> Input<'a> {
                 .iter()
                 .map(|(rel, _)| rel.clone())
                 .collect();
-            let (tracked, unread) = match unread::asked(self.root, unread::tracked(self.root)) {
-                Ok(tracked) => (tracked, None),
-                Err(why) => (Vec::new(), Some(why.to_string())),
-            };
+            let tracked = self.tracked();
             let mut rest: Vec<&str> = tracked
+                .files
                 .iter()
                 .map(String::as_str)
                 .filter(|rel| !walked.contains(*rel) && mine(rel))
@@ -646,7 +671,10 @@ impl<'a> Input<'a> {
                 rest.into_iter()
                     .map(|rel| (rel.to_string(), self.prose_text(&self.root.join(rel)))),
             );
-            Authored { files, unread }
+            Authored {
+                files,
+                unread: tracked.unread.clone(),
+            }
         })
     }
 

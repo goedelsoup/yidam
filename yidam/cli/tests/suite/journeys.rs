@@ -159,7 +159,7 @@ fn journey_smoke_a_first_run_goes_from_init_to_export() {
             let pack = root.join(".yidam/sources/scholarly");
             std::fs::create_dir_all(&pack).unwrap();
             common::copy_tree(&common::repo_root().join("yidam/sources/scholarly"), &pack);
-            write(root, ".yidam/decisions/.keep", "");
+            write(root, ".yidam/decisions/.gitkeep", "");
             install_peer(root);
             write(
                 root,
