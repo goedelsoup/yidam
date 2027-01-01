@@ -443,9 +443,19 @@ No SDK implements the sangha types.
 ### Lean 4 (`spec/Core.lean`, `spec/Events.lean`, `spec/Projection.lean`, `spec/Resolution.lean`)
 
 `Core.lean` imports [Resolution.lean](spec/Resolution.lean). Each event in
-`ConstitutionBase` pairs an evolution with its review and settlement parents.
-`single_event_iff` identifies the obligation for one event with `Admissible`
-for those parents and the participating tips. A review supplies human judgements.
+`ConstitutionBase` carries its own participating positions, settlement parents,
+review and evolution. `single_event_iff` identifies the obligation for that event
+with `Admissible` on those inputs. `ConstitutionBase.append_iff` proves that two
+lists pass together exactly when each passes separately.
+
+In `ParticipationExample`, Ada and Bo supply the trail and map for a survey.
+Ada advances to a new tip with a link from the map to the trail. Bo sits out
+the update. Both events pass. The update cannot cite Bo’s earlier tip.
+The survey cannot substitute Ada’s later tip or borrow its link.
+The model takes the supplied positions as given. It checks neither Git ancestry
+nor whether one event’s result actually became the next event’s parent.
+
+A review supplies human judgements.
 The reviewer assigns the same meaning key to equivalent statements, lists
 pairs of conflicting meanings and judges which syntheses reconcile them.
 Every tension needs distinct meanings witnessed by different electors.

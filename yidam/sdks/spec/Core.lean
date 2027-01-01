@@ -147,25 +147,96 @@ structure StructuralLaws (g : CorpusGraph) (orders : List LinkOrder)
   classificationTotal : ClassificationTotal classify
   ordersAcyclic : IsDAG g orders
 
--- Each event retains its own review and settlement parents. Adding a
--- resolution cannot change what counted as an introduction earlier.
+-- Freeze the participating snapshots with the review and parents. A
+-- later position or change of tip cannot supply evidence for an earlier event.
 structure ReviewedEvolution where
+  positions : List SanghaPosition
   parents : List ParentSnapshot := []
   review : Review
   evolution : SanghaEvolution
 
-structure ConstitutionBase (positions : List SanghaPosition)
-    (events : List ReviewedEvolution) : Prop where
+structure ConstitutionBase (events : List ReviewedEvolution) : Prop where
   admissible : ∀ event ∈ events,
-    Admissible event.review positions event.evolution event.parents
+    Admissible event.review event.positions event.evolution event.parents
 
-theorem single_event_iff (positions : List SanghaPosition) (event : ReviewedEvolution) :
-    ConstitutionBase positions [event] ↔
-      Admissible event.review positions event.evolution event.parents := by
+theorem single_event_iff (event : ReviewedEvolution) :
+    ConstitutionBase [event] ↔
+      Admissible event.review event.positions event.evolution event.parents := by
   constructor
   · exact fun base => base.admissible event (List.Mem.head _)
   · intro h
     exact ⟨by simpa using h⟩
+
+theorem ConstitutionBase.append_iff {before after : List ReviewedEvolution} :
+    ConstitutionBase (before ++ after) ↔ ConstitutionBase before ∧ ConstitutionBase after := by
+  constructor
+  · intro h
+    exact ⟨⟨fun e he => h.admissible e (List.mem_append.mpr (.inl he))⟩,
+           ⟨fun e he => h.admissible e (List.mem_append.mpr (.inr he))⟩⟩
+  · rintro ⟨left, right⟩
+    refine ⟨?_⟩
+    intro e he
+    rcases List.mem_append.mp he with h | h
+    · exact left.admissible e h
+    · exact right.admissible e h
+
+namespace ParticipationExample
+
+private def review : Review := ⟨Statement.text, [], fun _ _ => False⟩
+private def earlier : List SanghaPosition :=
+  [⟨"ada", "a1", ["trail"], [], []⟩, ⟨"bo", "b1", ["map"], [], []⟩]
+private def route : Edge := ⟨"map", "shows", "trail"⟩
+private def later : List SanghaPosition :=
+  [⟨"ada", "a2", ["trail", "map"], [route], []⟩]
+
+private def first : ReviewedEvolution :=
+  { positions := earlier, review, evolution := unionSynthesis "survey" review earlier }
+private def second : ReviewedEvolution :=
+  { positions := later, parents := [⟨["trail", "map"], [], []⟩],
+    review, evolution := unionSynthesis "update" review later }
+
+-- Ada advances and Bo sits out the update. No shared source set can
+-- describe both reviews, even though their node sets agree.
+theorem advancing_tip_and_abstention :
+    ConstitutionBase [first, second] ∧
+    "b1" ∈ first.evolution.sources ∧ "b1" ∉ second.evolution.sources ∧
+    "a2" ∉ first.evolution.sources ∧ "a2" ∈ second.evolution.sources := by
+  refine ⟨⟨?_⟩, by decide⟩
+  intro event he
+  simp only [List.mem_cons, List.not_mem_nil, or_false] at he
+  rcases he with rfl | rfl
+  · exact union_admissible "survey" (j := review) (ps := earlier)
+      (by simp [Grounded, Intact, earlier, review])
+  · apply snapshot_implies_relative
+    exact union_admissible "update" (j := review) (ps := later)
+      (by simp [Grounded, Intact, later, review, route])
+
+-- Membership in the history does not license a citation in another event.
+theorem earlier_tip_cannot_witness_update :
+    ¬ ConstitutionBase [first,
+      { second with evolution := { second.evolution with sources := ["a2", "b1"] } }] := by
+  intro h
+  obtain ⟨_, _, provenance, _, _⟩ := h.admissible _ (List.Mem.tail _ (List.Mem.head _))
+  have witness := provenance.2.1 "b1" (by decide)
+  simp [second, later] at witness
+
+theorem later_tip_cannot_rewrite_survey :
+    ¬ ConstitutionBase [
+      { first with evolution := { first.evolution with sources := ["a2", "b1"] } }, second] := by
+  intro h
+  obtain ⟨_, _, provenance, _, _⟩ := h.admissible _ (List.Mem.head _)
+  have cited := provenance.1 ⟨"ada", "a1", ["trail"], [], []⟩ (by simp [first, earlier])
+  simp at cited
+
+theorem later_edge_cannot_witness_survey :
+    ¬ ConstitutionBase [
+      { first with evolution := { first.evolution with edges := [route] } }, second] := by
+  intro h
+  have survey := h.admissible _ (List.Mem.head _)
+  have witness := edge_witnessed survey route (by simp) (by simp [FreshEdge, first])
+  simp [first, earlier] at witness
+
+end ParticipationExample
 
 -- ── Purely additive extensions ──────────────────────────────────────────────
 
@@ -276,40 +347,37 @@ theorem additivity_does_not_preserve_acyclicity :
 -- Recheck each declared order on the enlarged graph. Only the new
 -- resolutions owe a fresh proof of admissibility.
 structure AugmentationObligations (g' : CorpusGraph) (orders : List LinkOrder)
-    (positions : List SanghaPosition) (added : List ReviewedEvolution) : Prop where
+    (added : List ReviewedEvolution) : Prop where
   ordersAcyclic : IsDAG g' orders
-  articles : ConstitutionBase positions added
+  articles : ConstitutionBase added
 
 def AugmentationConsistent (g : CorpusGraph) (orders : List LinkOrder)
-    (positions : List SanghaPosition) (evolutions : List ReviewedEvolution)
+    (evolutions : List ReviewedEvolution)
     (classify : String → CommitKind) : Prop :=
-  StructuralLaws g orders classify ∧ ConstitutionBase positions evolutions
+  StructuralLaws g orders classify ∧ ConstitutionBase evolutions
 
 theorem additive_augmentations_do_not_contradict
-    {g g' : CorpusGraph} {positions : List SanghaPosition}
+    {g g' : CorpusGraph}
     {evolutions added : List ReviewedEvolution} {classify : String → CommitKind}
     {orders : List LinkOrder}
-    (base : AugmentationConsistent g orders positions evolutions classify)
+    (base : AugmentationConsistent g orders evolutions classify)
     (hgraph : AugmentsGraph g g')
-    (obligations : AugmentationObligations g' orders positions added) :
-    AugmentationConsistent g' orders positions (evolutions ++ added) classify
+    (obligations : AugmentationObligations g' orders added) :
+    AugmentationConsistent g' orders (evolutions ++ added) classify
     ∧ (∀ path node, lookupNode g path = some node →
         ∃ node', lookupNode g' path = some node' ∧ node'.claims = node.claims)
     ∧ (∀ a b, Reachable g a b → Reachable g' a b) := by
-  refine ⟨⟨⟨base.1.classificationTotal, obligations.ordersAcyclic⟩, ⟨?_⟩⟩, ?_, ?_⟩
-  · intro event he
-    rcases List.mem_append.mp he with h | h
-    · exact base.2.admissible event h
-    · exact obligations.articles.admissible event h
+  refine ⟨⟨⟨base.1.classificationTotal, obligations.ordersAcyclic⟩,
+    ConstitutionBase.append_iff.mpr ⟨base.2, obligations.articles⟩⟩, ?_, ?_⟩
   · exact augmentation_retracts_no_claim hgraph
   · exact augmentation_preserves_morphisms hgraph
 
 theorem additive_augmentations_are_consistent
-    {g g' : CorpusGraph} {positions : List SanghaPosition}
+    {g g' : CorpusGraph}
     {evolutions added : List ReviewedEvolution} {classify : String → CommitKind}
     {orders : List LinkOrder}
-    (base : AugmentationConsistent g orders positions evolutions classify)
+    (base : AugmentationConsistent g orders evolutions classify)
     (hgraph : AugmentsGraph g g')
-    (obligations : AugmentationObligations g' orders positions added) :
-    AugmentationConsistent g' orders positions (evolutions ++ added) classify :=
+    (obligations : AugmentationObligations g' orders added) :
+    AugmentationConsistent g' orders (evolutions ++ added) classify :=
   (additive_augmentations_do_not_contradict base hgraph obligations).1
