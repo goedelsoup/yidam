@@ -1,6 +1,6 @@
 # The files copied from https://github.com/rigpai/design. Written by
 # `mise run design-update <version>`. Do not edit it, or a file it names.
-version 0.6.0
+version 0.6.1
 ab8c3b460dc0f2c6dfa4e4719d60c634c6daaba4e1a103c2b527afff3524f960  yidam/design/SKILL.md
 2329b65f06001a22f00eb87a8f8e00c226845795e84d1c2dff1b5f856a6c8b96  yidam/design/_adherence.oxlintrc.json
 9f53aa865cc9845a4e023d3d3bb141955d224b8c56d0b57a85e14c64e564952a  yidam/design/assets/favicon.svg
@@ -16,7 +16,7 @@ ee8240046ab5801a92b7abec8ff744e89485d1f0b694b76cbcd82562a85c652c  yidam/design/a
 9cb0a4144091501938ba9846acd496c4df7e60d8e9f01a1d84caf11d717925cc  yidam/design/components/core/Avatar.jsx
 bf3d57899b0b11228a6d97483a3d2c54218d4a72ecd4c1dfa5bf55a0e0b7db08  yidam/design/components/core/Avatar.prompt.md
 d7c32fb044bbbe2c96595cca65b69b4d0258f58476ffa6776b1e5e7b8fbe871e  yidam/design/components/core/Badge.d.ts
-7aaa42a6b5109408cc3c77fc1225b2565bde0245316294220cfe13be2d5ec968  yidam/design/components/core/Badge.jsx
+588a1d84b949005b189757c066b5cb2d5a046cd3aa728ba1c134efaf73955a72  yidam/design/components/core/Badge.jsx
 d2487d093228137e2aff575e134dca46c9cff13a33c19aff39b839898ee03798  yidam/design/components/core/Badge.prompt.md
 df8f5f36ad95d032c4a9ea47907ff5448bde6dd6c730cb505f66e2afea29ce7f  yidam/design/components/core/Button.d.ts
 4b075649a44d7389f745e43bead02f0407fff65a989bb0b3bae5126ee9e71e3f  yidam/design/components/core/Button.jsx
@@ -25,8 +25,10 @@ df8f5f36ad95d032c4a9ea47907ff5448bde6dd6c730cb505f66e2afea29ce7f  yidam/design/c
 794a307ee13eb50a13b8583096bcab52c7c74d4c73d8999efa7b379ed4942a6f  yidam/design/components/core/Card.jsx
 615d3658ea79ce786a908f807588bd24b045c0b97fa8fd97e7134a4b8037b038  yidam/design/components/core/Card.prompt.md
 f256de349daa3cdd69bcf8bb5a47e6bd2c38b94ad435eee447bd95cd327f68d9  yidam/design/components/core/Tag.d.ts
-6b9696f73715715f66c1ad6711d6ad2dc5da460493f74f78a909141d3c2d1bbd  yidam/design/components/core/Tag.jsx
+80e023ead27568ccb8bab6f2c6f1285db8deccc54e39a68baf184044ad5b7c7e  yidam/design/components/core/Tag.jsx
 424f61235dcfcf6e0d30226d5fcd9729b6c6526cc2726f49e112e56df5228d1f  yidam/design/components/core/Tag.prompt.md
+2822e2e3765f04137ff59398596bab85700b757b56d2364dada129df1debbd45  yidam/design/components/core/extraLabelStyles.js
+577d92f121a1906851a523e0957c7deb69f43f89357142102e45efc7de56d998  yidam/design/components/core/labelStyles.js
 439ef2f80c1da27269c94bcff1b250b390ac606801f6bd2d89c1cab64296d190  yidam/design/components/feedback/Dialog.d.ts
 b0cc83ccb6047d1613b3ad4da9028c01e0b124e0502d7f0f7c3371cce9e080ef  yidam/design/components/feedback/Dialog.jsx
 a976d612a28651c38c4ffa117931e4267eaa1f70db9192d176dca8edd33e279c  yidam/design/components/feedback/Dialog.prompt.md
@@ -100,7 +102,7 @@ a32e2508056af1e9ae45eded181d832559e266ee7c30e1feda4e792754e42e2c  yidam/design/g
 2266944c675a5b56b8ee738f6b52556480a5d8b691623c30889f1b76eb7a5497  yidam/design/readme.md
 ccf535ed4eaa7a4547224bcb572e7d68972e265c42ed13e5c2fa8f434931d193  yidam/design/styles.css
 b2ed37b4b4983cea19cb8e908c0f5acbb1331a7e3cf3115c55f3ed15e302797c  yidam/design/tokens.css
-56cd6324d38623c222893fe52e445a4d69d8ca38da7779d26cbaec9e40237089  yidam/design/tokens.json
+8bebdb68e777275df722acbe95a2a528f6988fa4dda7a81ba8e3c6d1f521fb2f  yidam/design/tokens.json
 491413c2d53a362c26cee7010e20cf8cfffffffe13fcc13f1570d12ee1cb47db  yidam/design/tokens/borders.css
 53e10f3f017a14814e566deb3be047d99529fdf1b145ee5c58479d2558475473  yidam/design/tokens/colors.css
 36b7521205e8db67aabdf11666a655afadc7c0a521fc4af1c65b7765137878b0  yidam/design/tokens/fonts.css
