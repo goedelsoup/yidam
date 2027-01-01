@@ -2255,6 +2255,132 @@ fn install_restores_from_a_lock_with_an_unknown_key() {
     );
 }
 
+// ── a lock that states a format (#3287) ───────────────────────────────────────
+
+/// A lock in a later format, where `package` is no longer a list. So a reader that parsed the
+/// lock first would say that, and not which format it is in.
+const LATER_LOCK: &str = "format_version = 2\npackage = \"elsewhere\"\n";
+
+/// Every command that reads the lock refuses one in a later format, whether it would write it or
+/// not, and leaves every file as it was.
+#[test]
+fn a_lock_in_a_later_format_is_refused_and_left_as_it_is() {
+    let (_tmp, consumer, _) = fetched_added();
+    crate::intersect::pin_release(&consumer, crate::intersect::LATER);
+    let dead = dead_url();
+    declare_fetched(&consumer, "other", &dead);
+    std::fs::write(consumer.join(LOCK), LATER_LOCK).unwrap();
+    let before = name_tree(&consumer);
+    let install = format!("install {}", crate::intersect::LATER);
+    for args in [
+        vec!["tonpa", "list"],
+        vec!["tonpa", "status"],
+        vec!["tonpa", "verify"],
+        vec!["tonpa", "install"],
+        vec!["tonpa", "update"],
+        vec!["tonpa", "remove", "upstream"],
+        vec!["tonpa", "add", &dead, "--name", "third"],
+        vec!["lint"],
+        vec!["lint", "--warn"],
+        vec!["query", "site", "--across"],
+        vec!["doctor", "--only", "corpora"],
+    ] {
+        let r = run(&consumer, &args);
+        assert_ne!(r.code, 0, "{args:?}: {}{}", r.stdout, r.stderr);
+        let said = format!("{}{}", r.stdout, r.stderr);
+        let format = "tonpa.lock is in format 2, and this yidam reads format 1";
+        for wanted in [format, install.as_str()] {
+            assert!(said.contains(wanted), "{args:?}: no {wanted}: {said}");
+        }
+        assert!(name_tree(&consumer) == before, "{args:?} changed a file");
+    }
+}
+
+/// `doctor` reads the lock where nothing is declared too: `lint` refuses it there.
+#[test]
+fn doctor_fails_a_later_lock_beside_no_declaration() {
+    let (_tmp, consumer, _) = fetched_added();
+    std::fs::write(consumer.join(".yidam/tonpa.toml"), "").unwrap();
+    std::fs::write(consumer.join(LOCK), LATER_LOCK).unwrap();
+    let r = run(&consumer, &["doctor", "--only", "corpora"]);
+    assert_ne!(r.code, 0, "{}{}", r.stdout, r.stderr);
+    assert!(r.stdout.contains("is in format 2"), "{}", r.stdout);
+}
+
+/// The report holds no dependency to compare, and `index status` and `doctor` both say that none
+/// was compared.
+#[test]
+fn a_later_lock_does_not_make_an_index_up_to_date() {
+    let (_tmp, consumer, _) = fetched_added();
+    let index = consumer.join(".yidam/index");
+    std::fs::create_dir_all(&index).unwrap();
+    std::fs::write(index.join("meta.json"), r#"{"generated_at": 1}"#).unwrap();
+    for format in ["text", "json"] {
+        let args = ["index", "status", "--format", format];
+        let r = run(&consumer, &args);
+        r.ok();
+        assert!(!r.stderr.contains("compared"), "{}", r.stderr);
+    }
+    std::fs::write(consumer.join(LOCK), LATER_LOCK).unwrap();
+    for format in ["text", "json"] {
+        let args = ["index", "status", "--format", format];
+        let r = run(&consumer, &args);
+        assert_eq!(r.code, 0, "{}{}", r.stdout, r.stderr);
+        for wanted in ["dependencies were not compared", "is in format 2"] {
+            assert!(r.stderr.contains(wanted), "no {wanted}: {}", r.stderr);
+        }
+    }
+    let r = run(&consumer, &["doctor", "--only", "index"]);
+    for wanted in [
+        "warn  index",
+        "dependencies were not compared",
+        "is in format 2",
+    ] {
+        assert!(r.stdout.contains(wanted), "no {wanted}: {}", r.stdout);
+    }
+}
+
+/// A lock that states format 1 is the one with no number. Every command reads it, and one that
+/// changes an entry writes the lock without the number, which is what 0.39.0 can rewrite.
+#[test]
+fn a_lock_that_states_format_1_is_read_and_rewritten() {
+    for stated in ["format_version = 1", "format = 1"] {
+        let (_tmp, consumer, plain) = fetched_added();
+        assert!(!plain.contains("format"), "{plain}");
+        let lock = format!("{stated}\n\n{plain}");
+        std::fs::write(consumer.join(LOCK), &lock).unwrap();
+        for args in [
+            vec!["tonpa", "list"],
+            vec!["tonpa", "status"],
+            vec!["tonpa", "verify"],
+            vec!["doctor", "--only", "corpora"],
+        ] {
+            run(&consumer, &args).ok();
+            let held = std::fs::read_to_string(consumer.join(LOCK)).unwrap();
+            assert_eq!(held, lock, "{args:?}");
+        }
+        // A count the graph does not read is corrected, so this install has an entry to change.
+        set_locked_nodes(&consumer, Some(5));
+        std::fs::remove_dir_all(consumer.join(".yidam/tonpa/upstream")).unwrap();
+        run(&consumer, &["tonpa", "install"]).ok();
+        let held = std::fs::read_to_string(consumer.join(LOCK)).unwrap();
+        assert_eq!(held, plain, "{stated}");
+    }
+}
+
+/// The name holds something other than this format, so it is a key like any other.
+#[test]
+fn a_format_that_is_no_number_stops_a_rewrite_and_not_a_read() {
+    let (_tmp, consumer, plain) = fetched_added();
+    let lock = format!("format_version = 1\nformat = \"pdf\"\n\n{plain}");
+    std::fs::write(consumer.join(LOCK), &lock).unwrap();
+    run(&consumer, &["tonpa", "list"]).ok();
+    let r = run(&consumer, &["tonpa", "remove", "upstream"]);
+    assert_eq!(r.code, 2, "{}{}", r.stdout, r.stderr);
+    assert!(r.stderr.contains("drop it: `format`."), "{}", r.stderr);
+    assert_eq!(std::fs::read_to_string(consumer.join(LOCK)).unwrap(), lock);
+}
+
 /// #2848: a consumer pins the commit of a bundle whose genesis subject YAML would misread, and
 /// `doctor` has nothing to say about it.
 #[test]

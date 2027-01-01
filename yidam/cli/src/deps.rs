@@ -337,6 +337,10 @@ pub(crate) fn toml_error(text: &str, e: &toml::de::Error) -> String {
 // gated on it; `sha2` is not optional, and neither is reading a file, so nothing here needs
 // the gate. A binary that cannot fetch a corpus can still say whether one is missing.
 
+/// The format of `tonpa.lock` this binary reads and writes. No lock states it, and one that states
+/// none is in it: `record_format.rs` says why (#3287).
+pub(crate) const LOCK_FORMAT: u32 = 1;
+
 #[derive(Debug, serde::Deserialize, serde::Serialize, Default)]
 pub struct LockFile {
     // TOML [[package]] array-of-tables
@@ -422,6 +426,9 @@ pub fn export_file(name: &str, tonpa_dir: &Path, export: &str) -> Option<PathBuf
 /// file's branch over it, so `doctor` reported every fetched dependency as never pinned and
 /// `gather` planned an empty roll call. A caller that degrades on purpose says so with
 /// `unwrap_or_default` at its own call site.
+///
+/// **So is a lock in a later format** (#3287), which says the release to install where the pin of
+/// the corpus it is in names one.
 pub fn load_lock(path: &Path) -> anyhow::Result<LockFile> {
     use anyhow::Context;
     let text = match std::fs::read_to_string(path) {
@@ -429,12 +436,34 @@ pub fn load_lock(path: &Path) -> anyhow::Result<LockFile> {
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(LockFile::default()),
         Err(e) => return Err(e).with_context(|| format!("reading {}", path.display())),
     };
-    parse_lock(path, &text)
+    parse_lock(path, &text, &lock_pin(path))
+}
+
+/// [`load_lock`]'s refusal of a lock in a later format, and nothing else it refuses. For the
+/// reader that goes on without a lock somebody is in the middle of editing (#3287).
+pub(crate) fn refuse_later_lock(root: &Path) -> anyhow::Result<()> {
+    match load_lock(&crate::paths::tonpa_lock_path(root)) {
+        Err(e) if e.is::<crate::record_format::Newer>() => Err(e),
+        _ => Ok(()),
+    }
+}
+
+/// Where the pin of the corpus that holds the lock at `path` is. The lock is
+/// `<root>/.yidam/tonpa/tonpa.lock`, whose root may be the empty path.
+pub(crate) fn lock_pin(path: &Path) -> crate::newer::PinAt {
+    let root = path.ancestors().nth(3).unwrap_or(Path::new(""));
+    crate::newer::PinAt::Disk(root.to_path_buf())
 }
 
 /// [`load_lock`] over text already read, such as `tonpa.lock` at a past commit. `path` is
-/// what an error names.
-pub fn parse_lock(path: &Path, text: &str) -> anyhow::Result<LockFile> {
+/// what an error names, and `pin` is where the corpus's pin is.
+pub(crate) fn parse_lock(
+    path: &Path,
+    text: &str,
+    pin: &crate::newer::PinAt,
+) -> anyhow::Result<LockFile> {
+    crate::record_format::later_toml(&path.display().to_string(), text, LOCK_FORMAT)
+        .map_err(|e| crate::newer::explain(e.into(), pin))?;
     let lock: LockFile = toml::from_str(text)
         .map_err(|e| anyhow::anyhow!("parsing {}: {}", path.display(), toml_error(text, &e)))?;
     refuse_names(path, lock.packages.iter().map(|p| p.name.as_str()))?;

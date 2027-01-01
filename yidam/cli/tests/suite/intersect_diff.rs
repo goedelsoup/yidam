@@ -490,6 +490,30 @@ fn each_state_is_read_against_its_own_lock() {
     );
 }
 
+/// #3287: a commit whose lock is in a later format is refused by that format, under the release
+/// its own pin names.
+#[test]
+fn a_state_whose_lock_is_in_a_later_format_is_refused() {
+    let (_tmp, root) = diff_world();
+    write(
+        &root,
+        ".yidam/tonpa/tonpa.lock",
+        "format_version = 2\npackage = \"elsewhere\"\n",
+    );
+    crate::intersect::pin_release(&root, crate::intersect::LATER);
+    commit(&root, "chore: a later yidam's lock");
+    let at = crate::common::git::out(&root, &["rev-parse", "--short=7", "HEAD"]);
+    let out = diff(&root, "HEAD~1..HEAD", &[]);
+    assert_eq!(out.code, 2, "{}", out.stderr);
+    for wanted in [
+        "is in format 2, and this yidam reads format 1",
+        at.as_str(),
+        &format!("install {}", crate::intersect::LATER),
+    ] {
+        assert!(out.stderr.contains(wanted), "no {wanted}: {}", out.stderr);
+    }
+}
+
 /// A subject that is a dependency, moved between two pins, is the same reading with the
 /// seats swapped: the subject seat moved, and its nodes are joined across the two pins.
 #[test]

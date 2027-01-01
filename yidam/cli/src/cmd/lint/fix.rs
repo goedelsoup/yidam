@@ -344,11 +344,12 @@ pub(super) fn run(root: &Path, opts: &Options, before: Vec<Check>) -> Result<Opt
         );
     }
     // Read before anything is written, so a baseline that does not load fails a run that has
-    // changed nothing. `--warn` takes an unreadable one as empty, as it does without `--fix`.
-    let stale = |all: &[Check]| -> Result<Vec<(String, String)>> {
+    // changed nothing. `--warn` takes an unreadable one as empty, as it does without `--fix`, and
+    // says so: no entry is then reported stale.
+    let gate = |all: &[Check]| -> Result<(baseline::Gated, Option<String>)> {
         Ok(match opts.warn_only {
-            true => baseline::gate_or_empty(root, all).0.diff.resolved,
-            false => baseline::gate(root, all)?.diff.resolved,
+            true => baseline::gate_or_empty(root, all),
+            false => (baseline::gate(root, all)?, None),
         })
     };
     if opts.dry_run {
@@ -357,7 +358,10 @@ pub(super) fn run(root: &Path, opts: &Options, before: Vec<Check>) -> Result<Opt
         crate::stderr::log_text!("{}", summary(&plan, "would fix"));
         return Ok(None);
     }
-    let was_stale = stale(&before)?;
+    let (was, unread) = gate(&before)?;
+    if let Some(why) = unread {
+        crate::stderr::log_line!("{} was not compared: {why}", baseline::RELATIVE);
+    }
     let mut plan = plan(root)?;
     write(root, &mut plan)?;
     let after = match plan.files.is_empty() {
@@ -365,8 +369,11 @@ pub(super) fn run(root: &Path, opts: &Options, before: Vec<Check>) -> Result<Opt
         false => super::run_checks(root, opts),
     };
     let mut said = summary(&plan, "fixed");
-    let mut earlier = was_stale;
-    let made_stale: Vec<(String, String)> = stale(&after)?
+    let mut earlier = was.diff.resolved;
+    let made_stale: Vec<(String, String)> = gate(&after)?
+        .0
+        .diff
+        .resolved
         .into_iter()
         .filter(|entry| match earlier.iter().position(|e| e == entry) {
             Some(i) => {

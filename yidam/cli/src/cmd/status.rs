@@ -386,6 +386,11 @@ pub struct IndexStatusReport {
     /// Installed dependencies whose rows the index does not hold as installed, by name
     /// (#2349). Apart from `stale_nodes`, which counts this corpus's files.
     pub stale_dependencies: Vec<StaleDependency>,
+    /// Why no dependency was compared, where `tonpa.toml` or `tonpa.lock` does not load. Said on
+    /// stderr and by `doctor`, and in no report: `stale_dependencies` is empty then, as it is
+    /// where each is up to date (#3287).
+    #[serde(skip)]
+    pub dependencies_unread: Option<String>,
 }
 
 /// The file beside `tonpa.arrow` that says which dependencies its rows came from, and at what
@@ -460,6 +465,7 @@ pub(crate) fn index_status_from(
         row_count: None,
         stale_nodes: 0,
         stale_dependencies: Vec::new(),
+        dependencies_unread: None,
     };
     if !index_dir.exists() {
         return absent;
@@ -470,6 +476,11 @@ pub(crate) fn index_status_from(
     let meta: serde_json::Value =
         serde_json::from_str(&meta_str).unwrap_or(serde_json::Value::Null);
     let generated_at = meta["generated_at"].as_u64().unwrap_or(0);
+    let (stale_dependencies, dependencies_unread) =
+        match stale_dependencies(root, &index_dir, generated_at) {
+            Ok(stale) => (stale, None),
+            Err(why) => (Vec::new(), Some(format!("{why:#}"))),
+        };
     IndexStatusReport {
         index_present: true,
         index_source: source,
@@ -487,7 +498,8 @@ pub(crate) fn index_status_from(
                 .unwrap_or(0),
         ),
         stale_nodes: stale_corpus_files(root, source, &meta, generated_at),
-        stale_dependencies: stale_dependencies(root, &index_dir, generated_at),
+        stale_dependencies,
+        dependencies_unread,
     }
 }
 
@@ -501,19 +513,19 @@ pub(crate) fn index_status_from(
 /// has no pin, so any file under its corpus written after the build counts, the mtime rule
 /// this corpus's own files fall back to.
 ///
-/// Empty when `merge_imported_index` is off: `retrieve` then reads no dependency row. Empty,
-/// too, when `tonpa.toml` or `tonpa.lock` does not load. That is `doctor`'s finding, and a
-/// status that failed on it would hide the rest of the report.
-fn stale_dependencies(root: &Path, index_dir: &Path, generated_at: u64) -> Vec<StaleDependency> {
-    if !crate::deps::merges_imported_index(root).unwrap_or(false) {
-        return Vec::new();
+/// Empty when `merge_imported_index` is off: `retrieve` then reads no dependency row. An error
+/// when `tonpa.toml` or `tonpa.lock` does not load, which the caller says beside the rest of the
+/// report and does not fail on.
+fn stale_dependencies(
+    root: &Path,
+    index_dir: &Path,
+    generated_at: u64,
+) -> Result<Vec<StaleDependency>> {
+    if !crate::deps::merges_imported_index(root)? {
+        return Ok(Vec::new());
     }
-    let (Ok(installed), Ok(digests)) = (
-        crate::deps::resolved(root),
-        crate::deps::locked_digests(root),
-    ) else {
-        return Vec::new();
-    };
+    let installed = crate::deps::resolved(root)?;
+    let digests = crate::deps::locked_digests(root)?;
     let recorded: Option<std::collections::BTreeMap<String, IndexedDependency>> =
         std::fs::read_to_string(index_dir.join(TONPA_SIDECAR))
             .ok()
@@ -529,7 +541,7 @@ fn stale_dependencies(root: &Path, index_dir: &Path, generated_at: u64) -> Vec<S
             true => "unrecorded",
             false => "not_indexed",
         };
-        return installed.iter().map(|d| stale(&d.name, reason)).collect();
+        return Ok(installed.iter().map(|d| stale(&d.name, reason)).collect());
     };
     let mut out: Vec<StaleDependency> = Vec::new();
     for dep in &installed {
@@ -556,7 +568,7 @@ fn stale_dependencies(root: &Path, index_dir: &Path, generated_at: u64) -> Vec<S
         }
     }
     out.sort_by(|a, b| a.name.cmp(&b.name));
-    out
+    Ok(out)
 }
 
 /// The prose, rendered *from* the report, so the two cannot say different things.
@@ -639,6 +651,9 @@ const COMMITTED_INDEX_BLOCK: &str =
 pub fn index_status(root: Option<&std::path::Path>, format: crate::report::Format) -> Result<()> {
     let root = crate::paths::resolve_root(root)?;
     let data = index_status_data(&root);
+    if let Some(why) = &data.dependencies_unread {
+        crate::stderr::log_line!("the index's dependencies were not compared: {why}");
+    }
     if format.is_json() {
         return crate::report::emit(&root, data);
     }
@@ -895,6 +910,7 @@ mod tests {
 
         fn found(tmp: &Path, index: &Path) -> Vec<(String, &'static str)> {
             stale_dependencies(tmp, index, BUILT)
+                .unwrap()
                 .into_iter()
                 .map(|d| (d.name, d.reason))
                 .collect()

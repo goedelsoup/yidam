@@ -490,8 +490,14 @@ fn blocked(
                 gate: "lint",
                 check: BASELINE.to_string(),
                 node: Some(baseline_file.clone()),
-                detail: format!("the baseline cannot be read — {}", e.root_cause()),
-                remedy: "yidam lint  (fix the baseline so it parses)".to_string(),
+                detail: format!(
+                    "the baseline cannot be read — {}",
+                    crate::cmd::lint::baseline::reason(&e)
+                ),
+                remedy: match e.is::<crate::record_format::Newer>() {
+                    true => "yidam lint  (with the yidam that wrote the baseline)".to_string(),
+                    false => "yidam lint  (fix the baseline so it parses)".to_string(),
+                },
             });
             Default::default()
         }

@@ -47,6 +47,14 @@ pub(super) fn check_corpora(root: &Path) -> Answer {
         Ok(config) => config,
         Err(e) => return Answer::fail(format!("{e:#}"), None),
     };
+    // The lock likewise (#1657). Read as empty, it sent every fetched dependency to
+    // "declared but never pinned", the line a repository with no lock gets, and the
+    // `tonpa install` that line implies then fails on the parse error this check hid. Read before
+    // the declarations are counted: `lint` refuses it where nothing is declared too (#3287).
+    let lock = match crate::deps::load_lock(&crate::paths::tonpa_lock_path(root)) {
+        Ok(lock) => lock,
+        Err(e) => return Answer::fail(format!("{e:#}"), None),
+    };
     if config.dependencies.is_empty() {
         // Not a warning, and not "0 missing". A repository that depends on nothing is not
         // half-provisioned, and a line reporting a count here would read as a verdict on a
@@ -55,13 +63,6 @@ pub(super) fn check_corpora(root: &Path) -> Answer {
     }
 
     let tonpa_dir = crate::paths::tonpa_dir(root);
-    // Likewise the lock (#1657). Read as empty, it sent every fetched dependency to
-    // "declared but never pinned", the line a repository with no lock gets, and the
-    // `tonpa install` that line implies then fails on the parse error this check hid.
-    let lock = match crate::deps::load_lock(&crate::paths::tonpa_lock_path(root)) {
-        Ok(lock) => lock,
-        Err(e) => return Answer::fail(format!("{e:#}"), None),
-    };
 
     let (mut missing, mut corrupt, mut unlocked, mut ok, mut local) =
         (Vec::new(), Vec::new(), Vec::new(), 0usize, 0usize);

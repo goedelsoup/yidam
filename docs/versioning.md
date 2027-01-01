@@ -326,7 +326,8 @@ yidam states what each file it writes does under an older CLI. The rule for a co
 an older yidam never drops what a later one wrote. It stops, and names the release to install.
 
 A version moves when an older reader would misread the file. A new field alone does not move it. A
-file whose version is "none" is known by its keys instead. A row that says "Open" does not follow the
+file whose version is "none" is known by its keys instead. `tonpa.lock` and the lint baseline are in
+version 1, and do not state it until there is a version 2. A row that says "Open" does not follow the
 rule yet, and links its issue.
 
 <!-- GENERATED: file formats -->
@@ -339,8 +340,8 @@ rule yet, and links its issue.
 | `.yidam/phases/*.yml` | 1 | `phase` | `phase` stops, and leaves the record as it is. |
 | `.yidam/runs/intersect/**/*.json` | 1 | `derive check` | `derive check` does not read the version. `intersect --land` stops, and leaves the record as it is. |
 | `.yidam/index.lock` | 1 | `vault` | It is refused. A key this yidam does not know stops a push that would change the file. |
-| `.yidam/tonpa/tonpa.lock` | none | `tonpa`, and each command that reads a dependency | It is read. A key this yidam does not know stops a command that would change the file. |
-| `.yidam/lint-baseline.yml` | none | `lint` | It is read. A key this yidam does not know stops a command that would change the file. |
+| `.yidam/tonpa/tonpa.lock` | 1 | `tonpa`, and each command that reads a dependency | It is refused. A key this yidam does not know stops a command that would change the file. |
+| `.yidam/lint-baseline.yml` | 1 | `lint`, `cycle` and `propose` | It is refused. A key this yidam does not know stops a command that would change the file. |
 | `.yidam/consumption.json` | none | `record` | It is read. A key this yidam does not know stops a `record --fold` that would change the file. |
 | `.yidam/migrations/*.yml` | none | `migrate` | Only `unfinished:` is read, and a finished record is never rewritten. |
 | `.yidam.toml` | none | each command that reads the pin | It is read. A table this yidam does not know is kept when the pin moves. |

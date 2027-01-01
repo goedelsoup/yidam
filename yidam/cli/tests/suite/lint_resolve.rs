@@ -380,6 +380,103 @@ fn a_key_this_yidam_does_not_know_stops_each_rewrite() {
     stops(&["lint", "--resolve"], "`violations.*.mirror`");
 }
 
+/// A baseline in a later format, where `violations` is no longer a mapping. So a reader that
+/// parsed the file first would say that, and not which format it is in.
+const LATER_FORMAT: &str = "format_version: 2\nviolations: [elsewhere]\n";
+const IN_A_LATER_FORMAT: &str =
+    ".yidam/lint-baseline.yml is in format 2, and this yidam reads format 1";
+
+/// #3287: every command that gates on the file refuses it, one that only reports says why it was
+/// not judged, and none of them writes it.
+#[test]
+fn a_baseline_in_a_later_format_is_refused_and_left_as_it_is() {
+    let tmp = corpus();
+    let root = tmp.path();
+    crate::intersect::pin_release(root, crate::intersect::LATER);
+    write(root, BASELINE, LATER_FORMAT);
+    commit(root, "scaffold: a later yidam", 2);
+    let install = format!("install {}", crate::intersect::LATER);
+    let says = |args: &[&str], code: i32| {
+        let r = run(root, args);
+        let said = format!("{}{}", r.stdout, r.stderr);
+        assert_eq!(r.code, code, "{args:?}: {said}");
+        for wanted in [IN_A_LATER_FORMAT, install.as_str()] {
+            assert!(said.contains(wanted), "{args:?}: no {wanted}: {said}");
+        }
+        assert_eq!(read(root, BASELINE), LATER_FORMAT, "{args:?}");
+        said
+    };
+    says(&["lint"], 2);
+    says(&["lint", "--format", "json"], 2);
+    says(&["lint", "--bless"], 2);
+    says(&["lint", "--bless", "--format", "json"], 2);
+    says(&["lint", "--fix"], 2);
+    says(&["propose", "--dry-run"], 2);
+    let said = says(&["lint", "--warn", "--format", "json"], 0);
+    assert!(said.contains("\"baseline_unreadable\""), "{said}");
+    says(&["lint", "--fix", "--warn"], 0);
+    let said = says(&["cycle"], 0);
+    assert!(!said.contains("so it parses"), "{said}");
+}
+
+/// `--resolve` refuses it on either side, and where somebody already took the line out of the
+/// file by hand and only git's index still holds that side whole.
+#[test]
+fn a_side_in_a_later_format_is_not_merged() {
+    for (from, settled) in [("a", false), ("b", false), ("a", true), ("b", true)] {
+        let tmp = corpus();
+        let root = tmp.path();
+        for (name, new, day) in [("a", "bbb", 3), ("b", "ccc", 6)] {
+            branch(root, name, new, day, |root| {
+                if name == from {
+                    let text = read(root, BASELINE);
+                    write(root, BASELINE, &format!("{text}format_version: 2\n"));
+                }
+            });
+        }
+        merge(root, "merge");
+        if settled {
+            let text = read(root, BASELINE);
+            write(root, BASELINE, &text.replace("format_version: 2\n", ""));
+        }
+        let before = read(root, BASELINE);
+        let r = resolve(root);
+        assert_eq!(r.code, 2, "{from} {settled}: {}{}", r.stdout, r.stderr);
+        assert!(r.stderr.contains(IN_A_LATER_FORMAT), "{}", r.stderr);
+        assert_eq!(read(root, BASELINE), before);
+    }
+}
+
+/// A baseline that states format 1 is the one with no number. It is read, and both commands that
+/// write the file write it without the number, which is what 0.39.0 can rewrite.
+#[test]
+fn a_baseline_that_states_format_1_is_read_and_rewritten() {
+    let tmp = corpus();
+    let root = tmp.path();
+    let plain = read(root, BASELINE);
+    assert!(!plain.contains("format_version"), "{plain}");
+    for stated in ["format_version: 1\n", "format: 1\n"] {
+        let text = format!("{plain}{stated}");
+        write(root, BASELINE, &text);
+        run(root, &["lint"]).ok();
+        assert_eq!(read(root, BASELINE), text);
+        run(root, &["lint", "--bless"]).ok();
+        assert_eq!(read(root, BASELINE), plain);
+    }
+
+    branch(root, "a", "bbb", 3, |root| {
+        let text = read(root, BASELINE);
+        write(root, BASELINE, &format!("{text}format_version: 1\n"));
+    });
+    branch(root, "b", "ccc", 6, |_| ());
+    merge(root, "merge");
+    resolve(root).ok();
+    let merged = read(root, BASELINE);
+    assert!(!merged.contains("format_version"), "{merged}");
+    entry(&merged, "bbb");
+    entry(&merged, "ccc");
+}
+
 /// What cannot be merged is refused with the file as it was.
 #[test]
 fn a_refusal_leaves_the_file_as_it_was() {

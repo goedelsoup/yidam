@@ -367,6 +367,14 @@ mod tests {
         let broken = pins(tmp.path(), &config);
         assert_eq!(broken.by_name, unlocked.by_name);
         assert_eq!(broken.unread.as_deref(), Some(".yidam/tonpa/tonpa.lock"));
+        // #3287: one in a later format is named as well, and not read as no lock.
+        write(
+            tmp.path(),
+            ".yidam/tonpa/tonpa.lock",
+            "format_version = 2\n",
+        );
+        let later = pins(tmp.path(), &config);
+        assert_eq!(later.unread, broken.unread);
         assert_eq!(
             unlocked.by_name["declared"].as_ref().unwrap().commit,
             "bbbb"
