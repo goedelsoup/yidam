@@ -283,6 +283,30 @@ pub(crate) fn split_position(stem: &str, electors: &[String]) -> (String, String
     (String::new(), stem.to_string())
 }
 
+/// Split a recorded `ma/<elector>@<object-id>` without consulting today's refs.
+/// The separator is reserved even though Git allows @ in branch names.
+/// Git accepts unique abbreviations from four hex digits up to the repository's
+/// full object ID. The historical audit checks the actual commit in this clone.
+pub(crate) fn parse_tip(tip: &str) -> Option<(&str, &str)> {
+    let (branch, hash) = tip.split_once('@')?;
+    let seat = branch.strip_prefix("ma/")?;
+    if !(4..=64).contains(&hash.len()) || !hash.bytes().all(|b| b.is_ascii_hexdigit()) {
+        return None;
+    }
+    // Keep valid nested branches, but reject impossible Git ref components.
+    if seat.ends_with('.')
+        || seat.contains("..")
+        || seat.contains([' ', '~', '^', ':', '?', '*', '[', '\\'])
+        || seat.bytes().any(|b| b.is_ascii_control())
+        || seat
+            .split('/')
+            .any(|part| part.is_empty() || part.starts_with('.') || part.ends_with(".lock"))
+    {
+        return None;
+    }
+    Some((branch, hash))
+}
+
 /// What a resolution record's frontmatter says about itself.
 #[derive(Debug, Default, PartialEq)]
 pub(crate) struct RecordHead {

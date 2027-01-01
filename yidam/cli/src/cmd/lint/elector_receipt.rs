@@ -238,19 +238,17 @@ pub(crate) fn audit(root: &Path, records: &[Resolution]) -> Vec<ReceiptAudit> {
         }
     }
     for tip in records.iter().flat_map(|r| r.tips.iter()) {
-        if let Some((branch, hash)) = tip.split_once('@') {
-            if branch.starts_with("ma/") && !hash.is_empty() {
-                // A resolution may abbreviate differently from this clone; resolve it so the
-                // same commit named twice is not audited twice. One that does not resolve is
-                // kept as written: a commit this clone lacks holds no file, and a git that
-                // failed here fails at the read below, where it is reported.
-                let hash = crate::git::Git::new(root)
-                    .args(["rev-parse", "--short", "--verify", "--quiet"])
-                    .rev(format!("{hash}^{{commit}}"))
-                    .try_run()
-                    .unwrap_or_else(|| hash.to_string());
-                tips.insert((branch.to_string(), hash));
-            }
+        if let Some((branch, hash)) = crate::cmd::sangha::parse_tip(tip) {
+            // A resolution may abbreviate differently from this clone; resolve it so the
+            // same commit named twice is not audited twice. One that does not resolve is
+            // kept as written: a commit this clone lacks holds no file, and a git that
+            // failed here fails at the read below, where it is reported.
+            let hash = crate::git::Git::new(root)
+                .args(["rev-parse", "--short", "--verify", "--quiet"])
+                .rev(format!("{hash}^{{commit}}"))
+                .try_run()
+                .unwrap_or_else(|| hash.to_string());
+            tips.insert((branch.to_string(), hash));
         }
     }
 

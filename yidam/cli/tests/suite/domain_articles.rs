@@ -101,12 +101,12 @@ fn violations(report: &serde_json::Value, id: &str) -> Vec<String> {
 /// The pair differs by one tip, so the exit code is the article's and no other check's.
 #[test]
 fn a_repository_violating_its_genesis_article_fails_lint() {
-    let held = repository(&["ma/a@1", "ma/b@2"]);
+    let held = repository(&["ma/a@1111111", "ma/b@2222222"]);
     let (out, report) = lint(held.path());
     assert!(violations(&report, "domain-article-violated").is_empty());
     let held_code = out.status.code();
 
-    let broken = repository(&["ma/a@1"]);
+    let broken = repository(&["ma/a@1111111"]);
     let (out, report) = lint(broken.path());
     let found = violations(&report, "domain-article-violated");
     assert_eq!(found.len(), 1, "{found:?}");
@@ -152,7 +152,7 @@ fn the_genealogy_example_runs_its_article_and_the_rule_refuses() {
         &root,
         ".yidam/sangha/resolutions/1881-04-03-ellen.md",
         "---\nevolution: ellen\ndate: 1881-04-03\nsynthesized-by: ma/a\n\
-         tips:\n  - ma/a@1\n---\n\n## What was resolved\n",
+         tips:\n  - ma/a@1111111\n---\n\n## What was resolved\n",
     );
     git(&root, &["add", "-A"]);
     git(&root, &["commit", "-q", "-m", "resolve: ellen"]);
