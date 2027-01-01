@@ -100,13 +100,13 @@ export function Dialog({ open = false, onClose, title, children, footer, size = 
         {/* Header */}
         <div style={{
           display: 'flex', alignItems: 'center', justifyContent: 'space-between',
-          padding: 'var(--space-5) var(--space-6)',
+          padding: 'var(--panel-inset)',
           borderBottom: '1px solid var(--border-subtle)',
           flexShrink: 0,
         }}>
           <h2 id={titleId} style={{
-            fontFamily: 'var(--font-display)', fontSize: 'var(--text-xl)',
-            fontWeight: 500, color: 'var(--text-primary)', margin: 0,
+            fontFamily: 'var(--font-display)', fontSize: 'var(--heading-size)',
+            fontWeight: 'var(--heading-weight)', letterSpacing: 'var(--heading-tracking)', color: 'var(--text-primary)', margin: 0,
             lineHeight: 'var(--leading-snug)',
           }}>
             {title}
@@ -126,14 +126,14 @@ export function Dialog({ open = false, onClose, title, children, footer, size = 
         </div>
 
         {/* Body */}
-        <div id={bodyId} style={{ padding: 'var(--space-5) var(--space-6)', overflowY: 'auto', flex: 1 }}>
+        <div id={bodyId} style={{ padding: 'var(--panel-inset)', overflowY: 'auto', flex: 1 }}>
           {children}
         </div>
 
         {/* Footer */}
         {footer && (
           <div style={{
-            padding: 'var(--space-4) var(--space-6)',
+            padding: 'var(--panel-footer-inset)', flexWrap: 'var(--panel-actions-wrap)',
             borderTop: '1px solid var(--border-subtle)',
             display: 'flex', justifyContent: 'flex-end', gap: 'var(--space-3)',
             flexShrink: 0,

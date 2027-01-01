@@ -17,19 +17,19 @@ export function BranchRef({ branch, short = false, commit }) {
   const display = short ? stem : branch;
 
   return (
-    <span style={{ display: 'inline-flex', alignItems: 'center', gap: '5px', flexShrink: 0 }}>
+    <span style={{ display: 'inline-flex', alignItems: 'center', gap: 'var(--space-1-5)', flexWrap: 'wrap', maxWidth: '100%', lineHeight: 'var(--leading-normal)' }}>
       <span style={{
         display: 'inline-flex', alignItems: 'center',
-        padding: '1px 7px', borderRadius: 'var(--radius-sm)',
-        fontFamily: 'var(--font-mono)', fontSize: 'var(--text-xs)',
-        fontWeight: 400, whiteSpace: 'nowrap', lineHeight: 1.6,
+        padding: 'var(--reference-inset)', borderRadius: 'var(--radius-sm)',
+        fontFamily: 'var(--font-mono)', fontSize: 'var(--reference-size)',
+        fontWeight: 'var(--weight-regular)', minWidth: 0, overflowWrap: 'anywhere',
         ...styles,
       }}>
         {display}
       </span>
       {commit && (
         <span style={{
-          fontFamily: 'var(--font-mono)', fontSize: 'var(--text-xs)',
+          fontFamily: 'var(--font-mono)', fontSize: 'var(--reference-size)',
           color: 'var(--text-tertiary)',
         }}>
           @{commit.slice(0, 7)}

@@ -11,10 +11,10 @@ export function Select({
   const hintId = error || helper ? `${generatedId}-hint` : undefined;
 
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-1-5)', ...styleProp }}>
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--field-gap)', lineHeight: 'var(--field-leading)', ...styleProp }}>
       {label && (
         <label htmlFor={selectId} style={{
-          fontFamily: 'var(--font-ui)', fontSize: 'var(--text-sm)', fontWeight: 500,
+          fontFamily: 'var(--font-ui)', fontSize: 'var(--text-sm)', fontWeight: 'var(--weight-medium)',
           color: error ? 'var(--field-error-text)' : 'var(--text-primary)',
         }}>
           {label}
@@ -30,12 +30,13 @@ export function Select({
           onBlur={event => { setFocused(false); onBlur?.(event); }}
           style={{
             width: '100%', appearance: 'none', boxSizing: 'border-box',
+            minHeight: 'var(--field-height-md)', lineHeight: 'var(--control-leading)',
             fontFamily: 'var(--font-ui)', fontSize: 'var(--text-sm)',
             color: value ? 'var(--text-primary)' : 'var(--text-tertiary)',
             background: disabled ? 'var(--surface-overlay)' : 'var(--surface-raised)',
             border: `1px solid ${error ? 'var(--field-error-text)' : focused ? 'var(--border-focus)' : 'var(--control-border)'}`,
             borderRadius: 'var(--radius-md)',
-            padding: '8px 32px 8px 12px',
+            padding: 'var(--space-2) var(--space-8) var(--space-2) var(--space-3)',
             outline: focused ? '2px solid transparent' : 'none', cursor: disabled ? 'not-allowed' : 'pointer',
             boxShadow: focused ? 'var(--shadow-focus)' : 'var(--shadow-inset)',
             transition: 'border-color var(--duration-fast) var(--ease-standard), box-shadow var(--duration-fast) var(--ease-standard)',
@@ -51,7 +52,7 @@ export function Select({
           })}
         </select>
         <span style={{
-          position: 'absolute', right: '10px', top: '50%', transform: 'translateY(-50%)',
+          display: 'flex', position: 'absolute', right: 'var(--space-3)', top: '50%', transform: 'translateY(-50%)',
           pointerEvents: 'none', color: 'var(--text-tertiary)',
         }}>
           <svg width="12" height="12" viewBox="0 0 12 12" fill="none">

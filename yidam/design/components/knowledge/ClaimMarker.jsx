@@ -15,13 +15,14 @@ export function ClaimMarker({ type = 'open', annotation }) {
 
   return (
     <span style={{
-      display: 'inline-flex', alignItems: 'baseline', gap: '3px',
-      padding: '1px 6px',
+      display: 'inline-flex', alignItems: 'baseline', gap: 'var(--space-1-5)',
+      maxWidth: '100%', boxSizing: 'border-box',
+      padding: 'var(--reference-inset)',
       borderRadius: 'var(--radius-sm)',
       fontFamily: 'var(--font-mono)',
-      fontSize: '0.78em',         /* scales with surrounding text */
+      fontSize: 'max(var(--reference-size), 0.78em)',         /* scales with surrounding text */
       fontWeight: 500,
-      lineHeight: 1.6,
+      lineHeight: 'var(--leading-snug)',
       whiteSpace: 'nowrap',
       verticalAlign: 'baseline',
       background: s.bg,
@@ -34,7 +35,7 @@ export function ClaimMarker({ type = 'open', annotation }) {
           fontFamily: 'var(--font-serif)',
           fontStyle: 'italic',
           fontWeight: 400,
-          marginLeft: '3px',
+          whiteSpace: 'normal', overflowWrap: 'anywhere', minWidth: 0,
         }}>
           {annotation}
         </span>

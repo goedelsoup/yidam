@@ -66,3 +66,81 @@
   transition-property: visibility;
   transition-delay: inherit;
 }
+
+/* A shared page frame. Each layer sets the measure of its content. */
+.ds-page {
+  box-sizing: border-box;
+  max-width: calc(var(--page-width) + 2 * var(--page-gutter));
+  margin-inline: auto;
+  padding: var(--space-6) var(--page-gutter) var(--space-12);
+  font-family: var(--font-ui);
+  color: var(--text-primary);
+}
+.ds-masthead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: var(--space-3);
+  padding-bottom: var(--space-4);
+  margin-bottom: var(--space-6);
+  border-bottom: var(--border-thin) solid var(--border-ui);
+  color: var(--text-secondary);
+  font-size: var(--text-sm);
+}
+.ds-masthead picture, .ds-masthead img { display: block; }
+.ds-masthead img { height: var(--space-7); width: auto; }
+@media (width < 21rem) {
+  .ds-masthead { gap: var(--space-2); }
+  .ds-masthead img { height: var(--space-6); }
+}
+.ds-page :is(input, textarea)::placeholder { color: var(--text-secondary); opacity: 1; }
+.ds-page :is(a, button):focus-visible {
+  outline: 2px solid var(--border-focus);
+  outline-offset: var(--space-1);
+}
+
+/* Opt in on the element that owns the layout. Nested groups set their own gaps. */
+.ds-stack, .ds-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-content: start;
+  gap: var(--stack-gap);
+}
+.ds-grid {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 15rem), 1fr));
+  align-items: start;
+}
+.ds-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--row-gap);
+}
+:is(.ds-grid, .ds-stack) > *, .ds-row > :not([data-ds-button]) { min-width: 0; }
+.ds-stack.ds-sections { gap: var(--section-gap); }
+.ds-row.ds-actions {
+  border-top: var(--border-thin) solid var(--border-ui);
+  padding-top: var(--stack-gap);
+  justify-content: flex-end;
+}
+.ds-title, .ds-heading {
+  margin: 0;
+  color: var(--text-primary);
+  font-family: var(--font-display);
+  font-weight: var(--heading-weight);
+  letter-spacing: var(--heading-tracking);
+  line-height: var(--leading-tight);
+  text-wrap: balance;
+  overflow-wrap: anywhere;
+}
+.ds-title { font-size: var(--title-size); }
+.ds-heading { font-size: var(--heading-size); }
+.ds-description {
+  margin: 0;
+  max-width: 65ch;
+  color: var(--text-secondary);
+  font: var(--text-base)/var(--leading-normal) var(--font-ui);
+  text-wrap: pretty;
+}
+:is(.ds-title, .ds-heading, .ds-row:has(> .ds-heading)) + .ds-description { margin-top: var(--space-1); }

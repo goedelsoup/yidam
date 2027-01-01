@@ -2,7 +2,7 @@ import { ReactNode } from 'react';
 
 /**
  * Inline epistemic annotation marker for corpus node prose.
- * Renders at 0.78em of the surrounding text size so it feels inline, not raised.
+ * Scales with the surrounding text at 0.78em, with a minimum of --reference-size.
  *
  * The three types map to the system's epistemic vocabulary:
  * - verified   — supported by a committed primary source

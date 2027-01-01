@@ -11,10 +11,10 @@ export function Textarea({
   const hintId = error || helper ? `${generatedId}-hint` : undefined;
 
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-1-5)', ...styleProp }}>
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--field-gap)', lineHeight: 'var(--field-leading)', ...styleProp }}>
       {label && (
         <label htmlFor={areaId} style={{
-          fontFamily: 'var(--font-ui)', fontSize: 'var(--text-sm)', fontWeight: 500,
+          fontFamily: 'var(--font-ui)', fontSize: 'var(--text-sm)', fontWeight: 'var(--weight-medium)',
           color: error ? 'var(--field-error-text)' : 'var(--text-primary)',
         }}>
           {label}
@@ -35,7 +35,7 @@ export function Textarea({
           background: disabled ? 'var(--surface-overlay)' : 'var(--surface-raised)',
           border: `1px solid ${error ? 'var(--field-error-text)' : focused ? 'var(--border-focus)' : 'var(--control-border)'}`,
           borderRadius: 'var(--radius-md)',
-          padding: '8px 12px',
+          padding: 'var(--space-inset-sm)',
           outline: focused ? '2px solid transparent' : 'none', resize: 'vertical',
           boxShadow: focused ? 'var(--shadow-focus)' : 'var(--shadow-inset)',
           lineHeight: 'var(--leading-relaxed)',
