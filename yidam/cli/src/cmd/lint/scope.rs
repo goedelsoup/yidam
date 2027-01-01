@@ -64,7 +64,7 @@
 //! `--depth 5` row is exactly that case: all 104 refs present, every tip resolvable. Records
 //! attributed to a boundary commit are dropped and reported as unverifiable instead.
 
-use std::collections::{BTreeSet, HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::path::Path;
 
 use anyhow::Result;
@@ -405,8 +405,6 @@ fn git_stdin(root: &Path, args: &[&str], input: &str) -> Result<String> {
 /// The evidence travels with the original commit, even across a rewritten rename.
 #[derive(Clone)]
 struct Settlement {
-    // Copies can share both a commit and an evolution. Moves keep this first path.
-    origin: String,
     commit: String,
     tips: Vec<String>,
     positions: Vec<String>,
@@ -425,6 +423,176 @@ pub(super) fn adding_commits(root: &Path) -> Result<HashMap<String, String>> {
         .into_iter()
         .map(|(file, first)| (file, first.commit))
         .collect())
+}
+
+/// A result path changed against every parent. Only prior instances may
+/// supply identity, inherited edges or alternate subject paths at the tips.
+struct PathChange {
+    first: crate::git::RawChange,
+    prior: Vec<(String, String)>,
+    merge: bool,
+}
+
+impl PathChange {
+    fn witness_paths(&self) -> impl Iterator<Item = &str> {
+        self.prior
+            .iter()
+            .map(|(path, _)| path.as_str())
+            .chain(self.prior.is_empty().then_some(self.first.path.as_str()))
+    }
+
+    fn objects(&self) -> impl Iterator<Item = String> + '_ {
+        std::iter::once(self.first.dst.clone()).chain(self.prior.iter().map(|(_, id)| id.clone()))
+    }
+
+    fn added_edges(&self, texts: &HashMap<String, String>) -> BTreeSet<(String, String)> {
+        let mut edges = texts
+            .get(&self.first.dst)
+            .map(|text| links_of(&self.first.path, text))
+            .unwrap_or_default();
+        for (path, id) in &self.prior {
+            if let Some(text) = texts.get(id) {
+                for edge in links_of(path, text) {
+                    edges.remove(&edge);
+                }
+            }
+        }
+        edges
+    }
+}
+
+/// A path omitted from even one parent diff is inherited unchanged. Git can
+/// omit a whole empty diff, so count the actual parents in the header.
+fn introduced_changes(listing: Vec<String>) -> HashMap<String, Vec<PathChange>> {
+    let mut rows = crate::git::raw_changes(listing).into_iter().peekable();
+    let mut commits = HashMap::new();
+    while let Some((header, changes)) = rows.next() {
+        let (sha, parents) = header.split_once(' ').unwrap_or((&header, ""));
+        let count = parents.split_whitespace().count().max(1);
+        let mut paths = BTreeMap::new();
+        let mut removed = HashMap::new();
+        let mut collect = |c: crate::git::RawChange| {
+            if c.regular_before && (!c.regular_after || c.status == b'R') {
+                *removed.entry(c.before().to_string()).or_insert(0) += 1;
+            }
+            paths.entry(c.path.clone()).or_insert_with(Vec::new).push(c);
+        };
+        changes.into_iter().for_each(&mut collect);
+        while let Some((_, changes)) = rows.next_if(|(next, _)| next == &header) {
+            changes.into_iter().for_each(&mut collect);
+        }
+        let mut changed = Vec::new();
+        for (path, comparisons) in paths {
+            if comparisons.len() != count {
+                continue;
+            }
+            // When the destination already existed, a parent may know the
+            // same node under its earlier name. For a new destination, a
+            // rename can carry identity only if the merge removed the source
+            // from every parent. Similarity to an earlier deletion is insufficient.
+            let existing = comparisons
+                .iter()
+                .any(|c| previous_instance(c) == Some(&path));
+            let prior = comparisons
+                .iter()
+                .filter_map(|c| {
+                    let source = previous_instance(c)?;
+                    (existing || removed.get(source) == Some(&count))
+                        .then(|| (source.to_string(), c.src.clone()))
+                })
+                .collect();
+            if let Some(first) = comparisons.into_iter().next() {
+                changed.push(PathChange {
+                    first,
+                    prior,
+                    merge: count > 1,
+                });
+            }
+        }
+        commits.insert(sha.to_string(), changed);
+    }
+    commits
+}
+
+/// The index into the evidence table identifies a settlement across moves.
+/// A deleted record stays auditable at its last name.
+#[derive(Clone)]
+struct Location {
+    path: String,
+    evolution: String,
+    live: bool,
+}
+
+#[derive(Clone, Default)]
+struct RecordHistory {
+    by_path: HashMap<String, usize>,
+    latest: BTreeMap<usize, Location>,
+}
+
+impl RecordHistory {
+    fn continued(&self, path: &str, evolution: &str) -> Option<usize> {
+        self.by_path.get(path).copied().or_else(|| {
+            self.latest
+                .iter()
+                .find_map(|(&id, at)| (!at.live && at.evolution == evolution).then_some(id))
+        })
+    }
+
+    /// A side branch can carry a settlement deleted before integration.
+    /// A live draft dropped by this merge never entered the receiving branch.
+    fn inherit_deleted(&mut self, side: &Self) {
+        for (&id, at) in &side.latest {
+            if !at.live && !self.latest.contains_key(&id) && !self.by_path.contains_key(&at.path) {
+                self.by_path.insert(at.path.clone(), id);
+                self.latest.insert(id, at.clone());
+            }
+        }
+    }
+
+    fn incoming(
+        &self,
+        path: &str,
+        evolution: &str,
+        result: &Self,
+        changes: &[crate::git::RawChange],
+    ) -> Option<usize> {
+        // Reserve every surviving side path for itself, even if a copy
+        // sorts before the original in the merge diff.
+        self.latest
+            .iter()
+            .find_map(|(&id, at)| (at.live && at.path == path).then_some(id))
+            .or_else(|| {
+                self.latest.iter().find_map(|(&id, at)| {
+                    (at.live
+                        && at.evolution == evolution
+                        && !result.latest.contains_key(&id)
+                        && !changes.iter().any(|c| c.regular_after && c.path == at.path))
+                    .then_some(id)
+                })
+            })
+    }
+}
+
+fn settlement(sha: &str, path: &str, text: &str) -> Settlement {
+    let head = crate::cmd::sangha::parse_resolution(text);
+    // Older records only identify the question and the electors.
+    // Infer their conventional filenames once, before any later move.
+    let positions = if head.positions_declared {
+        head.positions
+    } else {
+        let question = crate::cmd::sangha::evolution_of(path, text);
+        head.tips
+            .iter()
+            .filter_map(|tip| seat(tip))
+            .map(|name| format!("positions/{name}-{question}.md"))
+            .collect()
+    };
+    Settlement {
+        commit: sha.to_string(),
+        tips: head.tips,
+        positions,
+        remains_open: remains_open(text),
+    }
 }
 
 /// Start with the first addition of each record, then identify legacy splits.
@@ -457,6 +625,10 @@ fn settlements(root: &Path) -> Result<Settlements> {
         .args([
             "log",
             "--reverse",
+            "--topo-order",
+            "--full-history",
+            "--sparse",
+            "--diff-merges=first-parent",
             "--raw",
             "--no-abbrev",
             "--no-renames",
@@ -467,94 +639,102 @@ fn settlements(root: &Path) -> Result<Settlements> {
         .paths([RESOLUTIONS])
         .nul_fields()
         .map_err(|why| said("log", &why))?;
-    // (status, blob, path). The blob is the pre-image for a deletion and the post-image
-    // otherwise — the revision whose evolution is the question.
-    type RecordChange = (u8, String, String);
-    let mut parents = HashMap::new();
-    let commits: Vec<(String, Vec<RecordChange>)> = crate::git::raw_changes(listing)
-        .into_iter()
-        .map(|(header, changes)| {
-            let (sha, parent) = header.split_once(' ').unwrap_or((&header, ""));
-            // Only an immediate, single parent can identify a split settlement.
-            if !parent.is_empty() && !parent.contains(' ') {
-                parents.insert(sha.to_string(), parent.to_string());
-            }
-            // Apply the same record boundary as ls-tree at HEAD. Replacing a
-            // regular file with a symlink also takes the record out of the tree.
-            let changes = changes
-                .into_iter()
-                .filter(|c| is_record(&c.path))
-                .filter_map(|c| match (c.regular_before, c.regular_after) {
-                    (true, false) => Some((b'D', c.src, c.path)),
-                    (false, true) => Some((b'A', c.dst, c.path)),
-                    _ => None,
-                });
-            (sha.to_string(), changes.collect())
-        })
-        .collect();
-
-    let wanted: Vec<String> = commits
+    // Visit all branches, but apply each commit's actual delta to its first
+    // parent's state. --sparse keeps the ancestry through unrelated commits.
+    // Move the state along each branch. Only a fork needs a copy.
+    let commits = crate::git::raw_changes(listing);
+    let wanted = commits
         .iter()
-        .flat_map(|(_, cs)| cs.iter())
-        .map(|(_, blob, _)| blob.clone())
-        .collect::<BTreeSet<_>>()
-        .into_iter()
-        .collect();
-    let blobs = blobs(root, &wanted)?;
-    let evolution = |path: &str, blob: &str| {
-        crate::cmd::sangha::evolution_of(path, blobs.get(blob).map_or("", String::as_str))
-    };
-
-    let mut adds: HashMap<String, Settlement> = HashMap::new();
-    // Keep the last name even after deletion. Only a continuation replaces it.
-    let mut latest = HashMap::new();
-    // Evolutions whose record has left the tree, and the commit that first settled each.
-    let mut departed: HashMap<String, Settlement> = HashMap::new();
-    for (sha, changes) in &commits {
-        // Deletions first. `--raw` lists a commit's paths in path order, so a rename's add can
-        // come before the delete it continues.
-        for (_, blob, path) in changes.iter().filter(|(s, _, _)| *s == b'D') {
-            if let Some(first) = adds.get(path) {
-                departed
-                    .entry(evolution(path, blob))
-                    .or_insert_with(|| first.clone());
+        .flat_map(|(_, changes)| changes)
+        .filter(|c| is_record(&c.path) && c.regular_after)
+        .map(|c| c.dst.clone())
+        .collect::<BTreeSet<_>>();
+    let blobs = blobs(root, &wanted.into_iter().collect::<Vec<_>>())?;
+    let mut parents = HashMap::new();
+    let mut last_child = HashMap::new();
+    for (header, _) in &commits {
+        if let Some((sha, parents)) = header.split_once(' ') {
+            for parent in parents.split_whitespace() {
+                last_child.insert(parent, sha);
             }
-        }
-        for (_, blob, path) in changes.iter().filter(|(s, _, _)| *s == b'A') {
-            let settled = departed.remove(&evolution(path, blob));
-            let first = adds.entry(path.clone()).or_insert_with(|| {
-                settled.unwrap_or_else(|| {
-                    // Non-UTF-8 blobs carry no readable tips and get the usual warning.
-                    let text = blobs.get(blob).map_or("", String::as_str);
-                    let head = crate::cmd::sangha::parse_resolution(text);
-                    // Older records only identify the question and the electors.
-                    // Infer their conventional filenames once, before any later move.
-                    let positions = if head.positions_declared {
-                        head.positions
-                    } else {
-                        let question = crate::cmd::sangha::evolution_of(path, text);
-                        head.tips
-                            .iter()
-                            .filter_map(|tip| seat(tip))
-                            .map(|name| format!("positions/{name}-{question}.md"))
-                            .collect()
-                    };
-                    Settlement {
-                        origin: path.clone(),
-                        commit: sha.clone(),
-                        tips: head.tips,
-                        positions,
-                        remains_open: remains_open(text),
-                    }
-                })
-            });
-            latest.insert(first.origin.clone(), path.clone());
         }
     }
-    let unpaired = bind_splits(root, &mut adds, &parents)?;
+    let mut history: HashMap<&str, RecordHistory> = HashMap::new();
+    let mut evidence = Vec::new();
+    let mut head = "";
+    for (header, changes) in &commits {
+        let (sha, parent_list) = header.split_once(' ').unwrap_or((header, ""));
+        let mut inputs = parent_list.split_whitespace().map(|parent| {
+            if last_child.get(parent) == Some(&sha) {
+                history.remove(parent)
+            } else {
+                history.get(parent).cloned()
+            }
+            .unwrap_or_default()
+        });
+        let mut state = inputs.next().unwrap_or_default();
+        let sides: Vec<_> = inputs.collect();
+        if changes.iter().any(|c| is_record(&c.path)) || !sides.is_empty() {
+            if !parent_list.is_empty() && !parent_list.contains(' ') {
+                parents.insert(sha.to_string(), parent_list.to_string());
+            }
+            for side in &sides {
+                state.inherit_deleted(side);
+            }
+            // Handle departures first, even when the new name sorts earlier.
+            for c in changes
+                .iter()
+                .filter(|c| is_record(&c.path) && c.regular_before && !c.regular_after)
+            {
+                if let Some(at) = state
+                    .by_path
+                    .get(&c.path)
+                    .and_then(|id| state.latest.get_mut(id))
+                {
+                    at.live = false;
+                }
+            }
+            for c in changes
+                .iter()
+                .filter(|c| is_record(&c.path) && c.regular_after)
+            {
+                let text = blobs.get(&c.dst).map_or("", String::as_str);
+                let evolution = crate::cmd::sangha::evolution_of(&c.path, text);
+                let id = state
+                    .continued(&c.path, &evolution)
+                    .or_else(|| {
+                        sides
+                            .iter()
+                            .find_map(|side| side.incoming(&c.path, &evolution, &state, changes))
+                    })
+                    .unwrap_or_else(|| {
+                        evidence.push(settlement(sha, &c.path, text));
+                        evidence.len() - 1
+                    });
+                state.by_path.insert(c.path.clone(), id);
+                state.latest.insert(
+                    id,
+                    Location {
+                        path: c.path.clone(),
+                        evolution,
+                        live: true,
+                    },
+                );
+            }
+        }
+        history.insert(sha, state);
+        head = sha;
+    }
+    let result = history.remove(head).unwrap_or_default();
+    let mut records = result
+        .by_path
+        .iter()
+        .map(|(path, &id)| (path.clone(), evidence[id].clone()))
+        .collect();
+    let unpaired = bind_splits(root, &mut records, &parents, &evidence)?;
     Ok(Settlements {
-        audit_paths: latest.into_values().collect(),
-        records: adds,
+        audit_paths: result.latest.values().map(|at| at.path.clone()).collect(),
+        records,
         unpaired,
     })
 }
@@ -568,6 +748,7 @@ fn bind_splits(
     root: &Path,
     records: &mut HashMap<String, Settlement>,
     parents: &HashMap<String, String>,
+    evidence: &[Settlement],
 ) -> Result<BTreeSet<String>> {
     // --grep includes the body. Check the subject itself before attributing
     // a resolution to this corpus, especially in a repository with siblings.
@@ -578,10 +759,10 @@ fn bind_splits(
             subject.starts_with("resolve:").then(|| sha.to_string())
         })
         .collect();
-    for (path, first) in records.iter() {
-        if is_record(path) {
-            missing.remove(&first.commit);
-        }
+    // A rejected draft was recorded on its own branch. It cannot become
+    // an unrecorded resolution merely because the merge left it out.
+    for first in evidence {
+        missing.remove(&first.commit);
     }
     if missing.is_empty() {
         return Ok(missing);
@@ -596,11 +777,30 @@ fn bind_splits(
         }
     }
     let diffs = corpus_changes(root, &inspect)?;
+    // A clean merge can combine independent edits of the same file. Check
+    // introductions with exactly the same edge comparison as a recorded merge.
+    let objects: BTreeSet<_> = missing
+        .iter()
+        .filter_map(|sha| diffs.get(sha))
+        .flatten()
+        .filter(|p| {
+            p.merge && is_instance(&p.first.path) && p.first.regular_after && !p.prior.is_empty()
+        })
+        .flat_map(PathChange::objects)
+        .collect();
+    let texts = blobs(root, &objects.into_iter().collect::<Vec<_>>())?;
     let mut paired = HashMap::new();
     missing.retain(|sha| {
         if !diffs.get(sha).is_some_and(|diff| {
-            diff.iter().any(|c| {
-                c.path.starts_with(".yidam/corpus/") || c.before().starts_with(".yidam/corpus/")
+            diff.iter().any(|path| {
+                let c = &path.first;
+                if path.merge {
+                    is_instance(&c.path)
+                        && c.regular_after
+                        && (path.prior.is_empty() || !path.added_edges(&texts).is_empty())
+                } else {
+                    c.path.starts_with(".yidam/corpus/") || c.before().starts_with(".yidam/corpus/")
+                }
             })
         }) {
             return false;
@@ -611,6 +811,7 @@ fn bind_splits(
         let Some([change]) = diffs.get(*child).map(Vec::as_slice) else {
             return true;
         };
+        let change = &change.first;
         if change.status != b'A'
             || !is_record(&change.path)
             || records
@@ -654,7 +855,7 @@ fn roots_among(root: &Path, shas: &BTreeSet<String>) -> Result<HashSet<String>> 
 fn corpus_changes(
     root: &Path,
     shas: &BTreeSet<String>,
-) -> Result<HashMap<String, Vec<crate::git::RawChange>>> {
+) -> Result<HashMap<String, Vec<PathChange>>> {
     if shas.is_empty() {
         return Ok(HashMap::new());
     }
@@ -663,6 +864,8 @@ fn corpus_changes(
         .args([
             "diff-tree",
             "--stdin",
+            "--diff-merges=separate",
+            "--format=%H %P",
             "-r",
             "-M",
             "--raw",
@@ -672,7 +875,7 @@ fn corpus_changes(
         .stdin(input)
         .nul_fields()
         .map_err(|why| said("diff-tree", &why))?;
-    Ok(crate::git::raw_changes(listing).into_iter().collect())
+    Ok(introduced_changes(listing))
 }
 
 /// Resolve every `ma/<elector>@<hash>` tip to a commit, in one subprocess.
@@ -962,16 +1165,13 @@ fn audit_history(root: &Path, head: &BTreeSet<String>) -> Result<Vec<ScopeAudit>
     let mut want_paths: BTreeSet<String> = BTreeSet::new();
     let mut want_blobs: BTreeSet<String> = BTreeSet::new();
     for sha in &shas {
-        for c in changes.get(sha).into_iter().flatten() {
+        for path in changes.get(sha).into_iter().flatten() {
+            let c = &path.first;
             if !is_instance(&c.path) || !c.regular_after {
                 continue;
             }
-            let previous = previous_instance(c);
-            want_paths.insert(previous.unwrap_or(&c.path).to_string());
-            want_blobs.insert(c.dst.clone());
-            if previous.is_some() {
-                want_blobs.insert(c.src.clone());
-            }
+            want_paths.extend(path.witness_paths().map(str::to_string));
+            want_blobs.extend(path.objects());
         }
     }
     let live_tips: Vec<String> = resolved.values().cloned().collect();
@@ -1027,17 +1227,16 @@ fn audit_history(root: &Path, head: &BTreeSet<String>) -> Result<Vec<ScopeAudit>
             .filter_map(|t| resolved.get(t).cloned())
             .collect();
         let mut positions = None;
-        for c in changes.get(sha).into_iter().flatten() {
+        for path in changes.get(sha).into_iter().flatten() {
+            let c = &path.first;
             if !is_instance(&c.path) || !c.regular_after {
                 continue;
             }
             let id = node_id(&c.path);
-            let previous = previous_instance(c);
-            let tip_path = previous.unwrap_or(&c.path);
-            if previous.is_none() {
+            if path.prior.is_empty() {
                 let mut held = tips
                     .iter()
-                    .any(|t| at_tip.contains(&(t.clone(), tip_path.to_string())));
+                    .any(|t| at_tip.contains(&(t.clone(), c.path.clone())));
                 if !held && audit.unreadable_tips.is_empty() && !first.positions.is_empty() {
                     // Read participating files at most once per settlement, and only
                     // when a new node needs a witness from prose.
@@ -1052,22 +1251,16 @@ fn audit_history(root: &Path, head: &BTreeSet<String>) -> Result<Vec<ScopeAudit>
                     held,
                 });
             }
-            let after = blobs
-                .get(&c.dst)
-                .map(|t| links_of(&c.path, t))
-                .unwrap_or_default();
-            let before = previous
-                .and_then(|path| blobs.get(&c.src).map(|text| links_of(path, text)))
-                .unwrap_or_default();
-            for edge in after.difference(&before) {
+            for edge in path.added_edges(&blobs) {
                 let held = tips.iter().any(|t| {
-                    // A dangling link cannot borrow a target from another elector.
-                    // Links outside the instance graph still compare by declaration.
-                    tip_edges
-                        .get(&(t.clone(), tip_path.to_string()))
-                        .is_some_and(|edges| edges.contains(edge))
-                        && (!is_instance(&edge.1)
-                            || endpoints.contains(&(t.clone(), edge.1.clone())))
+                    // The target and the matching declaration must stand at
+                    // the same tip, whichever parent name the elector used.
+                    (!is_instance(&edge.1) || endpoints.contains(&(t.clone(), edge.1.clone())))
+                        && path.witness_paths().any(|subject| {
+                            tip_edges
+                                .get(&(t.clone(), subject.to_string()))
+                                .is_some_and(|edges| edges.contains(&edge))
+                        })
                 });
                 audit.introduced.push(Introduced {
                     node: id.clone(),
@@ -1480,6 +1673,422 @@ mod tests {
     // Named apart from the test helper `audit` above, which builds one by hand.
     fn audit_repo(root: &Path, records: &[Resolution]) -> Vec<ScopeAudit> {
         super::audit(root, records)
+    }
+
+    const E_RECORD: &str = ".yidam/sangha/resolutions/e.md";
+    const OTHER_RECORD: &str = ".yidam/sangha/resolutions/other.md";
+    const X_NODE: &str = ".yidam/corpus/concept/x.yml";
+    const Y_NODE: &str = ".yidam/corpus/concept/y.yml";
+    const X_TEXT: &str = "class: concept\nlabel: an instance with enough common text to detect a rename\nsummary: the second line also survives the move\n";
+    const X_LINK: &str = "links:\n  - target: b.yml\n    relationship: asks\n";
+
+    fn merge_ours(root: &Path) {
+        git(
+            root,
+            &["merge", "--no-ff", "-s", "ours", "--no-commit", "side"],
+        );
+    }
+
+    #[test]
+    fn merge_review_similarity_to_a_deleted_node_cannot_supply_a_node_or_edge() {
+        let (tmp, tip) = repo();
+        let root = tmp.path();
+        write(root, X_NODE, &format!("{X_TEXT}{X_LINK}"));
+        commit(root, "establish: x");
+        git(root, &["branch", "side"]);
+        git(root, &["rm", X_NODE]);
+        commit(root, "withdraw: x");
+        git(root, &["switch", "side"]);
+        write(root, "side.md", "side");
+        commit(root, "revise: side");
+        git(root, &["switch", "main"]);
+        merge_ours(root);
+        write(root, Y_NODE, &format!("{X_TEXT}{X_LINK}extra: new\n"));
+        write(
+            root,
+            E_RECORD,
+            &record(&[format!("ma/one@{tip}")], "Nothing."),
+        );
+        commit(root, "resolve: e");
+        let diff = crate::git::fixture::git_out(
+            root,
+            &["diff-tree", "-r", "-M", "--name-status", "HEAD^2", "HEAD"],
+        );
+        assert!(
+            diff.lines()
+                .any(|l| l.starts_with('R') && l.ends_with(Y_NODE)),
+            "{diff}"
+        );
+        let checks = run(root);
+        assert!(checks.resolution_scope_unverifiable.passed());
+        let found = checks.resolution_scope_unheld.violations;
+        assert_eq!(found.len(), 1, "{found:?}");
+        assert!(
+            found[0].detail.contains("seats `concept/y`") && found[0].detail.contains("1 edge(s)")
+        );
+    }
+
+    #[test]
+    fn merge_review_elector_can_hold_an_edge_at_the_other_parent_path() {
+        let (tmp, _) = repo();
+        let root = tmp.path();
+        write(root, X_NODE, X_TEXT);
+        commit(root, "establish: x");
+        git(root, &["switch", "-c", "side"]);
+        git(root, &["mv", X_NODE, Y_NODE]);
+        commit(root, "rename: x to y");
+        git(root, &["switch", "ma/one"]);
+        write(root, X_NODE, &format!("{X_TEXT}{X_LINK}"));
+        commit(root, "revise: hold an edge on x");
+        let tip = head(root);
+        git(root, &["switch", "main"]);
+        git(root, &["merge", "--no-ff", "--no-commit", "side"]);
+        write(root, Y_NODE, &format!("{X_TEXT}{X_LINK}"));
+        write(
+            root,
+            E_RECORD,
+            &record(&[format!("ma/one@{tip}")], "Nothing."),
+        );
+        commit(root, "resolve: e");
+        let checks = run(root);
+        assert!(checks.resolution_scope_unverifiable.passed());
+        assert!(
+            checks.resolution_scope_unheld.passed(),
+            "{:?}",
+            checks.resolution_scope_unheld
+        );
+    }
+
+    #[test]
+    fn merge_review_clean_auto_merge_of_the_same_node_needs_no_second_record() {
+        let (tmp, tip) = repo();
+        let root = tmp.path();
+        let a = ".yidam/corpus/concept/a.yml";
+        let base = "class: concept\nlabel: before\nfirst: 1\nsecond: 2\nthird: 3\nsummary: old\n";
+        write(root, a, base);
+        commit(root, "revise: prepare a");
+        git(root, &["switch", "-c", "side"]);
+        write(root, a, &base.replace("old", "new"));
+        write(
+            root,
+            E_RECORD,
+            &record(&[format!("ma/one@{tip}")], "Nothing."),
+        );
+        commit(root, "synthesize: e");
+        let original = full_head(root);
+        git(root, &["switch", "main"]);
+        write(root, a, &base.replace("before", "after"));
+        commit(root, "revise: change label");
+        git(root, &["merge", "--no-ff", "-m", "resolve: e", "side"]);
+        assert_eq!(adding_commits(root).unwrap().get(E_RECORD), Some(&original));
+        assert!(run(root).resolution_scope_unverifiable.passed());
+    }
+
+    #[test]
+    fn merge_review_move_of_a_record_unique_to_main_keeps_its_settlement() {
+        let (tmp, tip) = repo();
+        let root = tmp.path();
+        git(root, &["switch", "-c", "side"]);
+        write(root, "side.md", "side");
+        commit(root, "revise: side");
+        git(root, &["switch", "main"]);
+        write(
+            root,
+            E_RECORD,
+            &record(&[format!("ma/one@{tip}")], "Nothing."),
+        );
+        commit(root, "synthesize: e");
+        let original = full_head(root);
+        git(root, &["merge", "--no-ff", "--no-commit", "side"]);
+        git(root, &["mv", E_RECORD, OTHER_RECORD]);
+        write(root, Y_NODE, X_TEXT);
+        commit(root, "rename: move record during integration");
+        assert_eq!(
+            adding_commits(root).unwrap().get(OTHER_RECORD),
+            Some(&original)
+        );
+        assert!(run(root).resolution_scope_unheld.passed());
+    }
+
+    #[test]
+    fn merge_review_rejected_draft_cannot_settle_a_later_record() {
+        let (tmp, tip) = repo();
+        let root = tmp.path();
+        git(root, &["switch", "-c", "side"]);
+        write(
+            root,
+            E_RECORD,
+            &record(&[format!("ma/one@{tip}")], "See `concept/y`."),
+        );
+        write(root, X_NODE, X_TEXT);
+        commit(root, "synthesize: draft");
+        git(root, &["switch", "main"]);
+        merge_ours(root);
+        commit(root, "revise: reject draft");
+        assert!(run(root).resolution_scope_unheld.passed());
+        write(
+            root,
+            E_RECORD,
+            &record(&[format!("ma/one@{tip}")], "Nothing."),
+        );
+        write(root, Y_NODE, X_TEXT);
+        commit(root, "resolve: e");
+        assert_eq!(
+            adding_commits(root).unwrap().get(E_RECORD),
+            Some(&full_head(root))
+        );
+        let checks = run(root);
+        assert!(checks.resolution_scope_unverifiable.passed());
+        assert!(checks.resolution_scope_unheld.violations[0]
+            .detail
+            .contains("concept/y"));
+    }
+
+    #[test]
+    fn merge_review_rejected_deletion_cannot_turn_a_copy_into_a_move() {
+        let (tmp, tip) = repo();
+        let root = tmp.path();
+        let text = record(&[format!("ma/one@{tip}")], "Nothing.");
+        write(root, E_RECORD, &text);
+        commit(root, "synthesize: e");
+        git(root, &["switch", "-c", "side"]);
+        git(root, &["rm", E_RECORD]);
+        commit(root, "retire: remove record");
+        git(root, &["switch", "main"]);
+        merge_ours(root);
+        commit(root, "revise: keep record");
+        write(root, OTHER_RECORD, &text);
+        write(root, Y_NODE, X_TEXT);
+        commit(root, "resolve: copy");
+        assert_eq!(
+            adding_commits(root).unwrap().get(OTHER_RECORD),
+            Some(&full_head(root))
+        );
+        assert_eq!(run(root).resolution_scope_unheld.violations.len(), 1);
+    }
+
+    #[test]
+    fn merge_review_inherited_record_does_not_license_a_new_edge() {
+        let (tmp, tip) = repo();
+        let root = tmp.path();
+        git(root, &["switch", "-c", "side"]);
+        write(
+            root,
+            E_RECORD,
+            &record(&[format!("ma/one@{tip}")], "Nothing."),
+        );
+        commit(root, "synthesize: e");
+        git(root, &["switch", "main"]);
+        git(root, &["merge", "--no-ff", "--no-commit", "side"]);
+        write(
+            root,
+            ".yidam/corpus/concept/a.yml",
+            &format!("class: concept\n{X_LINK}"),
+        );
+        commit(root, "resolve: add an edge");
+        let warnings = run(root).resolution_scope_unverifiable.violations;
+        assert_eq!(warnings.len(), 1, "{warnings:?}");
+        assert!(warnings[0].detail.contains(&full_head(root)));
+    }
+
+    #[test]
+    fn merge_review_incoming_record_and_a_copy_have_distinct_settlements() {
+        let (tmp, tip) = repo();
+        let root = tmp.path();
+        let text = record(&[format!("ma/one@{tip}")], "Nothing.");
+        git(root, &["switch", "-c", "side"]);
+        write(root, OTHER_RECORD, &text);
+        commit(root, "synthesize: e");
+        let original = full_head(root);
+        git(root, &["switch", "main"]);
+        git(root, &["merge", "--no-ff", "--no-commit", "side"]);
+        write(root, E_RECORD, &text);
+        write(root, Y_NODE, X_TEXT);
+        commit(root, "resolve: independent copy");
+        let adds = adding_commits(root).unwrap();
+        assert_eq!(adds.get(OTHER_RECORD), Some(&original));
+        assert_eq!(adds.get(E_RECORD), Some(&full_head(root)));
+        assert_eq!(run(root).resolution_scope_unheld.violations.len(), 1);
+    }
+
+    fn begin_merge(root: &Path, base: &str) {
+        git(root, &["switch", "-q", "-c", "side"]);
+        write(root, "side.md", "Side work");
+        commit(root, "revise: side work");
+        git(root, &["switch", "-q", base]);
+        git(root, &["merge", "--no-ff", "--no-commit", "side"]);
+    }
+
+    #[test]
+    fn merge_settlement_reports_only_the_node_and_edge_neither_parent_held() {
+        use std::fmt::Write as _;
+
+        let (tmp, tip) = repo();
+        let root = tmp.path();
+        let a = ".yidam/corpus/concept/a.yml";
+        let file = ".yidam/sangha/resolutions/e.md";
+        let links = |verbs: &[&str]| {
+            let mut text = String::from("class: concept\nlinks:\n");
+            for verb in verbs {
+                let _ = writeln!(text, "  - target: b.yml\n    relationship: {verb}");
+            }
+            text
+        };
+        git(root, &["switch", "-q", "-c", "side"]);
+        write(root, a, &links(&["asks"]));
+        write(root, ".yidam/corpus/concept/right.yml", "class: concept\n");
+        commit(root, "revise: right parent");
+        git(root, &["switch", "-q", "main"]);
+        write(root, a, &links(&["rests-on"]));
+        write(root, ".yidam/corpus/concept/left.yml", "class: concept\n");
+        commit(root, "revise: left parent");
+        // Resolve the divergent versions of a explicitly, without invoking a merge driver.
+        git(root, &["merge", "-s", "ours", "--no-commit", "side"]);
+        write(root, a, &links(&["asks", "rests-on", "extends"]));
+        write(root, ".yidam/corpus/concept/right.yml", "class: concept\n");
+        write(root, ".yidam/corpus/concept/c.yml", "class: concept\n");
+        write(root, file, &record(&[format!("ma/one@{tip}")], "Nothing."));
+        commit(root, "resolve: e");
+
+        let checks = run(root);
+        assert!(
+            checks.resolution_scope_unverifiable.passed(),
+            "{:?}",
+            checks.resolution_scope_unverifiable
+        );
+        let findings = checks.resolution_scope_unheld.violations;
+        assert_eq!(findings.len(), 2, "{findings:?}");
+        assert!(findings
+            .iter()
+            .any(|v| v.detail.contains("concept/a -[extends]-> concept/b")));
+        assert!(findings
+            .iter()
+            .any(|v| v.detail.contains("seats `concept/c`")));
+        assert_eq!(
+            adding_commits(root).unwrap().get(file),
+            Some(&full_head(root))
+        );
+    }
+
+    #[test]
+    fn merge_settlement_survives_record_deletion_in_a_nested_corpus() {
+        let (tmp, tip) = repo();
+        let root = tmp.path();
+        let nested = root.join("nested");
+        let file = ".yidam/sangha/resolutions/e.md";
+        begin_merge(root, "main");
+        write(&nested, ".yidam/corpus/concept/c.yml", "class: concept\n");
+        write(
+            &nested,
+            file,
+            &record(&[format!("ma/one@{tip}")], "Nothing."),
+        );
+        write(root, ".yidam/corpus/concept/outer.yml", "class: concept\n");
+        commit(root, "synthesize: e");
+        std::fs::remove_file(nested.join(file)).unwrap();
+        commit(root, "retire: remove the record");
+
+        let checks = run(&nested);
+        assert!(checks.resolution_scope_unverifiable.passed());
+        let findings = checks.resolution_scope_unheld.violations;
+        assert_eq!(findings.len(), 1, "{findings:?}");
+        assert!(findings[0].detail.contains("seats `concept/c`"));
+    }
+
+    #[test]
+    fn merge_settlement_without_a_record_warns_until_its_unique_split_child() {
+        let (tmp, tip) = repo();
+        let root = tmp.path();
+        begin_merge(root, "main");
+        write(root, ".yidam/corpus/concept/c.yml", "class: concept\n");
+        commit(root, "resolve: e");
+        let merge = full_head(root);
+        let warnings = run(root).resolution_scope_unverifiable.violations;
+        assert_eq!(warnings.len(), 1, "{warnings:?}");
+        assert!(warnings[0].detail.contains(&merge));
+
+        let file = ".yidam/sangha/resolutions/e.md";
+        write(root, file, &record(&[format!("ma/one@{tip}")], "Nothing."));
+        commit(root, "record: e");
+        let checks = run(root);
+        assert!(checks.resolution_scope_unverifiable.passed());
+        assert_eq!(checks.resolution_scope_unheld.violations.len(), 1);
+        assert_eq!(adding_commits(root).unwrap().get(file), Some(&merge));
+    }
+
+    #[test]
+    fn merge_settlement_inherited_from_a_side_branch_stays_at_its_original_commit() {
+        let (tmp, tip) = repo();
+        let root = tmp.path();
+        let file = ".yidam/sangha/resolutions/e.md";
+        git(root, &["switch", "-q", "-c", "side"]);
+        write(root, ".yidam/corpus/concept/c.yml", "class: concept\n");
+        write(root, file, &record(&[format!("ma/one@{tip}")], "Nothing."));
+        commit(root, "resolve: e");
+        let original = full_head(root);
+        git(root, &["switch", "-q", "main"]);
+        git(root, &["merge", "--no-ff", "--no-commit", "side"]);
+        commit(root, "resolve: integrate existing work");
+
+        let checks = run(root);
+        assert!(checks.resolution_scope_unverifiable.passed());
+        assert_eq!(checks.resolution_scope_unheld.violations.len(), 1);
+        assert_eq!(adding_commits(root).unwrap().get(file), Some(&original));
+    }
+
+    #[test]
+    fn merge_settlement_deleted_before_integration_still_has_reachable_evidence() {
+        let (tmp, tip) = repo();
+        let root = tmp.path();
+        let file = ".yidam/sangha/resolutions/e.md";
+        git(root, &["switch", "-q", "-c", "work"]);
+        begin_merge(root, "work");
+        write(root, ".yidam/corpus/concept/c.yml", "class: concept\n");
+        write(root, file, &record(&[format!("ma/one@{tip}")], "Nothing."));
+        commit(root, "synthesize: e");
+        std::fs::remove_file(root.join(file)).unwrap();
+        commit(root, "retire: delete before integration");
+        git(root, &["switch", "-q", "main"]);
+        git(root, &["merge", "--no-ff", "--no-commit", "work"]);
+        commit(root, "revise: integrate the settlement");
+
+        let checks = run(root);
+        assert!(checks.resolution_scope_unverifiable.passed());
+        assert_eq!(checks.resolution_scope_unheld.violations.len(), 1);
+    }
+
+    #[test]
+    fn merge_settlement_counts_a_third_parent_and_keeps_its_existing_node() {
+        let (tmp, tip) = repo();
+        let root = tmp.path();
+        git(root, &["switch", "-q", "-c", "second"]);
+        write(root, "second.md", "Second");
+        commit(root, "revise: second parent");
+        git(root, &["switch", "-q", "-c", "third", "main"]);
+        let d = ".yidam/corpus/concept/d.yml";
+        write(root, d, "class: concept\n");
+        commit(root, "establish: third parent holds d");
+        git(root, &["switch", "-q", "main"]);
+        write(root, "first.md", "First");
+        commit(root, "revise: first parent");
+        git(
+            root,
+            &["merge", "--no-ff", "--no-commit", "second", "third"],
+        );
+        write(root, d, "class: concept\nlabel: D\n");
+        write(root, ".yidam/corpus/concept/c.yml", "class: concept\n");
+        write(
+            root,
+            ".yidam/sangha/resolutions/e.md",
+            &record(&[format!("ma/one@{tip}")], "Nothing."),
+        );
+        commit(root, "resolve: e");
+
+        let checks = run(root);
+        assert!(checks.resolution_scope_unverifiable.passed());
+        let findings = checks.resolution_scope_unheld.violations;
+        assert_eq!(findings.len(), 1, "{findings:?}");
+        assert!(findings[0].detail.contains("seats `concept/c`"));
     }
 
     /// The whole check, end to end, on the case the measured corpus produced three times.
