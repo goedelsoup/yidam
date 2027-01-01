@@ -3117,6 +3117,10 @@ report names each under `refused`, with its reason. If no step can run, nothing 
 The commits move the branch and not your checkout. The run prints the `git restore` line that
 takes them, whether it finished or stopped.
 
+A record can hold a key this yidam does not know, because a later one wrote it. A run that would
+change such a record stops before its first step, with exit code 2. It names each key and commits
+nothing. `yidam phases` and `yidam phase run --dry-run` still read the record.
+
 Until every step of the resolved plan is recorded, the phase reads `interrupted`. That is true
 in `yidam phases`, in `yidam status` and in `yidam due`'s phase clock. The state has no ref
 shape — only the record knows it.

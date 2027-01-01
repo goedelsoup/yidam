@@ -40,10 +40,12 @@
 use std::path::Path;
 
 use anyhow::{Context, Result};
+use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
+use yidam_core::yaml::Value;
 
 use crate::newer::{explain, PinAt};
-use crate::record_format::{self, Answer};
+use crate::record_format::{self, Answer, UnknownKeys};
 
 /// The record format's version, here from the first commit for the reason
 /// [`crate::cmd::run::receipt::FORMAT_VERSION`] gives: a field added after release strands
@@ -76,8 +78,9 @@ pub struct Input {
     /// (#2840). The commit cannot say, because two baselines can stand at one.
     ///
     /// Absent from a record an older binary wrote, and where the phase began on a branch that is
-    /// no baseline. An older binary reads past it, and its `phase run` writes the record back
-    /// without it, which leaves a record that names none rather than one that names the wrong one.
+    /// no baseline. A binary older than this key reads past it, and its `phase run` writes the
+    /// record back without it: [`refuse_unknown_keys`] is later than 0.39.0. That leaves a record
+    /// that names none rather than one that names the wrong one.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub baseline: Option<String>,
     /// `.yidam/capabilities.toml`'s digest at `commit`, or the digest of nothing where that
@@ -213,20 +216,68 @@ impl Record {
 /// table — `crate::cmd::phases::collect_phases`, which reads every record in one `cat-file` —
 /// discards it.
 pub fn read(root: &Path, git_ref: &str, slug: &str) -> Result<Option<Record>> {
+    let file = named(git_ref, slug);
+    let Some(text) = text(root, &file)? else {
+        return Ok(None);
+    };
+    Record::parse(&file, &text)
+        .needed(&file)
+        .map(Some)
+        .map_err(|why| explain(why, &PinAt::Disk(root.to_path_buf())))
+}
+
+/// The record at `git_ref`, as git and an error name it.
+fn named(git_ref: &str, slug: &str) -> String {
+    format!("{git_ref}:{}", path(slug))
+}
+
+/// The text of the record `file` names, or `None` where the ref carries none.
+fn text(root: &Path, file: &str) -> Result<Option<String>> {
     let out = crate::git::Git::new(root)
         .arg("show")
-        .rev(format!("{git_ref}:{}", path(slug)))
+        .rev(file)
         .output()
         .context("reading the phase record out of git")?;
     if !out.status.success() {
         return Ok(None);
     }
     let text = String::from_utf8(out.stdout).context("the phase record is not UTF-8")?;
-    let file = format!("{git_ref}:{}", path(slug));
-    Record::parse(&file, &text)
-        .needed(&file)
-        .map(Some)
-        .map_err(|why| explain(why, &PinAt::Disk(root.to_path_buf())))
+    Ok(Some(text))
+}
+
+/// Refuse to rewrite the record at `git_ref` where it holds a key this binary does not know
+/// (#3431): the write would drop it. A new field does not move `format_version`, so [`read`] reads
+/// such a record.
+///
+/// Asked before the first commit of a run. A record refused between two steps would leave the
+/// first step's commits on the branch, and nothing that says it ran.
+pub(crate) fn refuse_unknown_keys(root: &Path, git_ref: &str, slug: &str) -> Result<()> {
+    let file = named(git_ref, slug);
+    let Some(text) = text(root, &file)? else {
+        return Ok(());
+    };
+    unknown_keys(&file, &text)?
+        .refuse()
+        .map_err(|why| explain(why.into(), &PinAt::Disk(root.to_path_buf())))
+}
+
+/// Each key of `text` that no type here takes: in the record, in `input` and in each step.
+fn unknown_keys(file: &str, text: &str) -> Result<UnknownKeys> {
+    fn note<T: DeserializeOwned>(unknown: &mut UnknownKeys, under: &str, at: Option<&Value>) {
+        let keys = at.and_then(Value::as_mapping).into_iter();
+        let names = keys.flat_map(|m| m.keys()).filter_map(Value::as_str);
+        unknown.note::<T>(under, names);
+    }
+    let held: Value =
+        yidam_core::yaml::from_str(text).with_context(|| format!("{file} does not parse"))?;
+    let mut unknown = UnknownKeys::new(file);
+    note::<Record>(&mut unknown, "", Some(&held));
+    note::<Input>(&mut unknown, "input.", held.get("input"));
+    let steps = held.get("completed").and_then(Value::as_sequence);
+    for step in steps.into_iter().flatten() {
+        note::<Step>(&mut unknown, "completed.", Some(step));
+    }
+    Ok(unknown)
 }
 
 #[cfg(test)]
@@ -285,7 +336,7 @@ mod tests {
     }
 
     /// The other direction: a reader that does not know a field reads past it, which is what an
-    /// older binary does with `baseline`.
+    /// older binary does with `baseline`. [`refuse_unknown_keys`] is what keeps it in a rewrite.
     #[test]
     fn a_field_this_binary_does_not_know_is_read_past() {
         let text = opened()
@@ -294,6 +345,37 @@ mod tests {
             .replace("  baseline: main\n", "  baseline: main\n  from_later: x\n");
         assert!(text.contains("from_later"), "{text}");
         assert_eq!(parsed(&text).unwrap(), opened());
+    }
+
+    /// #3431: every key this binary writes is one it knows, and each other key is named by where
+    /// it stands. A key it wrote and did not know would stop its own second run.
+    #[test]
+    fn an_unknown_key_is_named_at_each_level_and_a_known_one_is_not() {
+        let mut full = opened();
+        full.plan = Some(vec!["low-flow".into(), "travel-tier".into()]);
+        for step in ["low-flow", "travel-tier"] {
+            full.completed.push(Step {
+                step: step.into(),
+                outcome: "ran".into(),
+                commit: Some("abc1234".into()),
+            });
+        }
+        let ours = full.to_yaml().unwrap();
+        assert_eq!(unknown_keys("a record", &ours).unwrap().refuse(), Ok(()));
+
+        let mut held: Value = yidam_core::yaml::from_str(&ours).unwrap();
+        held["owner"] = Value::Null;
+        held["input"]["seed"] = 7.into();
+        held["completed"][1]["host"] = "h".into();
+        let text = yidam_core::yaml::to_string(&held).unwrap();
+        assert_eq!(parsed(&text).unwrap(), full, "it is read all the same");
+        let said = unknown_keys("a record", &text).unwrap().refuse();
+        let said = said.unwrap_err().to_string();
+        assert!(
+            said.starts_with("a record holds ")
+                && said.contains(": `completed.host`, `input.seed`, `owner`."),
+            "{said}"
+        );
     }
 
     /// The whole point of the record, in three lines: a phase that has never run and a phase
