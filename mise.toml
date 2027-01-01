@@ -381,6 +381,7 @@ run = [
   "dafny verify sangha.dfy",
   "python3 fixtures.py",
   "lake build Yidam",
+  "lake env lean --run ResolutionFixtures.lean",
 ]
 
 # ── supply chain (#463) ───────────────────────────────────────────────────

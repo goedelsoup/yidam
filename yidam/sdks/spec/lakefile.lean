@@ -11,5 +11,5 @@ package Yidam
 -- Core imports sibling modules outside the Core namespace.
 lean_lib Yidam where
   roots   := #[`Core]
-  globs   := #[.one `Core, .one `Resolution, .one `Projection, .one `Events]
+  globs   := #[.one `Core, .one `Resolution, .one `ResolutionFixtures, .one `Projection, .one `Events]
   srcDir  := "."
