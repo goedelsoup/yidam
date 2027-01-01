@@ -13,7 +13,7 @@
     "streamflow"
   ],
   "commands": {
-    "covered": 245,
+    "covered": 246,
     "of": 814,
     "rows": [
       {
@@ -102,7 +102,7 @@
       },
       {
         "name": "due",
-        "cells": "x--x------x"
+        "cells": "x--x--x---x"
       },
       {
         "name": "embed",
