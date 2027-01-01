@@ -804,6 +804,14 @@ pub(crate) fn audit(root: &Path, records: &[Resolution]) -> Vec<ScopeAudit> {
         .collect()
 }
 
+/// Git pairs files by similarity, including drafts and class definitions.
+/// Only a previous instance can carry its identity and edges through a move.
+/// An incoming file needs witnesses at its destination, just like an addition.
+fn previous_instance(change: &crate::git::RawChange) -> Option<&str> {
+    let path = change.before();
+    (change.status != b'A' && is_instance(path)).then_some(path)
+}
+
 fn audit_history(root: &Path, files: &BTreeSet<String>) -> Result<Vec<ScopeAudit>> {
     let Settlements {
         records: mut adds,
@@ -851,9 +859,10 @@ fn audit_history(root: &Path, files: &BTreeSet<String>) -> Result<Vec<ScopeAudit
             if !is_instance(&c.path) || c.status == b'D' {
                 continue;
             }
-            want_paths.insert(c.before().to_string());
+            let previous = previous_instance(c);
+            want_paths.insert(previous.unwrap_or(&c.path).to_string());
             want_blobs.insert(c.dst.clone());
-            if c.status != b'A' {
+            if previous.is_some() {
                 want_blobs.insert(c.src.clone());
             }
         }
@@ -901,10 +910,12 @@ fn audit_history(root: &Path, files: &BTreeSet<String>) -> Result<Vec<ScopeAudit
                 continue;
             }
             let id = node_id(&c.path);
-            if c.status == b'A' {
+            let previous = previous_instance(c);
+            let tip_path = previous.unwrap_or(&c.path);
+            if previous.is_none() {
                 let mut held = false;
                 for t in &tips {
-                    held = at_tip.contains(&(t.clone(), c.before().to_string()))
+                    held = at_tip.contains(&(t.clone(), tip_path.to_string()))
                         || named_in_a_position(root, t, &id)?;
                     if held {
                         break;
@@ -920,18 +931,14 @@ fn audit_history(root: &Path, files: &BTreeSet<String>) -> Result<Vec<ScopeAudit
                 .get(&c.dst)
                 .map(|t| links_of(&c.path, t))
                 .unwrap_or_default();
-            let before = match c.status {
-                b'A' => BTreeSet::new(),
-                _ => blobs
-                    .get(&c.src)
-                    .map(|t| links_of(c.before(), t))
-                    .unwrap_or_default(),
-            };
+            let before = previous
+                .and_then(|path| blobs.get(&c.src).map(|text| links_of(path, text)))
+                .unwrap_or_default();
             for edge in after.difference(&before) {
                 let held = tips.iter().any(|t| {
                     blobs
-                        .get(&format!("{t}:{prefix}{}", c.before()))
-                        .is_some_and(|text| links_of(c.before(), text).contains(edge))
+                        .get(&format!("{t}:{prefix}{tip_path}"))
+                        .is_some_and(|text| links_of(tip_path, text).contains(edge))
                 });
                 audit.introduced.push(Introduced {
                     node: id.clone(),
@@ -1786,6 +1793,91 @@ mod tests {
         } = run(root);
         assert!(unheld.passed(), "{unheld:?}");
         assert!(unreadable.passed(), "{unreadable:?}");
+    }
+
+    /// The same bytes cross into the graph. Confirm that Git really paired
+    /// the paths, since a delete plus an add already exercises the node check.
+    fn settle_move(root: &Path, source: &str, tip: &str, open: &str) -> Checks {
+        let dest = ".yidam/corpus/concept/c.yml";
+        git(root, &["branch", "-f", "ma/one", tip]);
+        git(root, &["mv", source, dest]);
+        write(
+            root,
+            ".yidam/sangha/resolutions/e.md",
+            &record(&[format!("ma/one@{tip}")], open),
+        );
+        commit(root, "resolve: bring c into the corpus");
+        let diff = crate::git::fixture::git_out(
+            root,
+            &[
+                "diff-tree",
+                "-r",
+                "-M",
+                "--name-status",
+                "--relative",
+                "HEAD^",
+                "HEAD",
+            ],
+        );
+        let rename = format!("R100\t{source}\t{dest}");
+        assert!(diff.lines().any(|line| line == rename), "{diff}");
+        let checks = run(root);
+        assert!(checks.resolution_scope_unverifiable.passed());
+        checks
+    }
+
+    #[test]
+    fn a_rename_from_outside_the_corpus_introduces_a_node() {
+        let (tmp, _) = repo();
+        let root = tmp.path();
+        write(root, "draft.yml", "class: concept\nlabel: C\n");
+        commit(root, "revise: draft outside the corpus");
+        // Even a tip containing the draft did not hold concept/c.
+        let checks = settle_move(root, "draft.yml", &head(root), "Nothing.");
+        let findings = checks.resolution_scope_unheld.violations;
+        assert_eq!(findings.len(), 1, "{findings:?}");
+        assert!(findings[0].detail.contains("`concept/c`"));
+    }
+
+    #[test]
+    fn a_renamed_non_instance_cannot_supply_an_existing_edge() {
+        let (tmp, _) = repo();
+        let root = tmp.path().join("nested");
+        let draft = ".yidam/corpus/concept/draft.txt";
+        write(&root, ".yidam/corpus/concept/b.yml", "class: concept\n");
+        write(
+            &root,
+            draft,
+            "class: concept\nlinks:\n  - target: b.yml\n    relationship: asks\n",
+        );
+        commit(&root, "revise: draft beside the instances");
+        // Same directory, same target spelling. Only the question is licensed.
+        let checks = settle_move(&root, draft, &head(&root), "See `concept/c`.");
+        let findings = checks.resolution_scope_unheld.violations;
+        assert_eq!(findings.len(), 1, "{findings:?}");
+        assert!(findings[0]
+            .detail
+            .contains("`concept/c -[asks]-> concept/b`"));
+    }
+
+    #[test]
+    fn a_rename_into_the_corpus_can_be_witnessed_at_the_destination() {
+        let (tmp, _) = repo();
+        let root = tmp.path();
+        let text = "class: concept\nlinks:\n  - target: b.yml\n    relationship: asks\n";
+        git(root, &["switch", "-q", "ma/one"]);
+        write(root, ".yidam/corpus/concept/c.yml", text);
+        commit(root, "open: hold c and its edge");
+        let tip = head(root);
+        git(root, &["switch", "-q", "main"]);
+        write(root, "draft.yml", text);
+        commit(root, "revise: prepare a draft");
+        let checks = settle_move(root, "draft.yml", &tip, "Nothing.");
+        assert!(
+            checks.resolution_scope_unheld.passed(),
+            "{:?}",
+            checks.resolution_scope_unheld
+        );
     }
 
     /// Renaming a node is not seating one, and whether git says so depends on `diff.renames`
