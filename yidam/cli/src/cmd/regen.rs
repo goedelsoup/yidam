@@ -1633,6 +1633,7 @@ mod tests {
                 commit: "1".repeat(40),
                 files: files.iter().map(|f| f.to_string()).collect(),
                 matters: true,
+                leads: None,
             };
             let row = READS.iter().find(|r| r.generator == generator).unwrap();
             row.dirs.iter().any(|d| d.wants(&unread))
