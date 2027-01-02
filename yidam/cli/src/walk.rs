@@ -152,6 +152,12 @@ fn walk_files(
     files
 }
 
+/// How many files are below `dir`, of any kind. What a directory holds that no command knows
+/// about keeps it from being empty.
+pub(crate) fn count_files(dir: &Path) -> usize {
+    walk_files(dir, ANY_DEPTH, |_| true, |e| !e.file_type().is_dir()).len()
+}
+
 pub fn walk_md_files(dir: &Path) -> Vec<PathBuf> {
     walk_files(
         dir,

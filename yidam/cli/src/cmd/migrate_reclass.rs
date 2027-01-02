@@ -282,11 +282,6 @@ pub(super) fn plan_split(root: &Path, corpus: &Path, op: &Split, report: &mut Mi
     move_instances(&mut docs, &instances, &moving, (class, new), false, report);
     docs.finish(report);
     report.units = Some((moving.len(), "instance"));
-    // `reach/tailwater` finds the file with its extension and without it.
-    let needles = moving
-        .keys()
-        .map(|id| id.strip_suffix(".yml").unwrap_or(id).to_string());
-    mentions(root, needles, report);
 }
 
 /// Who says that instances of one class link to another by a relationship.
@@ -563,7 +558,6 @@ pub(super) fn plan_merge(root: &Path, corpus: &Path, op: &Merge, report: &mut Mi
     move_instances(&mut docs, &instances, &moving, (class, into), true, report);
     docs.finish(report);
     report.units = Some((moving.len(), "instance"));
-    mentions(root, [format!("{}/{class}", report.corpus_dir)], report);
     left_behind(root, corpus, class, report);
 }
 

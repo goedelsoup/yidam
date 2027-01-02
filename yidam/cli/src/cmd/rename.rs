@@ -177,6 +177,8 @@ pub(crate) enum Left {
     Sealed,
     /// The file is in a region that is not this repository's to edit.
     Region,
+    /// It names a class file or a directory that is gone, and nothing has taken its place.
+    Gone,
     /// The class a node moved to does not allow something it carries.
     Class,
     /// A catalog entry's `name:` that is not its old file name.
@@ -685,14 +687,11 @@ pub(crate) fn plan(root: &Path, corpus: &Path, old: &str, new: &str) -> RenameRe
     let node = |id: &str| id.strip_suffix(".yml").unwrap_or(id).to_string();
     let (old_node, new_node) = (node(&from), node(&to));
     let nodes = walk_corpus_instances(corpus);
-    // A `references:` entry has room for two segments, and names a node in a directory below its
-    // class by its last two. Where another node has them too, it is not this one's to answer.
-    let (old_short, new_short) = (refs::short(&old_node), refs::short(&new_node));
-    let shared = nodes.iter().filter(|p| {
-        let id = node(&slash(p.strip_prefix(corpus).unwrap_or(p)));
-        id != old_node && refs::short(&id) == old_short
-    });
-    let shared = shared.count() > 0;
+    let ids = nodes
+        .iter()
+        .map(|p| node(&slash(p.strip_prefix(corpus).unwrap_or(p))));
+    let one = [(old_node.clone(), new_node.clone())].into_iter().collect();
+    let moving_nodes = refs::Nodes::new(one, ids);
     let reclassed = rename_class::Reclassed::of(corpus, &from, &to);
     for path in nodes {
         let id = slash(path.strip_prefix(corpus).unwrap_or(&path));
@@ -762,12 +761,9 @@ pub(crate) fn plan(root: &Path, corpus: &Path, old: &str, new: &str) -> RenameRe
             e.place.what = What::Class;
         }
         report.take((edits, refused));
-        report.take(refs::cites(files, &text, &|id| {
-            (id == old_node).then(|| new_node.clone())
-        }));
+        report.take(refs::cites(files, &text, &|id| moving_nodes.cited(id)));
         report.take(refs::references(files, &text, Kind::Node, &|id| {
-            let ours = id == old_node || (id == old_short && !shared);
-            ours.then(|| new_short.to_string())
+            moving_nodes.referred(id)
         }));
         if let Some(class) = class {
             match class.declared(files, &text) {
@@ -792,6 +788,7 @@ pub(crate) fn plan(root: &Path, corpus: &Path, old: &str, new: &str) -> RenameRe
     }
     let called = refs::Called {
         rel: &slash(old_path.strip_prefix(root).unwrap_or(&old_path)),
+        now: &moved_rel,
         base: &report.corpus_dir.clone(),
     };
     prose(root, (&old_path, &new_path), &called, &mut report);
@@ -830,34 +827,17 @@ pub(crate) fn plan(root: &Path, corpus: &Path, old: &str, new: &str) -> RenameRe
 fn prose(root: &Path, file: (&Path, &Path), called: &refs::Called, report: &mut RenameReport) {
     let (old_path, new_path) = file;
     let moved = refs::Moved::new(root, [(old_path.to_path_buf(), new_path.to_path_buf())]);
-    let mut pages: Vec<_> = refs::sources(root)
-        .into_iter()
-        .map(|source| {
-            let text = std::fs::read_to_string(&source.path).unwrap_or_default();
-            let links = refs::links(&moved, &source.path, &text);
-            (source, text, links)
-        })
-        .collect();
-    // What a `cites:` span quotes has to change as the text it is quoted from did.
-    let ours = pages
-        .iter()
-        .filter(|(source, _, (edits, _))| {
-            source.standing == refs::Standing::Ours && !edits.is_empty()
-        })
-        .map(|(source, _, (edits, _))| {
-            let made = edits.iter().map(|e| (e.from.clone(), e.to.clone()));
-            (source.rel.clone(), made.collect())
-        });
-    let respelled: refs::Respelled = ours.collect();
-    for (source, text, (edits, _)) in &mut pages {
-        refs::requote(
-            &respelled,
-            (&report.named(called, &source.rel), source),
+    let pages = refs::sources(root).into_iter().map(|source| {
+        let text = std::fs::read_to_string(&source.path).unwrap_or_default();
+        (source, text)
+    });
+    for page in refs::follow(&moved, pages, &|rel| report.named(called, rel)) {
+        let refs::Page {
+            source,
             text,
             edits,
-        );
-    }
-    for (source, text, (edits, refused)) in pages {
+            refused,
+        } = page;
         let file = report.named(called, &source.rel);
         let mut lines = std::collections::BTreeSet::new();
         match source.standing {
@@ -1103,6 +1083,7 @@ fn plan_catalog(root: &Path, corpus: &Path, from: String, new: &str) -> RenameRe
 
     let called = refs::Called {
         rel: &old_rel,
+        now: &new_rel,
         base: ".yidam",
     };
     prose(root, (&old_path, &new_path), &called, &mut report);
@@ -1333,32 +1314,7 @@ pub(crate) fn render_rename(r: &RenameReport) -> String {
     let (mut left, prose) = rename_questions::apart(&r.unhandled);
     left.sort_by_key(|u| &u.file);
     out.push_str(&rename_questions::render_unread(&left, "ids"));
-    for (why, heading) in [
-        (
-            Left::Mention,
-            "prose reference(s) NOT rewritten — check these by hand:",
-        ),
-        (
-            Left::Sealed,
-            "reference(s) NOT rewritten, in a record that stays as it was written:",
-        ),
-        (
-            Left::Region,
-            "reference(s) NOT rewritten, in a region `.yidam/authorship.yml` says is not yours:",
-        ),
-        (
-            Left::Class,
-            "finding(s) the new class makes, NOT fixed — `yidam lint` will report them:",
-        ),
-    ] {
-        let under: Vec<_> = prose.iter().filter(|u| u.why == why).collect();
-        if !under.is_empty() {
-            let _ = writeln!(out, "\n{} {heading}", under.len());
-        }
-        for u in under {
-            let _ = writeln!(out, "  {}:{}  {}", u.file, u.line, u.text);
-        }
-    }
+    out.push_str(&refs::render_left(&prose));
     for u in prose.iter().filter(|u| u.why == Left::Name) {
         let _ = writeln!(
             out,

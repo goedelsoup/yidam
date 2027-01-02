@@ -23,7 +23,9 @@
 //! Each edit says the bytes it replaces. The edited text is then read again, and everything in it
 //! has to say what it was to say. What does not is a refusal, and nothing is written.
 //!
-//! Nothing here knows that one node moves at a time: [`Moved`] holds any number of files.
+//! Nothing here knows that one node moves at a time: [`Moved`] holds any number of files, and
+//! [`Nodes`] any number of nodes. `migrate class`, `split` and `merge` move many, and
+//! [`super::migrate_refs`] puts the same parts together for them (#3461).
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
@@ -42,7 +44,8 @@ use crate::corpus::{normalize, resolve_target};
 use crate::prose_link::prose_links;
 use crate::yaml_text::{key_on, quoted, scalar_on};
 
-/// The files that move, each by its absolute path, and where each goes.
+/// What moves, each by its absolute path, and where each goes: files, and the directories that
+/// [`Moved::with_directories`] found to move with them.
 pub(crate) struct Moved {
     root: PathBuf,
     to: BTreeMap<PathBuf, PathBuf>,
@@ -57,6 +60,51 @@ impl Moved {
         }
     }
 
+    /// Follow each directory below `base` that moves whole: every file in it moves, all of them keep
+    /// their place in it, and nothing is at its new name yet. A link to one still means the same
+    /// files there.
+    ///
+    /// Gives the ones that are left empty and did not move whole, as where a merge puts the nodes
+    /// of two classes in one directory. A link to one has nothing left to mean.
+    pub(crate) fn with_directories(mut self, base: &Path) -> (Self, BTreeSet<PathBuf>) {
+        let base = normalize(base);
+        let mut each: BTreeMap<PathBuf, (usize, BTreeSet<Option<PathBuf>>)> = BTreeMap::new();
+        for (from, to) in &self.to {
+            let above = from.ancestors().zip(to.ancestors()).skip(1);
+            for (dir, new) in above.take_while(|(d, _)| *d != base && d.starts_with(&base)) {
+                let kept = from.strip_prefix(dir).ok() == to.strip_prefix(new).ok();
+                let (files, goes) = each.entry(dir.to_path_buf()).or_default();
+                *files += 1;
+                goes.insert(kept.then(|| new.to_path_buf()));
+            }
+        }
+        let mut gone = BTreeSet::new();
+        for (dir, (files, goes)) in each {
+            if crate::walk::count_files(&dir) != files {
+                continue;
+            }
+            let goes: Vec<_> = goes.into_iter().collect();
+            match &goes[..] {
+                [Some(new)] if !new.exists() => {
+                    self.to.insert(dir, new.clone());
+                }
+                _ => {
+                    gone.insert(dir);
+                }
+            }
+        }
+        (self, gone)
+    }
+
+    /// The directories that move whole.
+    pub(crate) fn directories(&self) -> impl Iterator<Item = &PathBuf> {
+        self.to.keys().filter(|p| p.is_dir())
+    }
+
+    pub(crate) fn moves(&self, path: &Path) -> bool {
+        self.to.contains_key(&normalize(path))
+    }
+
     /// Where the file at `path` is once the command finishes.
     fn after<'a>(&'a self, path: &'a Path) -> &'a Path {
         self.to.get(path).map_or(path, PathBuf::as_path)
@@ -64,6 +112,48 @@ impl Moved {
 
     fn rel(&self, path: &Path) -> String {
         slash(path.strip_prefix(&self.root).unwrap_or(path))
+    }
+}
+
+/// The nodes that move, by id, and how an entry that names one names it afterwards.
+pub(crate) struct Nodes {
+    to: BTreeMap<String, String>,
+    /// The short id of each that has one no other node has.
+    short: BTreeMap<String, String>,
+}
+
+impl Nodes {
+    /// `to` holds each old id and its new one, and `all` every id in the corpus as it is, all of
+    /// them without `.yml`.
+    pub(crate) fn new(to: BTreeMap<String, String>, all: impl IntoIterator<Item = String>) -> Self {
+        // A `references:` entry has room for two segments, and names a node in a directory below
+        // its class by its last two. Where another node has them too, it is not this one's to
+        // answer.
+        let mut short: BTreeMap<String, String> = BTreeMap::new();
+        for (old, new) in &to {
+            short.insert(self::short(old).to_string(), self::short(new).to_string());
+        }
+        let mut held = BTreeSet::new();
+        for id in all {
+            let id = self::short(&id);
+            if short.contains_key(id) && !held.insert(id.to_string()) {
+                short.remove(id);
+            }
+        }
+        Self { to, short }
+    }
+
+    /// What a `cites:` entry that names `id` names now.
+    pub(crate) fn cited(&self, id: &str) -> Option<String> {
+        self.to.get(id).cloned()
+    }
+
+    /// What a `references:` entry that names `id` names now. None where the name still holds, as a
+    /// short one does for a node that keeps its directory and its file name.
+    pub(crate) fn referred(&self, id: &str) -> Option<String> {
+        let whole = self.to.get(id).map(|new| short(new).to_string());
+        let new = whole.or_else(|| self.short.get(id).cloned());
+        new.filter(|new| new != id)
     }
 }
 
@@ -171,6 +261,11 @@ pub(crate) fn sources(root: &Path) -> Vec<Source> {
 /// spelling where that still can: only the end of the path that changed is replaced.
 pub(crate) fn spelled(written: &str, owner: &Path, old: &Path, new: &Path) -> String {
     let (was, now) = (slash(old), slash(new));
+    // A link to a directory may end in a `/`, and keeps it.
+    let (body, slashed) = match written.strip_suffix('/') {
+        Some(body) => (body, "/"),
+        None => (written, ""),
+    };
     let same = was
         .split('/')
         .zip(now.split('/'))
@@ -179,15 +274,14 @@ pub(crate) fn spelled(written: &str, owner: &Path, old: &Path, new: &Path) -> St
     let tail = |path: &str| path.split('/').skip(same).collect::<Vec<_>>().join("/");
     let (from, to) = (tail(&was), tail(&now));
     if !from.is_empty() {
-        let head = written.strip_suffix(from.as_str());
+        let head = body.strip_suffix(from.as_str());
         if let Some(head) = head.filter(|h| h.is_empty() || h.ends_with('/')) {
-            let kept = format!("{head}{to}");
+            let kept = format!("{head}{to}{slashed}");
             if resolve_target(owner, &kept) == new {
                 return kept;
             }
         }
     }
-    let slashed = if written.ends_with('/') { "/" } else { "" };
     format!("{}{slashed}", relative_from(&slash(owner), &now))
 }
 
@@ -219,7 +313,7 @@ pub(crate) type Edits = (Vec<Edit>, Vec<String>);
 /// A link in a code span or a fence is an example, and [`prose_links`] does not read it. One in a
 /// REGEN block is read: the block's command writes the same link when it next runs, and until
 /// then the page would have a broken one.
-pub(crate) fn links(moved: &Moved, path: &Path, text: &str) -> Edits {
+fn links(moved: &Moved, path: &Path, text: &str) -> Edits {
     let here = normalize(path);
     let owner = moved.after(&here);
     let (rel, file) = (moved.rel(&here), moved.rel(owner));
@@ -283,6 +377,77 @@ pub(crate) fn links(moved: &Moved, path: &Path, text: &str) -> Edits {
         })
         .collect();
     (edits, refused)
+}
+
+/// A file that may refer to what moves, and what the move does to it.
+pub(crate) struct Page {
+    pub source: Source,
+    pub text: String,
+    /// Each reference that changes, whoever's the file is. Only the caller that reads
+    /// [`Source::standing`] may make them.
+    pub edits: Vec<Edit>,
+    pub refused: Vec<String>,
+}
+
+/// Every Markdown link in `pages` that the move breaks, respelled, and every `cites:` span that
+/// quotes one. `named` gives the name the edits to the file at a path are reported under.
+pub(crate) fn follow(
+    moved: &Moved,
+    pages: impl IntoIterator<Item = (Source, String)>,
+    named: &dyn Fn(&str) -> String,
+) -> Vec<Page> {
+    let mut pages: Vec<Page> = pages
+        .into_iter()
+        .map(|(source, text)| {
+            let (mut edits, refused) = links(moved, &source.path, &text);
+            for e in &mut edits {
+                e.file = named(&source.rel);
+            }
+            Page {
+                source,
+                text,
+                edits,
+                refused,
+            }
+        })
+        .collect();
+    // What a `cites:` span quotes has to change as the text it is quoted from did.
+    let ours = pages
+        .iter()
+        .filter(|page| page.source.standing == Standing::Ours && !page.edits.is_empty())
+        .map(|page| {
+            let made = page.edits.iter().map(|e| (e.from.clone(), e.to.clone()));
+            (page.source.rel.clone(), made.collect())
+        });
+    let respelled: Respelled = ours.collect();
+    for page in &mut pages {
+        let file = named(&page.source.rel);
+        requote(
+            &respelled,
+            (&file, &page.source),
+            &page.text,
+            &mut page.edits,
+        );
+    }
+    pages
+}
+
+/// The lines of a page whose Markdown link lands on one of `gone`, which nothing takes the place
+/// of. Each once.
+pub(crate) fn landing(source: &Source, text: &str, gone: &BTreeSet<PathBuf>) -> BTreeSet<usize> {
+    if gone.is_empty() {
+        return BTreeSet::new();
+    }
+    let here = normalize(&source.path);
+    let dir = here.parent().unwrap_or(&here);
+    let links = prose_links(&source.rel, dir, text).into_iter();
+    links
+        .filter(|l| {
+            gone.contains(&normalize(&l.resolved))
+                || gone.contains(&resolve_target(&here, &l.target))
+        })
+        .map(|l| l.line)
+        .collect()
 }
 
 /// `edits` made to `text`, each at the bytes it names, and the edits that could not be placed:
@@ -359,14 +524,14 @@ pub(crate) fn cites(
 }
 
 /// The links each file respells, as they were and as they are now.
-pub(crate) type Respelled = BTreeMap<String, Vec<(String, String)>>;
+type Respelled = BTreeMap<String, Vec<(String, String)>>;
 
 /// The links a local `cites:` entry quotes in its `span:`, respelled as the node it cites now has
 /// them, and added to `edits`.
 ///
 /// `local-citation-span-drift` compares a span with the text of the cited node, and a move into
 /// another class respells the moved node's own links.
-pub(crate) fn requote(
+fn requote(
     respelled: &Respelled,
     (file, source): (&str, &Source),
     text: &str,
@@ -627,6 +792,8 @@ pub(crate) fn header(
 pub(crate) struct Called<'a> {
     /// Repository-relative, as it was.
     pub rel: &'a str,
+    /// And as it is now.
+    pub now: &'a str,
     /// The directory an id is relative to: `.yidam/corpus` or `.yidam`.
     pub base: &'a str,
 }
@@ -637,7 +804,8 @@ pub(crate) struct Called<'a> {
 /// It is named by its file name, alone or at the end of a path that can be its own, or by its id.
 /// A name is whole: `other-low-flow.yml` does not name `low-flow.yml`. A path into another
 /// directory, a URL, a name in another corpus, and a path at a commit name something else. So
-/// does a name alone where a file of that name is beside the one that holds it.
+/// does a name alone where a file of that name is beside the one that holds it. A name that the
+/// move did not change still holds: `low-flow.yml`, for a node that only changed its class.
 pub(crate) fn mentions(
     root: &Path,
     called: &Called,
@@ -655,30 +823,17 @@ pub(crate) fn mentions(
         false => vec![],
     };
     let taken = |line: usize, at: (usize, usize)| {
-        let over = |(start, end): (usize, usize)| start < at.1 && at.0 < end;
-        edits
-            .iter()
-            .any(|e| e.line == line && e.place.at.is_some_and(over))
-            || elsewhere.iter().any(|(n, at)| *n == line && over(*at))
-    };
-    // A name in a generated block is its command's to write again, and no hand's.
-    let text = match source.rel.ends_with(".md") {
-        true => crate::regen::blank_blocks(text),
-        false => text.to_string(),
+        edited(edits, line, at) || elsewhere.iter().any(|(n, to)| *n == line && over(*to, at))
     };
     let mut out = vec![];
-    for (n, line) in (1..).zip(text.lines()) {
-        // Where a node was, which is what the line is for.
-        if source.rel.ends_with(".yml") && key_on(line, "moved-from").is_some() {
-            continue;
-        }
+    for (n, line) in (1..).zip(words(source, text).lines()) {
         let named = [(file, ""), (id, ext)].into_iter().any(|(word, ext)| {
             line.match_indices(word).any(|(at, _)| {
                 let end = at + word.len();
                 let start = path_start(line, at);
                 ends_there(&line[end..], ext.is_empty())
                     && !taken(n, (at, end))
-                    && names_it(root, called.rel, source, &line[start..at], word, ext)
+                    && names_it(root, called, source, &line[start..at], word, ext)
             })
         });
         if named {
@@ -686,6 +841,61 @@ pub(crate) fn mentions(
         }
     }
     out
+}
+
+/// The lines of a page that name the directory at `dir`, repository-relative, or a path in it
+/// where no file stays, and that no edit takes. The whole path, since the last part of one is a
+/// word: a class is called `gage`.
+pub(crate) fn directory_mentions(
+    moved: &Moved,
+    dir: &str,
+    source: &Source,
+    text: &str,
+    edits: &[&Edit],
+) -> Vec<usize> {
+    let stays = |path: &Path| path.is_file() && !moved.moves(path);
+    let names = |n: usize, line: &str, at: usize| {
+        let end = at + dir.len();
+        let rest = &line[end..];
+        let before = crate::paths::slash_str(&line[path_start(line, at)..at]);
+        let whole = before.is_empty() || before.ends_with(['/', ':']);
+        let below = rest.starts_with('/');
+        let part = |c: &char| c.is_alphanumeric() || "/._-".contains(*c);
+        let path: String = rest.chars().take_while(part).collect();
+        let path = format!("{dir}{}", path.trim_end_matches('.'));
+        whole
+            && (below || ends_there(rest, false))
+            && !before_elsewhere(&before)
+            && !edited(edits, n, (at, end))
+            && !stays(&moved.root.join(path))
+    };
+    (1..)
+        .zip(words(source, text).lines())
+        .filter(|(n, line)| line.match_indices(dir).any(|(at, _)| names(*n, line, at)))
+        .map(|(n, _)| n)
+        .collect()
+}
+
+/// A page's text with what is not its author's words blanked, every line kept: a generated block,
+/// which its command writes again, and `moved-from:`, whose line is there to say where a node was.
+fn words(source: &Source, text: &str) -> String {
+    if source.rel.ends_with(".md") {
+        return crate::regen::blank_blocks(text);
+    }
+    let yaml = source.rel.ends_with(".yml");
+    let held = |line: &str| !(yaml && key_on(line, "moved-from").is_some());
+    let lines = text.lines().map(|l| if held(l) { l } else { "" });
+    lines.collect::<Vec<_>>().join("\n")
+}
+
+fn over((start, end): (usize, usize), at: (usize, usize)) -> bool {
+    start < at.1 && at.0 < end
+}
+
+/// Whether an edit takes any of the bytes at `at` on a line.
+fn edited(edits: &[&Edit], line: usize, at: (usize, usize)) -> bool {
+    let takes = |e: &&Edit| e.line == line && e.place.at.is_some_and(|to| over(to, at));
+    edits.iter().any(takes)
 }
 
 /// Where the path that ends at `at` starts.
@@ -711,41 +921,48 @@ fn ends_there(rest: &str, whole: bool) -> bool {
     }
 }
 
-/// Whether `before` and then `word` is a way to write the file at `rel`.
-fn names_it(root: &Path, rel: &str, source: &Source, before: &str, word: &str, ext: &str) -> bool {
-    let before = crate::paths::slash_str(before);
+/// Whether what comes before a path puts it in another place: a URL, another corpus, or a commit.
+fn before_elsewhere(before: &str) -> bool {
     if before.contains("://") || before.contains("::") {
+        return true;
+    }
+    before.rsplit_once(':').is_some_and(|(rev, _)| {
+        let hex = rev.len() >= 7 && rev.chars().all(|c| c.is_ascii_hexdigit());
+        hex || rev.contains(['^', '~']) || rev == "HEAD"
+    })
+}
+
+/// Whether `before` and then `word` is a way to write the file as it was, and not as it is now.
+fn names_it(
+    root: &Path,
+    called: &Called,
+    source: &Source,
+    before: &str,
+    word: &str,
+    ext: &str,
+) -> bool {
+    let before = crate::paths::slash_str(before);
+    if before_elsewhere(&before) {
         return false;
     }
-    let path = match before.rsplit_once(':') {
-        Some((rev, path)) => {
-            let hex = rev.len() >= 7 && rev.chars().all(|c| c.is_ascii_hexdigit());
-            if hex || rev.contains(['^', '~']) || rev == "HEAD" {
-                return false;
-            }
-            path
-        }
-        None => &before,
-    };
+    let path = before.rsplit_once(':').map_or(&*before, |(_, path)| path);
     // A name's own first half: `other-` before `low-flow.yml`.
     if !path.is_empty() && !path.ends_with('/') {
         return false;
     }
     let path = path.strip_prefix("node/").unwrap_or(path);
     let written = format!("{path}{word}{ext}");
-    let there = resolve_target(&source.path, &written);
-    let ours = root.join(rel);
-    if there == normalize(&ours) {
-        return true;
-    }
-    if there.exists() {
-        return false;
-    }
     let mut tail = written.trim_start_matches('/');
     while let Some(rest) = tail.strip_prefix("./").or_else(|| tail.strip_prefix("../")) {
         tail = rest;
     }
-    rel == tail || rel.strip_suffix(tail).is_some_and(|dir| dir.ends_with('/'))
+    let ends =
+        |rel: &str| rel == tail || rel.strip_suffix(tail).is_some_and(|dir| dir.ends_with('/'));
+    if ends(called.now) {
+        return false;
+    }
+    let there = resolve_target(&source.path, &written);
+    there == normalize(&root.join(called.rel)) || (!there.exists() && ends(called.rel))
 }
 
 /// A line that names what moved and was not edited, for the report.
@@ -761,4 +978,43 @@ pub(crate) fn left(file: &str, line: usize, text: &str, standing: &Standing) -> 
             Standing::Region(_) => Left::Region,
         },
     }
+}
+
+/// What a report prints for the lines it left, each list under why it was. A bench set's are not
+/// here: [`super::rename_questions`] prints those.
+pub(crate) fn render_left(left: &[&Unhandled]) -> String {
+    use std::fmt::Write as _;
+    let mut out = String::new();
+    for (why, heading) in [
+        (
+            Left::Mention,
+            "prose reference(s) NOT rewritten — check these by hand:",
+        ),
+        (
+            Left::Gone,
+            "reference(s) NOT rewritten, to a class file or a directory that is gone — decide what \
+             each one names now:",
+        ),
+        (
+            Left::Sealed,
+            "reference(s) NOT rewritten, in a record that stays as it was written:",
+        ),
+        (
+            Left::Region,
+            "reference(s) NOT rewritten, in a region `.yidam/authorship.yml` says is not yours:",
+        ),
+        (
+            Left::Class,
+            "finding(s) the new class makes, NOT fixed — `yidam lint` will report them:",
+        ),
+    ] {
+        let under: Vec<_> = left.iter().filter(|u| u.why == why).collect();
+        if !under.is_empty() {
+            let _ = writeln!(out, "\n{} {heading}", under.len());
+        }
+        for u in under {
+            let _ = writeln!(out, "  {}:{}  {}", u.file, u.line, u.text);
+        }
+    }
+    out
 }

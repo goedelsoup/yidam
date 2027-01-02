@@ -1179,7 +1179,10 @@ fn a_question_set_that_does_not_read_is_left_alone_and_named() {
         assert!(out.contains("question set cannot be read"), "{out}");
         assert!(out.contains(&format!("  {QUESTIONS}:1  ")), "{out}");
         assert!(out.contains("declares version 9"), "{out}");
-        assert!(!out.contains("prose reference(s)"), "{out}");
+        // The README draws the corpus, and names the class file that a class rename moves.
+        let prose = out.split_once(" prose reference(s) NOT").map(|(_, l)| l);
+        assert_eq!(prose.is_some(), args[1] == "class", "{out}");
+        assert!(prose.is_none_or(|l| !l.contains(QUESTIONS)), "{out}");
         assert_eq!(c.read(QUESTIONS), broken);
         if args[0] == "rename" {
             // Under the set's own heading, each line of it that still names the node.

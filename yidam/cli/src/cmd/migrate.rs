@@ -12,7 +12,7 @@
 //!
 //! | Operation | What it touches |
 //! |---|---|
-//! | class rename | the class file, its directory, every instance's `class:`, every edge `target:` at both ends, and every link that resolved into the directory |
+//! | class rename | the class file, its directory, every instance's `class:`, every edge `target:` at both ends, every link that resolved into the directory, and every other reference to a node in it ([`crate::cmd::migrate_refs`]) |
 //! | property rename | the declaration, and the key on every instance carrying it |
 //! | property retype | the declaration, plus every instance value the new type only rewrites the *quoting* of — and it **refuses** a value the new type cannot admit at all |
 //! | value rename | one item of the declaration's `values:` list, and the value on every instance holding it |
@@ -84,7 +84,7 @@ use crate::walk::{walk_corpus_instances, walk_ont_files};
 
 use super::migrate_blocks::Unaliased;
 use super::migrate_op::{Counted, Kind, Migration, Site};
-use super::rename::{Edit, Left, Spot, Unhandled};
+use super::rename::{Edit, Left, Spot, Unhandled, What};
 use super::rename_filters;
 use super::rename_questions;
 use super::to_stage::{self, ToStage};
@@ -328,8 +328,8 @@ pub struct MigrateReport {
     pub unaliased: Option<String>,
     /// Instances this migration leaves in violation. Reported, never silently fixed.
     pub violations: Vec<Violation>,
-    /// Markdown references to a renamed path, and each goal whose query this affects and does not
-    /// rewrite. Reported, never rewritten.
+    /// Each line that still names a path this takes away, at the name its file ends up with, and
+    /// each goal whose query this affects and does not rewrite. Reported, never rewritten.
     pub unhandled: Vec<Unhandled>,
     /// How many of `unhandled` are goals. The goal set was read where there is one, so then every
     /// row in that file is a goal, and otherwise the row is the set that could not be. A row in
@@ -393,6 +393,14 @@ impl MigrateReport {
             commit_subject: String::new(),
             to_stage: ToStage::default(),
         }
+    }
+
+    /// Refuse a plan for reasons found once it was made. Nothing in it is then to be read as done.
+    pub(super) fn refuse(&mut self, why: Vec<String>) {
+        self.blocked.extend(why);
+        self.edits.clear();
+        self.moves.clear();
+        self.moved_from.clear();
     }
 
     /// Mark this as written, and work out what stages `files`, the records and both halves of
@@ -691,6 +699,7 @@ pub(crate) fn plan(root: &Path, corpus: &Path, op: &Operation) -> MigrateReport 
     check_moves(root, &mut report);
     plan_bench_sets(root, op, &mut report);
     plan_goal_filters(at, op, &mut report);
+    super::migrate_refs::plan(at, op, &mut report);
     if report.blocked.is_empty() {
         let Counted { count, unit, files } = op.counted(&report);
         report.commit_subject = format!(
@@ -731,11 +740,24 @@ fn check_moves(root: &Path, report: &mut MigrateReport) {
         }
     }
     if !refused.is_empty() {
-        report.blocked = refused;
-        report.edits.clear();
-        report.moves.clear();
-        report.moved_from.clear();
+        report.refuse(refused);
     }
+}
+
+/// Every node a plan moves, its old id and its new one, as `gage/canyon-outlet`.
+///
+/// Read off the planned moves, so that whatever keeps a node's id somewhere can follow it with no
+/// operation named. Empty for an operation that moves none.
+pub(super) fn moved_nodes(report: &MigrateReport) -> BTreeMap<String, String> {
+    let node = |path: &str| {
+        crate::corpus::id::NodeId::of_rel(path)
+            .filter(|_| !path.ends_with(".ont.yml"))
+            .map(|id| id.as_str().to_string())
+    };
+    let moves = report.moves.iter();
+    moves
+        .filter_map(|m| Some((node(&m.from)?, node(&m.to)?)))
+        .collect()
 }
 
 /// Follow every node this moves into the question set and the goal set, which name nodes by id
@@ -745,16 +767,7 @@ fn check_moves(root: &Path, report: &mut MigrateReport) {
 /// moving nodes is covered without being named here. Today those are a class rename, a split
 /// and a merge.
 fn plan_bench_sets(root: &Path, op: &dyn Migration<'_>, report: &mut MigrateReport) {
-    let node = |path: &str| {
-        crate::corpus::id::NodeId::of_rel(path)
-            .filter(|_| !path.ends_with(".ont.yml"))
-            .map(|id| id.as_str().to_string())
-    };
-    let ids: BTreeMap<String, String> = report
-        .moves
-        .iter()
-        .filter_map(|m| Some((node(&m.from)?, node(&m.to)?)))
-        .collect();
+    let ids = moved_nodes(report);
     let class = op.renames_class();
     // A class with no instances moves no node, and a goal's query can still name it.
     if (ids.is_empty() && class.is_none()) || !report.blocked.is_empty() {
@@ -783,10 +796,7 @@ fn plan_bench_sets(root: &Path, op: &dyn Migration<'_>, report: &mut MigrateRepo
         }
     }
     if !refused.is_empty() {
-        report.blocked.extend(refused);
-        report.edits.clear();
-        report.moves.clear();
-        report.moved_from.clear();
+        report.refuse(refused);
     }
 }
 
@@ -1443,10 +1453,7 @@ fn plan_class_rename(root: &Path, corpus: &Path, old: &str, new: &str, report: &
         report.moves.clear();
         report.moved_from.clear();
         report.removed.clear();
-        return;
     }
-
-    report.unhandled = prose_mentions(root, &format!("{}/{old}/", report.corpus_dir));
 }
 
 fn plan_property_rename(
@@ -2221,13 +2228,13 @@ pub(super) fn instances_of(corpus: &Path, class: &str) -> Vec<PathBuf> {
         .collect()
 }
 
-/// Markdown mentioning a path this migration moves. Reported, never rewritten.
+/// Markdown that holds `needle`, for an operation that moves no node and removes what the needle
+/// names. Reported, never rewritten. One that moves nodes reads [`super::migrate_refs`] instead.
 ///
-/// The same over-inclusive text scan `rename` performs, for the same reason: the reader is
-/// being asked to check rather than to act, and a line naming the old path in an argument
-/// is worth seeing even when it is not a link. The built-in authorship regions —
-/// `.yidam/.vendor/` and the unpacked dependencies under `.yidam/tonpa/` — are excluded: a
-/// finding there is one nobody can act on.
+/// Over-inclusive on purpose: the reader is being asked to check rather than to act, and a line
+/// naming the old path in an argument is worth seeing even when it is not a link. The built-in
+/// authorship regions — `.yidam/.vendor/` and the unpacked dependencies under `.yidam/tonpa/` —
+/// are excluded: a finding there is one nobody can act on.
 pub(super) fn prose_mentions(root: &Path, needle: &str) -> Vec<Unhandled> {
     let mut out = Vec::new();
     for path in crate::walk::walk_linkable_files(&root.join(".yidam")) {
@@ -2407,15 +2414,23 @@ pub(super) fn write_edits(
     for (file, edits) in &by_file {
         let path = root.join(file);
         let text = std::fs::read_to_string(&path)?;
+        // An edit that says which bytes it replaces is made there first, and is missed where they
+        // are no longer the ones the plan read. A set finds its ids again, as its own plan does.
+        let in_place = |e: &&&Edit| {
+            e.place.at.is_some() && !matches!(e.place.what, What::Question | What::Goal)
+        };
+        let (here, edits): (Vec<&Edit>, Vec<&Edit>) = edits.iter().partition(in_place);
+        let (text, missed) = super::rename_refs::put(&text, &here);
+        skipped.extend(missed.into_iter().map(super::rename::unplaced));
         if let Some(set) = rename_questions::set_at(file) {
-            let (out, missed) = rename_questions::apply(set, &text, edits);
+            let (out, missed) = rename_questions::apply(set, &text, &edits);
             skipped.extend(missed.into_iter().map(super::rename::unplaced));
             written.push((path, out));
             continue;
         }
-        // Re-locate rather than trusting a recorded span: the plan and the apply are two
-        // reads of the same file, and rewriting a range that has moved would corrupt it.
-        let (out, missed) = super::rename::apply_edits(&text, edits, |line, e| {
+        // Re-locate one that says only its line: the plan and the apply are two reads of the
+        // same file, and rewriting a range that has moved would corrupt it.
+        let (out, missed) = super::rename::apply_edits(&text, &edits, |line, e| {
             [
                 "target",
                 "class",
@@ -2654,22 +2669,14 @@ pub(super) fn render_edits(r: &MigrateReport, what: &str) -> String {
             let _ = writeln!(out, "  {}: {}", v.node, v.detail);
         }
     }
-    let (left, prose) = rename_questions::apart(&r.unhandled);
+    let (mut left, prose) = rename_questions::apart(&r.unhandled);
+    left.sort_by_key(|u| &u.file);
     let (goals, unread): (Vec<&Unhandled>, _) = left
         .into_iter()
         .partition(|u| r.goals_left > 0 && u.file == rename_questions::GOALS.file);
     out.push_str(&rename_questions::render_unread(&unread, what));
     out.push_str(&rename_questions::render_left(&goals));
-    if !prose.is_empty() {
-        let _ = write!(
-            out,
-            "\n{} prose reference(s) NOT rewritten — check these by hand:\n",
-            prose.len()
-        );
-        for u in &prose {
-            let _ = writeln!(out, "  {}:{}  {}", u.file, u.line, u.text);
-        }
-    }
+    out.push_str(&super::rename_refs::render_left(&prose));
     if !r.record.is_empty() {
         let _ = write!(out, "\nrecord: {}", r.record);
     }

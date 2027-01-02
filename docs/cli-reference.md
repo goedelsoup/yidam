@@ -2498,8 +2498,18 @@ yidam migrate --dry-run retire canyon
 ```
 
 An instance that changes class moves to the new directory, and keeps its path below it. So
-`reach/upper/x.yml` becomes `canyon/upper/x.yml`. It keeps its age through `moved-from:`, and every
-link to it is respelled.
+`reach/upper/x.yml` becomes `canyon/upper/x.yml`. It keeps its age through `moved-from:`.
+
+`class`, `split` and `merge` all move nodes. Each one respells every link to a moved node. It also
+respells each Markdown link, `cites:` entry and `references:` entry that names one. They edit the
+same files as `yidam rename`.
+
+- A link to the class file, or to a directory that moves whole, follows a class rename.
+- After a merge the class file is gone. A link to it, or to its directory, stays as it was.
+- A file that is not yours to edit stays too: a sealed record, or a region that
+  `.yidam/authorship.yml` declares.
+
+The report lists each line that stays. `--dry-run` prints the same lists.
 
 - **`split`** copies the class file whole, so nothing an instance holds goes undeclared. Every edge at
   the old class is declared at both. The new label and description are yours to write. `remove-property` and
