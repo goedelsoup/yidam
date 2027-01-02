@@ -9,6 +9,9 @@
   - RFC-0028’s correction, which records the same decision
   - RFC-0004 (*conformance, not hooks*)
   - RFC-0016 (the report envelope)
+- **Amended 2027-01-02 (#2974, #2985, #2995):** §2.1 is new. It says what a staged run reads of a
+  submodule and of a link, and when it is refused. Step 1 of §2 is no longer the one call that sets a
+  location variable.
 - **Versioning layers touched:**
   - **CLI.** `graph-check`, `lint` and `regen --check` each gain `--staged` (§1, §3). `doctor`'s
     `ci` check counts a local hook that runs a corpus gate (§5).
@@ -110,8 +113,9 @@ untracked files are left out.
    cleared for it, so a hook's environment cannot move it back onto the repository.
 5. The worktree is removed and pruned on every exit path, failure included.
 
-Steps 2, 3 and 5 run with every location variable removed and none set back. Only step 1 sets
-one, the index file, and only for `write-tree`. A hook exports `GIT_INDEX_FILE`, and in a
+Steps 2, 3 and 5 run with every location variable removed and none set back. Step 1 sets one, the
+index file, for `write-tree`. Writing a submodule out sets three, and each names something of the
+scratch tree or the submodule (§2.1). A hook exports `GIT_INDEX_FILE`, and in a
 linked worktree `GIT_DIR` as well. A `read-tree -u --reset` that saw either would write the
 commit's own index and the person's working tree, not the scratch tree. The `Git` runner
 already removes them. The rule is stated here so that step 1's exception is not widened to
@@ -154,6 +158,63 @@ without `--staged`.* A genesis commit is made by the bootstrap, which runs the g
 **Files a gate reads but git does not track.** Gitignored state under `.yidam/` (the index,
 cycle records) is absent from the scratch tree. No corpus gate reads it. A gate that later
 does will see an absence there, which is the truth about what the commit holds.
+
+### 2.1 Submodules and links
+
+> **Added 2027-01-02 (#2946, #2974, #2985, #2995).** The commit holds neither the files of a submodule
+> nor what a link leads to. It holds a commit for the first and a text for the second.
+
+**A submodule is read at the commit in the index.** Git leaves its directory empty in the scratch
+tree. After step 3, the files of each submodule that is checked out here are written there. They come
+from the commit the index records, and not from the submodule's `HEAD` or its files. The calls run
+with `GIT_DIR` at the submodule's repository, `GIT_WORK_TREE` at the scratch directory and
+`GIT_INDEX_FILE` at a temporary index. So the submodule, its index and its files are not touched.
+A submodule inside a submodule stays empty. `submodule.recurse` is set to `false` for the scratch tree,
+because git would look there for a repository that does not exist.
+
+**Only committed attributes count.** Git reads `.gitattributes` from its work tree first. That is the
+scratch directory, so an uncommitted file in the submodule changes nothing. A filter that a committed
+file names does run, from the configuration of this clone. `info/attributes` and
+`core.attributesFile` apply too, as they do to the rest of the tree.
+
+**Nothing is fetched.** A commit or a file that this clone lacks is missing from the scratch tree.
+What happens then depends on what is missing:
+
+| What could not be read | The gates |
+|---|---|
+| `.yidam` or `.yidam/corpus`, even where it was never checked out | All three are refused |
+| A part of `.yidam/corpus` | All three are refused |
+| `.yidam/catalog`, `decisions`, `sangha` or `skills` | `lint` is refused |
+| Files that a REGEN block reads | `regen --check` is refused |
+| Anything else | The gate warns and runs |
+
+Below the first row, a submodule that is not checked out counts only where the commit changes it. Otherwise
+it is empty for a run without `--staged` as well, and the two agree. Outside `.yidam/`, `lint` and
+`graph-check` only warn. No list says which files there a check can cite, and a citation of a missing
+file is a finding.
+
+**A link is followed while it stays in the commit.** One in the corpus that leads out of it refuses all
+three gates. The corpus here is `.yidam`, with whatever its links lead to. A link leads out where:
+
+- it is absolute, even where it names this working tree, since that reads unstaged files;
+- it climbs above the top of the repository;
+- it leads into `.git`;
+- it leads through another link that does one of these.
+
+It is judged by its text, whether or not anything is there. A link that no gate reads is refused too. Which files
+are read is spread over three commands and every check, and a list of them would go out of date. A
+link that stays in the commit and leads to nothing there is left alone, unless it is `.yidam` or
+`.yidam/corpus` and the files are here unstaged. Then the refusal says to stage them.
+
+**A link beside the corpus that leads out is taken out of the scratch tree.** The gate finds nothing
+there, as in a fresh clone. `regen --check` is refused where a block reads it. Elsewhere the gate warns
+and runs. A repository can hold a link to a data disk, and that should not stop every commit.
+
+Where `core.symlinks` is off, git writes a link as a file that holds its text. No gate follows that, so
+it is not refused.
+
+**`phase settle` and `yidam run` fill their checkouts in the same way.** They fetch large files as any
+checkout would. `yidam run` names a submodule that a block was generated without.
 
 ### 3. Which gates
 
@@ -258,6 +319,8 @@ reach, so neither is mistaken for CI.
   and asserts it completes.
 - A test asserts that a staged run refuses an unborn HEAD and an index with unmerged paths.
 - A test holds `CI_GATES` to the commands that accept `--staged` (§3).
+- A test for each row of the table in §2.1, and for each way a link leads out. Each step that a refusal
+  names is run, and the gate then passes.
 - `doctor` tests:
   - a `core.hooksPath` hook running a gate with `--staged` passes `ci` and names the hook;
   - a pre-commit hook running `yidam lint` without `--staged`, directly or through a `mise run`

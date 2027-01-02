@@ -868,8 +868,10 @@ binds only the checkouts that enable it, because CI is still what checks every c
 A staged run has a cost. Each gate checks out the staged tree once, into a scratch worktree
 under the git directory. Git LFS is told to skip its smudge filter there. Any other smudge
 filter the repository configures runs for every file it covers, on every staged run. Each submodule
-that is checked out here is written there too, at the commit in the index. Nothing is fetched for it,
-though a git older than 2.44 may fetch a file that a partial clone lacks.
+that is checked out here is written there too, at the commit in the index. All of its files are, whether or
+not the gate reads them. Nothing is fetched for it, though a git older than 2.44 may fetch a file that a partial clone
+lacks. The checkouts that `phase settle` and `yidam run` generate blocks in are filled the same way. All of them
+run git with `submodule.recurse=false`, whatever you have set.
 
 ### `[derive] paths`
 

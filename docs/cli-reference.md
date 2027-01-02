@@ -248,9 +248,20 @@ Each command's usage, arguments and flags are written from its `--help`:
 worktree of HEAD, and the gate runs there. Unstaged edits and untracked files are left out.
 History checks still read the repository's history. The report names the repository, not the
 scratch tree, and the scratch tree is removed before the command exits. It needs a commit at
-HEAD, the corpus in the index, and no unmerged paths there. A submodule that is checked out here is read at the
-commit in the index. Where it cannot be read whole and a REGEN block reads what is missing,
-`regen --check --staged` exits 2 and names both. Where `.yidam` or `.yidam/corpus` is in it, all three gates exit 2, even if it was never checked out. Otherwise the gate prints a warning.
+HEAD, the corpus in the index, and no unmerged paths there.
+
+Each of these exits 2 and names a step:
+
+- **The corpus is not in the index.** It is unstaged, ignored or deleted, or it is a link to files that
+  are not staged.
+- **A link in the corpus leads out of the commit.** An absolute link does, even one into this working
+  tree. The commit holds the link alone.
+- **A submodule that the gate reads could not be read whole** at the commit in the index. For all three
+  gates that is one that holds `.yidam` or `.yidam/corpus`, or a part of the corpus. `lint` also reads `catalog`, `decisions`,
+  `sangha` and `skills`, and `regen --check` reads what its blocks list. Nothing is fetched.
+
+Any other link that leads out, or submodule that cannot be read, is a warning. The gate runs without it.
+[RFC-0070 §2.1](rfcs/0070-a-gate-reads-the-staged-tree.md) has the whole rule.
 `lint --staged` takes no `--commits`, `--bless` or `--init-baseline`.
 
 **`--fix` makes only the edits that leave no choice** ([#2539](https://github.com/rigpai/yidam/issues/2539)).
