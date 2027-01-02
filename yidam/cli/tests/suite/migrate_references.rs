@@ -29,24 +29,24 @@ const CHECKS: [&str; 6] = [
 ];
 
 /// What each command calls the class that `canyon-outlet` ends in.
-const COMMANDS: [(&[&str], &str); 3] = [
+pub(crate) const COMMANDS: [(&[&str], &str); 3] = [
     (&["class", "gage", "station"], "station"),
     (&["split", "gage", "outlet", "canyon-outlet"], "outlet"),
     (&["merge", "gage", "station"], "station"),
 ];
 
-fn put(c: &Corpus, file: &str, text: &str) {
+pub(crate) fn put(c: &Corpus, file: &str, text: &str) {
     std::fs::create_dir_all(c.path().join(file).parent().unwrap()).unwrap();
     write(c, file, text);
 }
 
-fn commit(c: &Corpus) {
+pub(crate) fn commit(c: &Corpus) {
     c.git(&["add", "-A"]);
     c.git(&["commit", "-qm", "establish: what a migration starts from"]);
 }
 
 /// The example, and for a merge a class like `gage` with one node of its own.
-fn corpus(args: &[&str]) -> Corpus {
+pub(crate) fn corpus(args: &[&str]) -> Corpus {
     let c = Corpus::new();
     if args[0] == "merge" {
         let class = c.read(".yidam/corpus/gage.ont.yml");
@@ -102,7 +102,7 @@ fn json(out: &str) -> Value {
 
 /// Run one migration over what `c` holds, committed, and give its report.
 #[track_caller]
-fn migrate(c: &Corpus, args: &[&str]) -> Value {
+pub(crate) fn migrate(c: &Corpus, args: &[&str]) -> Value {
     if c.dirty() {
         commit(c);
     }
@@ -112,7 +112,7 @@ fn migrate(c: &Corpus, args: &[&str]) -> Value {
 }
 
 /// `file:line` of each line the report says was left.
-fn left(report: &Value) -> Vec<String> {
+pub(crate) fn left(report: &Value) -> Vec<String> {
     let lines = report["unhandled"].as_array().unwrap().iter();
     lines
         .map(|u| format!("{}:{}", u["file"].as_str().unwrap(), u["line"]))

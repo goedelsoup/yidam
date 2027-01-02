@@ -44,6 +44,12 @@
       "line": 20,
       "from": "../concept/low-flow.yml",
       "to": "../concept/base-flow.yml"
+    },
+    {
+      "file": ".yidam/lint-baseline.yml",
+      "line": 9,
+      "from": ".yidam/corpus/concept/low-flow.yml",
+      "to": ".yidam/corpus/concept/base-flow.yml"
     }
   ],
   "moved_from": {
@@ -62,14 +68,9 @@
       "file": ".yidam/corpus/concept.ont.yml",
       "line": 12,
       "text": "# `concept/low-flow.yml` is the instance that omits it, and it is the node that already"
-    },
-    {
-      "file": ".yidam/lint-baseline.yml",
-      "line": 9,
-      "text": "- node: .yidam/corpus/concept/low-flow.yml"
     }
   ],
   "blocked": [],
-  "commit_subject": "migrate: concept/low-flow.yml → concept/base-flow.yml (4 inbound link(s) rewritten)",
+  "commit_subject": "migrate: concept/low-flow.yml → concept/base-flow.yml (4 inbound link(s) and 1 name(s) in the lint baseline rewritten)",
   "to_stage": []
 }

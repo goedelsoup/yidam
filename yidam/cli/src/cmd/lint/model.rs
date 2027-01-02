@@ -126,6 +126,9 @@ pub struct Violation {
     /// What this finding is about, where [`Self::detail`] also says what the check measured.
     /// Read by [`Self::about`]. In no report.
     pub about: Option<String>,
+    /// What [`Self::detail`] always says of that, where it is not how the words start. Read by
+    /// [`Self::subject`]. In no report.
+    pub phrase: Option<String>,
 }
 
 impl Violation {
@@ -138,6 +141,7 @@ impl Violation {
             span_scope: None,
             fix: Vec::new(),
             about: None,
+            phrase: None,
         }
     }
 
@@ -153,6 +157,21 @@ impl Violation {
     /// them that is not a measurement.
     pub fn about(&self) -> &str {
         self.about.as_deref().unwrap_or(&self.detail)
+    }
+
+    /// Name the part of this finding's words that no measurement changes, where
+    /// [`Self::concerning`] gives something the words do not start with.
+    pub fn always_saying(mut self, phrase: impl Into<String>) -> Self {
+        self.phrase = Some(phrase.into());
+        self
+    }
+
+    /// How to know this finding in words that something recorded before its own changed.
+    pub fn subject(&self) -> Subject {
+        match &self.phrase {
+            Some(phrase) => Subject::Holds(phrase.clone()),
+            None => Subject::Starts(self.about().to_string()),
+        }
     }
 
     /// Attach the repair. An empty list is no repair.
@@ -174,6 +193,33 @@ impl Violation {
     pub fn at(mut self, severity: Severity) -> Self {
         self.severity = Some(severity);
         self
+    }
+}
+
+/// How a finding is known in words that a baseline or a question recorded, where the end of its own
+/// has changed since (#3468).
+///
+/// Neither record holds [`Violation::about`]. Each has the finding's words as they were, so those
+/// are what this is held to.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Subject {
+    /// The words start with this, and then end or say where a node went.
+    Starts(String),
+    /// The words hold this.
+    Holds(String),
+}
+
+impl Subject {
+    /// Whether `words` are this finding's, whatever it measured when they were written.
+    pub fn is_of(&self, words: &str) -> bool {
+        let flat = crate::citation::flatten;
+        let words = flat(words);
+        match self {
+            Self::Holds(phrase) => words.contains(&flat(phrase)),
+            Self::Starts(about) => words
+                .strip_prefix(&flat(about))
+                .is_some_and(|end| end.is_empty() || end.starts_with(super::moves::NOW_AT)),
+        }
     }
 }
 
@@ -408,6 +454,7 @@ mod tests {
             span_scope: None,
             fix: Vec::new(),
             about: None,
+            phrase: None,
             age: Some(crate::cmd::lint::history::Age {
                 sha: "abc".into(),
                 ts: 1,

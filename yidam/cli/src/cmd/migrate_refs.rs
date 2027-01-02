@@ -11,6 +11,12 @@
 //! each file's whole new text, and a line may have moved in it. So what is read here is the text
 //! the plan leaves a file with, where it has one, and the edits are made to that.
 //!
+//! # The lint baseline
+//!
+//! Its entries follow too, last of all, since they quote what the rest of the plan changes. See
+//! [`super::rename_baseline`]. What a migration adds to that is a class file, whose lines a split
+//! and a merge can move.
+//!
 //! # A class that is gone
 //!
 //! A merge deletes a class file, and empties its directory into another that holds other nodes. A
@@ -19,11 +25,12 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use super::migrate::{moved_nodes, rel, MigrateReport};
+use super::migrate::{moved_nodes, rel, without_own_name, MigrateReport};
 use super::migrate_op::{Kind, Migration, Site};
 use super::migrate_restructure::FileChange;
 use super::rename::{Edit, Left, Unhandled};
-use super::rename_questions::GOALS;
+use super::rename_baseline;
+use super::rename_questions::{Outcome, GOALS};
 use super::rename_refs::{self as refs, Called, Page, Source, Standing};
 use crate::corpus::normalize;
 use crate::walk::walk_corpus_instances;
@@ -61,11 +68,13 @@ pub(super) fn plan(at: Site<'_>, op: &dyn Migration<'_>, report: &mut MigrateRep
     let named = Named::new(root, report, &moves, &moved, &gone);
 
     // Every edit is reported under the name its file has now, as the operation's own are.
-    let pages = refs::follow(
+    let mut pages = refs::follow(
         &moved,
         pages(at, report, &moves, &instances),
         &str::to_string,
     );
+    // Last, since its words quote what the migration changes in every other file.
+    pages.sort_by_key(|page| page.source.rel == rename_baseline::FILE);
     let mut refused = vec![];
     for mut page in pages {
         let file = page.source.rel.clone();
@@ -82,6 +91,14 @@ pub(super) fn plan(at: Site<'_>, op: &dyn Migration<'_>, report: &mut MigrateRep
             }
         }
         let ours = page.source.standing == Standing::Ours;
+        if ours && file == rename_baseline::FILE {
+            match baseline(at, op, &moves, report) {
+                Outcome::Untouched => {}
+                Outcome::Unreadable(left) => report.unhandled.push(left),
+                Outcome::Edited { edits, .. } => page.edits.extend(edits),
+                Outcome::Refused(why) => page.refused.extend(why),
+            }
+        }
         let mut left: BTreeMap<usize, Left> = BTreeMap::new();
         if !ours {
             left.extend(page.edits.drain(..).map(|e| (e.line, Left::Mention)));
@@ -111,6 +128,39 @@ pub(super) fn plan(at: Site<'_>, op: &dyn Migration<'_>, report: &mut MigrateRep
     if !refused.is_empty() {
         report.refuse(refused);
     }
+}
+
+/// The lint baseline with its entries following the plan.
+fn baseline(
+    at: Site<'_>,
+    op: &dyn Migration<'_>,
+    moves: &BTreeMap<String, String>,
+    report: &MigrateReport,
+) -> Outcome {
+    // A split and a merge add edges to a class file and take them from it, and a class rename drops
+    // an alias. An instance keeps its lines.
+    let line = |file: &str, line: usize| {
+        let was = || std::fs::read_to_string(at.root.join(file)).unwrap_or_default();
+        let goes = moves.get(file).map_or(file, String::as_str);
+        let planned = report.changes.iter().find(|c| c.file == goes);
+        if let Some(now) = planned.and_then(|c| c.now.as_ref()) {
+            return rename_baseline::line_in(&was(), now, line);
+        }
+        let renamed = op.renames_class().filter(|_| file.ends_with(".ont.yml"));
+        let Some((_, new)) = renamed.filter(|_| moves.contains_key(file)) else {
+            return line;
+        };
+        match without_own_name(file, &was(), new) {
+            Ok(Some(dropped)) => rename_baseline::line_in(&was(), &dropped.text, line),
+            _ => line,
+        }
+    };
+    let change = rename_baseline::Change {
+        files: moves,
+        edits: report.edits.iter().collect(),
+        line: &line,
+    };
+    rename_baseline::follow(at.root, &change)
 }
 
 fn node_id(file: &str) -> String {

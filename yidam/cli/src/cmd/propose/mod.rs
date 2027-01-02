@@ -362,10 +362,20 @@ fn gating(root: &Path, checks: &[lint::model::Check], files: &Files) -> Result<L
     let dated = |id: &str| checks.iter().any(|c| c.id == id && c.escalation_eligible);
     let mut out = Live::default();
     for i in &d.introduced {
-        out.insert(&i.check, files.or_name(&i.node), &i.detail, dated(&i.check));
+        out.insert(
+            &i.check,
+            files.or_name(&i.node),
+            (&i.detail, &i.subject),
+            dated(&i.check),
+        );
     }
     for e in &d.expired {
-        out.insert(&e.check, files.or_name(&e.node), &e.detail, dated(&e.check));
+        out.insert(
+            &e.check,
+            files.or_name(&e.node),
+            (&e.detail, &e.subject),
+            dated(&e.check),
+        );
     }
     for c in checks {
         for u in &c.undecided {
@@ -436,7 +446,7 @@ fn plan<'a>(
     for c in checks.iter().filter(|c| c.id == EXPIRED_SOURCE) {
         for v in &c.violations {
             // Its words count the days.
-            live.insert(c.id, &v.node, &v.detail, true);
+            live.insert(c.id, &v.node, (&v.detail, &v.subject()), true);
         }
     }
     // The files the close pass below reads. A class file is not one of them.

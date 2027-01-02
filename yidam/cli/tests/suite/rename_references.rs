@@ -13,20 +13,20 @@ use serde_json::{json, Value};
 
 use crate::common::{self, git};
 
-const OLD: &str = "gage/low-flow";
+pub(crate) const OLD: &str = "gage/low-flow";
 
-fn write(root: &Path, rel: &str, text: &str) {
+pub(crate) fn write(root: &Path, rel: &str, text: &str) {
     let path = root.join(rel);
     std::fs::create_dir_all(path.parent().unwrap()).unwrap();
     std::fs::write(path, text).unwrap();
 }
 
-fn read(root: &Path, rel: &str) -> String {
+pub(crate) fn read(root: &Path, rel: &str) -> String {
     std::fs::read_to_string(root.join(rel)).unwrap_or_else(|e| panic!("{rel}: {e}"))
 }
 
 /// A node of `class` with `description` and whatever `more` adds at its top level.
-fn node(class: &str, description: &str, links: &str, more: &str) -> String {
+pub(crate) fn node(class: &str, description: &str, links: &str, more: &str) -> String {
     format!(
         "class: {class}\nlabel: A {class}\ndescription: |\n  {description}\nlinks:\n  \
          - target: ../{class}.ont.yml\n    relationship: instance-of\n{links}{more}"
@@ -34,7 +34,7 @@ fn node(class: &str, description: &str, links: &str, more: &str) -> String {
 }
 
 /// Two classes that allow the same edges, the node that is renamed, and one that links to it.
-fn corpus() -> tempfile::TempDir {
+pub(crate) fn corpus() -> tempfile::TempDir {
     let tmp = tempfile::TempDir::new().unwrap();
     let root = tmp.path();
     for class in ["gage", "reach"] {
@@ -68,7 +68,7 @@ fn corpus() -> tempfile::TempDir {
     tmp
 }
 
-fn commit(root: &Path) {
+pub(crate) fn commit(root: &Path) {
     git::git(root, &["add", "-A"]);
     git::git(root, &["commit", "-q", "-m", "establish: a corpus"]);
 }
@@ -111,7 +111,7 @@ fn commit_if_changed(root: &Path) {
 }
 
 /// `file:line` of each line the report says it left.
-fn left(report: &Value) -> Vec<String> {
+pub(crate) fn left(report: &Value) -> Vec<String> {
     let lines = report["unhandled"].as_array().unwrap().iter();
     lines
         .map(|u| format!("{}:{}", u["file"].as_str().unwrap(), u["line"]))
@@ -604,7 +604,7 @@ fn a_move_names_what_the_new_class_does_not_allow() {
 
 // ── a catalog entry ──────────────────────────────────────────────────────────
 
-fn entry(name: &str) -> String {
+pub(crate) fn entry(name: &str) -> String {
     format!("---\n{name}description: A feed.\nobtained: true\n---\n\n# A feed\n")
 }
 

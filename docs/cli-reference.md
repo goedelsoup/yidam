@@ -2546,6 +2546,15 @@ under `before:`. Put those back, delete the files under `creating:` and the reco
 `migrate` subcommand is refused, with `--dry-run` too. So is one run beside a record that does not
 parse. `yidam doctor` fails on both, on its `migration` row.
 
+**`rename`, `class`, `split` and `merge` also edit `.yidam/lint-baseline.yml`**
+([#3462](https://github.com/rigpai/yidam/issues/3462)). An entry on a node that moves names the new
+path, and keeps its `since` and `note`. A name in its `detail` follows where the new words are certain.
+
+- A baseline that cannot be read stays as it was, and the report names it.
+- A `node:` that cannot be rewritten as text refuses the command. Write it on one line.
+- A move can end a finding, such as a link the old class did not allow. Its entry is then stale.
+- A move can also cause a finding. No entry accepts that one.
+
 **`rename` and `migrate` stage nothing.** Each writes to the working tree and leaves the index as it
 was. It then prints the `git add` that stages what it wrote, and the subject to commit it under:
 

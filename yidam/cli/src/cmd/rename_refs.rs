@@ -239,6 +239,9 @@ pub(crate) fn sources(root: &Path) -> Vec<Source> {
     all.chain(links.into_iter().map(|rel| (rel, false)))
         .filter_map(|(rel, words)| {
             let standing = match authorship.covering(&rel) {
+                // Ours in any region. A corpus can declare that `lint --bless` generates it, and
+                // that is yidam.
+                _ if rel == super::rename_baseline::FILE => Standing::Ours,
                 Some(r) if r.builtin || !r.kind.reportable() => return None,
                 Some(r) => Standing::Region(r.explain()),
                 None if sealed(&rel) => Standing::Sealed,
@@ -898,13 +901,17 @@ fn edited(edits: &[&Edit], line: usize, at: (usize, usize)) -> bool {
     edits.iter().any(takes)
 }
 
+/// Whether a path as somebody writes one can hold `c`.
+pub(super) fn in_a_path(c: char) -> bool {
+    c.is_alphanumeric() || "/._-:~@%+#&$\\^".contains(c)
+}
+
 /// Where the path that ends at `at` starts.
 fn path_start(line: &str, at: usize) -> usize {
-    let part = |c: char| c.is_alphanumeric() || "/._-:~@%+#&$\\^".contains(c);
     line[..at]
         .char_indices()
         .rev()
-        .take_while(|(_, c)| part(*c))
+        .take_while(|(_, c)| in_a_path(*c))
         .last()
         .map_or(at, |(i, _)| i)
 }

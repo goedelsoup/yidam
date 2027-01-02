@@ -65,7 +65,7 @@ use std::path::{Path, PathBuf};
 use anyhow::{Context, Result};
 use serde::{Deserialize, Serialize};
 
-use super::model::{Check, Undecided, Violation};
+use super::model::{Check, Subject, Undecided, Violation};
 
 const HEADER: &str = "\
 # Known error-severity lint violations — this corpus's inherited debt.
@@ -391,17 +391,22 @@ impl Baseline {
         }
         let text =
             std::fs::read_to_string(&p).with_context(|| format!("reading {}", p.display()))?;
+        Self::read(root, &text)
+    }
+
+    /// The baseline `text` is, or why it cannot be read.
+    pub(crate) fn read(root: &Path, text: &str) -> Result<Self> {
         // Asked before the parse, whose own words for a marker say nothing of the way out. No
         // context is added: the JSON report shows the innermost error and no other.
-        if crate::conflict::hunks(&text) != Ok(Vec::new()) {
+        if crate::conflict::hunks(text) != Ok(Vec::new()) {
             anyhow::bail!(
                 "{RELATIVE} holds merge conflict markers. Run `yidam lint --resolve`, which \
                  merges both sides' entries. Taking one side and blessing again restarts the \
                  other side's `since` and drops its notes."
             );
         }
-        refuse_later(root, &text)?;
-        Self::parse(&text).with_context(|| format!("parsing {}", p.display()))
+        refuse_later(root, text)?;
+        Self::parse(text).with_context(|| format!("parsing {}", path(root).display()))
     }
 
     /// A baseline from its text.
@@ -597,15 +602,20 @@ fn take<'a>(
 /// reports. Per node:
 ///
 /// 1. A finding takes an entry that quotes its message.
-/// 2. Something the check could not decide keeps an entry that is about it. One each, as a
+/// 2. A finding still without one takes an entry that is about it, and ends another way
+///    ([`Subject`]): where the cited passage is now, or where a missing node went.
+/// 3. Something the check could not decide keeps an entry that is about it. One each, as a
 ///    finding takes one.
-/// 3. A finding still without one takes the oldest entry left, whatever it quotes.
+/// 4. A finding still without one takes the oldest entry left, whatever it quotes.
 ///
-/// The first keeps two findings on a node apart, so repairing the one whose entry ran out
-/// leaves the other its own clock. The second comes before the third, or a new finding would be
+/// The first two keep two findings on a node apart, so repairing the one whose entry ran out
+/// leaves the other its own clock. An entry holds no more than a message, so the second reads the
+/// finding's subject in those words. It is what keeps a new finding from taking the entry of one
+/// whose end a merge changed (#3468).
+/// The third comes before the fourth, or a new finding would be
 /// forgiven by the entry of one nobody could look at (#3354). An entry with no words can be about
 /// anything on its node, so what is undecided keeps it only once no finding is left to take it.
-/// The third is what makes a reworded message no change, and it takes the oldest so that a newer
+/// The fourth is what makes a reworded message no change, and it takes the oldest so that a newer
 /// entry cannot hide that an older one ran out (#2846).
 /// Where a check decided everything, how many findings are paired depends on the counts alone
 /// and never on the messages.
@@ -630,6 +640,12 @@ pub fn pair<'a>(check: &'a Check, held: &'a [Entry], corpus_commits: &[String]) 
     let gating = |(v, _): &&mut (&Violation, _)| check.gates(v);
     for (v, taken) in found.iter_mut().filter(gating) {
         *taken = take(&mut left, &v.node, |e| e.detail == v.detail);
+    }
+    for (v, taken) in found.iter_mut().filter(gating) {
+        if taken.is_none() {
+            let subject = v.subject();
+            *taken = take(&mut left, &v.node, |e| subject.is_of(&e.detail));
+        }
     }
     for phrase in 0..Undecided::PHRASES {
         keep(&mut left, &|u, e| u.is_about(&e.detail, phrase));
@@ -725,6 +741,8 @@ pub struct Expired {
     pub commits: usize,
     /// The words of the finding it stopped forgiving, which a node can have two of.
     pub detail: String,
+    /// How to know that finding where something recorded it in other words.
+    pub subject: Subject,
 }
 
 /// One finding that fails the gate and that no baseline entry holds.
@@ -734,6 +752,8 @@ pub struct Introduced {
     pub node: String,
     /// The finding's words, which tell it from one on the node that the baseline forgives.
     pub detail: String,
+    /// How to know it where something recorded it in other words.
+    pub subject: Subject,
 }
 
 /// One baseline entry whose `since` names no commit of this history (#3270).
@@ -1073,6 +1093,7 @@ fn compare(
                     check: check.id.to_string(),
                     node: v.node.clone(),
                     detail: v.detail.clone(),
+                    subject: v.subject(),
                 });
                 continue;
             };
@@ -1091,6 +1112,7 @@ fn compare(
                 node: v.node.clone(),
                 commits,
                 detail: v.detail.clone(),
+                subject: v.subject(),
             });
         }
     }
@@ -1629,6 +1651,26 @@ mod tests {
             assert_eq!(run(&["reworded", "new"]), (expired("reworded"), 0, 0));
             assert_eq!(run(&["reworded"]), (expired("reworded"), 0, 1));
             assert_eq!(run(&["third", "new", "old"]), (expired("old"), 1, 0));
+        }
+    }
+
+    /// An entry goes to the finding it is about when only the end of the words changed, either way
+    /// round, and never in place of one that quotes it (#3468).
+    #[test]
+    fn a_finding_is_paired_with_the_entry_about_it() {
+        let moved = |at: &str| format!("no x{}{at}`", super::super::moves::NOW_AT);
+        for (was, now) in [
+            ("no x".to_string(), moved("y")),
+            (moved("y"), "no x".to_string()),
+            (moved("y"), moved("z")),
+        ] {
+            let b = holding(6, &[(&was, "c1", None), ("other", "c5", None)]);
+            let mut checks = saying(&["no xy", &now]);
+            checks[0].violations[1].about = Some("no x".into());
+            let d = diff(&checks, &b, &commits(), &[]);
+            let expired: Vec<_> = d.expired.iter().map(|e| e.detail.as_str()).collect();
+            assert_eq!(expired, [&now], "{was}: {d:?}");
+            assert_eq!((d.introduced.len(), d.resolved.len()), (0, 0), "{was}");
         }
     }
 

@@ -22,10 +22,10 @@
 //! narration. A table of bespoke explanations would be this module deciding what each
 //! finding means, which is the thing it must not do.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 use crate::cmd::lint::history::Age;
-use crate::cmd::lint::model::{Check, Undecided};
+use crate::cmd::lint::model::{Check, Subject, Undecided, Violation};
 
 /// How an appended paragraph identifies itself.
 ///
@@ -154,8 +154,8 @@ pub struct Eligible {
 /// another beside it that the baseline forgives, or of one that was fixed.
 #[derive(Debug, Clone, Default)]
 pub struct Live {
-    /// `(check, node, words)` of each.
-    findings: BTreeSet<(String, String, String)>,
+    /// `(check, node, words)` of each, and how to know it in words recorded before its end changed.
+    findings: BTreeMap<(String, String, String), Subject>,
     /// `(check, node)` of each whose words change with the clock. Such a check reports a node
     /// once, so a question about it is matched by these two alone.
     clocked: BTreeSet<(String, String)>,
@@ -166,13 +166,20 @@ pub struct Live {
 }
 
 impl Live {
-    /// Take in one finding. `clocked` is whether its words change with time.
-    pub fn insert(&mut self, check: &str, node: &str, detail: &str, clocked: bool) {
+    /// Take in one finding, by its words and its subject. `clocked` is whether its words change with
+    /// time.
+    pub fn insert(
+        &mut self,
+        check: &str,
+        node: &str,
+        (detail, subject): (&str, &Subject),
+        clocked: bool,
+    ) {
         if clocked {
             self.clocked.insert((check.into(), node.into()));
         }
         self.findings
-            .insert((check.into(), node.into(), detail.into()));
+            .insert((check.into(), node.into(), detail.into()), subject.clone());
     }
 
     /// Take in one thing `check` could not decide.
@@ -192,10 +199,14 @@ impl Live {
         self.words(check, node).next().is_some()
     }
 
-    fn words<'a>(&'a self, check: &'a str, node: &'a str) -> impl Iterator<Item = &'a str> {
+    fn words<'a>(
+        &'a self,
+        check: &'a str,
+        node: &'a str,
+    ) -> impl Iterator<Item = (&'a str, &'a Subject)> {
         let rows = self.findings.iter();
-        rows.filter(move |(c, n, _)| c == check && n == node)
-            .map(|(_, _, said)| said.as_str())
+        rows.filter(move |((c, n, _), _)| c == check && n == node)
+            .map(|((_, _, said), subject)| (said.as_str(), subject))
     }
 
     fn clocked(&self, check: &str, node: &str) -> bool {
@@ -203,6 +214,9 @@ impl Live {
     }
 
     /// Whether the question `f` records on `node` is about one of them.
+    ///
+    /// A finding can end another way than it did when the question was asked: where the node it
+    /// misses is now, for one. It is the same finding, and the question stands (#3468).
     ///
     /// A record whose words a person changed does not hold the finding's, so any finding of its
     /// check there keeps it. So does anything there that its check could not decide.
@@ -212,7 +226,8 @@ impl Live {
             return self.any(&f.check, node) || undecided.next().is_some();
         }
         let asked = flat(&f.detail);
-        self.words(&f.check, node).any(|said| flat(said) == asked)
+        self.words(&f.check, node)
+            .any(|(said, subject)| flat(said) == asked || subject.is_of(&f.detail))
             || undecided.any(|u| (0..Undecided::PHRASES).any(|at| u.is_about(&asked, at)))
     }
 
@@ -278,7 +293,12 @@ pub fn asked_of_another(live: &Live, e: &Eligible, held: &str) -> Option<String>
     let held: Vec<_> = held.iter().filter(|f| f.check == e.check).collect();
     // One whose words the clock or a person changed cannot be shown to be about another.
     let own = |f: &crate::findings::Finding| {
-        live.clocked(&e.check, &e.node) || !f.id_is_ours() || flat(&f.detail) == flat(&e.detail)
+        live.clocked(&e.check, &e.node)
+            || !f.id_is_ours()
+            || flat(&f.detail) == flat(&e.detail)
+            || live
+                .words(&e.check, &e.node)
+                .any(|(said, subject)| said == e.detail && subject.is_of(&f.detail))
     };
     if held.iter().any(|f| own(f)) {
         return None;
@@ -302,7 +322,7 @@ pub fn eligible(checks: &[Check], live: &Live) -> Vec<Eligible> {
     let mut out: Vec<Eligible> = checks
         .iter()
         .flat_map(|c| c.violations.iter().map(move |v| (c, v)))
-        .filter(|(c, v)| live.words(c.id, &v.node).any(|said| said == v.detail))
+        .filter(|(c, v)| live.words(c.id, &v.node).any(|(said, _)| said == v.detail))
         .map(|(c, v)| Eligible {
             check: c.id.to_string(),
             node: v.node.clone(),
@@ -699,15 +719,23 @@ impl Closed {
         f: &crate::findings::Finding,
     ) -> Self {
         let asked = flat(&f.detail);
-        Self::read(checks, live, &f.check, node, |said| asked == said)
+        Self::read(checks, live, &f.check, node, |v| {
+            asked == flat(&v.detail) || v.subject().is_of(&f.detail)
+        })
     }
 
     /// The same for a paragraph, which holds the finding's words among its own.
     pub fn of_paragraph(checks: &[Check], live: &Live, node: &str, m: &Marked) -> Self {
-        Self::read(checks, live, &m.check, node, |said| m.text.contains(said))
+        let carried = reconstruct(m);
+        Self::read(checks, live, &m.check, node, |v| {
+            m.text.contains(&flat(&v.detail))
+                || carried
+                    .as_ref()
+                    .is_some_and(|f| v.subject().is_of(&f.detail))
+        })
     }
 
-    /// `asked` is whether a finding's words are the ones the question carried.
+    /// `asked` is whether a finding is the one the question carried.
     ///
     /// A dated check is matched by node alone. It reports a node once, and its words count the
     /// commits since, so they are never the ones the question was opened with.
@@ -716,7 +744,7 @@ impl Closed {
         live: &Live,
         check: &str,
         node: &str,
-        asked: impl Fn(&str) -> bool,
+        asked: impl Fn(&Violation) -> bool,
     ) -> Self {
         let found: Vec<_> = checks
             .iter()
@@ -726,7 +754,7 @@ impl Closed {
             .collect();
         let mut same = found
             .iter()
-            .filter(|(c, v)| c.escalation_eligible || asked(&flat(&v.detail)))
+            .filter(|(c, v)| c.escalation_eligible || asked(v))
             .peekable();
         match same.peek().is_some() {
             false if found.is_empty() => Self::Gone,
@@ -844,7 +872,7 @@ pub fn close_proposal(node: &str, text: &str, m: &Marked, why: Closed) -> Propos
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::cmd::lint::model::{Severity, Violation};
+    use crate::cmd::lint::model::Severity;
 
     fn aged(node: &str, detail: &str, commits: usize) -> Violation {
         Violation {
@@ -854,6 +882,7 @@ mod tests {
             span_scope: None,
             fix: Vec::new(),
             about: None,
+            phrase: None,
             age: Some(Age {
                 sha: "abc1234".into(),
                 ts: 1_700_000_000,
@@ -864,6 +893,12 @@ mod tests {
 
     fn check(id: &'static str, violations: Vec<Violation>) -> Check {
         Check::unregistered(id, "T", Severity::Error, "r", violations)
+    }
+
+    /// Take in a finding that says `words` and names nothing it measured.
+    fn insert(live: &mut Live, check: &str, node: &str, words: &str, clocked: bool) {
+        let subject = Violation::new(node, words).subject();
+        live.insert(check, node, (words, &subject), clocked);
     }
 
     const NODE: &str = "class: concept\nlabel: Low flow\ndescription: |\n  \
@@ -921,7 +956,13 @@ mod tests {
             ],
         )];
         let mut live = Live::default();
-        live.insert("orphan-in", "a.yml", "nothing links to this node", false);
+        insert(
+            &mut live,
+            "orphan-in",
+            "a.yml",
+            "nothing links to this node",
+            false,
+        );
         let e = eligible(&checks, &live);
         assert_eq!(
             e.len(),
@@ -938,7 +979,7 @@ mod tests {
     fn a_question_is_live_by_its_findings_words() {
         let f = |said: &str| crate::findings::Finding::open("x", said, "abc1234");
         let mut live = Live::default();
-        live.insert("x", "a.yml", "It says so.", false);
+        insert(&mut live, "x", "a.yml", "It says so.", false);
         assert!(live.holds_record("a.yml", &f("It says so.")));
         assert!(live.holds_record("a.yml", &f("It says so")));
         assert!(!live.holds_record("a.yml", &f("It says other")));
@@ -947,7 +988,7 @@ mod tests {
         edited.detail = "I looked".into();
         assert!(live.holds_record("a.yml", &edited));
         assert!(!live.holds_record("b.yml", &edited));
-        live.insert("x", "b.yml", "9 commit(s)", true);
+        insert(&mut live, "x", "b.yml", "9 commit(s)", true);
         assert!(live.holds_record("b.yml", &f("2 commit(s)")));
     }
 

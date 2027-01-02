@@ -1262,7 +1262,7 @@ fn edges_at(text: &str, class: &str) -> usize {
 /// An alias equal to the class's own name adds no name, and `alias-declaration-invalid` is an
 /// error on it, so the rename that makes the two equal takes the alias out. Which entries those
 /// are is that check's own judgement.
-fn without_own_name(
+pub(super) fn without_own_name(
     file: &str,
     text: &str,
     new: &str,
