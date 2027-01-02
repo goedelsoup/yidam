@@ -2567,8 +2567,14 @@ commit: migrate: concept/example.yml → concept/changed.yml (1 inbound link(s) 
 - It stages each file whole, so your own unstaged edits in those files go in too.
 - It names up to ten files. Past ten it names their directories, such as `.yidam/corpus`, and those
   can hold other edits of yours.
-- Commit one move before the next. If you do not, the line is `git add -A .yidam`, which stages both.
-  It is also that line where you deleted a tracked file under `.yidam/` and did not stage it.
+- Commit one of these commands before you run the next. If you do not, the line can become
+  `git add -A .yidam`, which stages the changes of both there.
+  - **It then also stages every other edit and every untracked file under `.yidam/`.** Read `git status` first.
+  - It widens where a tracked file under `.yidam/` is missing that this command did not move or delete.
+  - It also widens where a file it names already had unstaged edits, and `.yidam/` holds another unstaged change.
+  - Your own deletion or edit looks the same as an earlier command's, so it widens the line too.
+  - It does not name a file outside `.yidam/` that only the earlier command edited, such as a page in `docs/`.
+    Stage that one yourself.
 - What you had staged stays staged, and goes into the same commit. A staged edit to a node that moved
   is still staged at the old path until you run the line.
 - A path git ignores is left out and listed.

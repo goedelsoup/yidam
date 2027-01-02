@@ -87,7 +87,7 @@ use super::migrate_op::{Counted, Kind, Migration, Site};
 use super::rename::{Edit, Left, Spot, Unhandled, What};
 use super::rename_filters;
 use super::rename_questions;
-use super::to_stage::{self, ToStage};
+use super::to_stage::{self, Before, ToStage};
 use crate::corpus::resolve_target;
 use crate::yaml_text::{
     key_on, needs_escape, one_line, quoted, raw_scalar_on, reads_bare, scalar, scalar_on,
@@ -353,6 +353,9 @@ pub struct MigrateReport {
     /// What to stage before that commit: the paths the printed `git add` names. JSON has it on
     /// every run, empty where there is nothing to stage (#2898).
     pub(crate) to_stage: ToStage,
+    /// What was not staged before this wrote anything, for [`Self::finish`] to read.
+    #[serde(skip)]
+    before: Before,
 }
 
 pub(super) fn slash(p: &Path) -> String {
@@ -392,6 +395,7 @@ impl MigrateReport {
             record: String::new(),
             commit_subject: String::new(),
             to_stage: ToStage::default(),
+            before: Before::default(),
         }
     }
 
@@ -417,7 +421,7 @@ impl MigrateReport {
             .chain([self.record.clone()])
             .chain(drafted.map(|d| d.file.clone()))
             .collect::<Vec<_>>();
-        self.to_stage = to_stage::to_stage(root, files);
+        self.to_stage = to_stage::to_stage(root, &self.before, files);
         self.applied = true;
     }
 }
@@ -2360,8 +2364,14 @@ fn free_stem(root: &Path, op: &dyn Migration<'_>) -> String {
         .unwrap_or(stem)
 }
 
-/// Apply the plan as its operation does.
+/// Apply the plan as its operation does, having asked git first what was not staged.
+///
+/// Every operation writes through here. The files `scaffold` writes are not asked about: they are
+/// outside `.yidam/`, and refer to nothing in it.
 fn apply(root: &Path, corpus: &Path, op: &Operation, report: &mut MigrateReport) -> Result<()> {
+    let edited = report.edits.iter().map(|e| &e.file);
+    let files = edited.chain(report.changes.iter().map(|c| &c.file));
+    report.before = Before::read(root, files.map(String::as_str));
     op.op().apply(Site { root, corpus }, report)
 }
 

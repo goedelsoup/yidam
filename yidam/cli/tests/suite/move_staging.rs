@@ -9,7 +9,7 @@
 //! `--format json` lists the same paths under `to_stage` (#2898).
 
 use crate::common;
-use crate::migrate::Corpus;
+use crate::migrate::{with_units_set, Corpus};
 use crate::migrate_move::runs;
 use crate::migrate_report::report;
 
@@ -44,6 +44,17 @@ const MOVES: &[(&[&str], &str, &str)] = &[
     ),
 ];
 
+/// The example, ready for `args`. It has no two classes that merge, so a merge undoes a split.
+fn ready_for(args: &[&str]) -> Corpus {
+    let c = Corpus::with_questions();
+    if args[1] == "merge" {
+        runs(&c, &["migrate", "split", "reach", "canyon", "lower-canyon"]);
+        c.git(&["add", "-A"]);
+        c.git(&["commit", "-qm", "sketch: a class to merge"]);
+    }
+    c
+}
+
 /// The index, entry by entry.
 fn index(c: &Corpus) -> String {
     common::git::out(c.path(), &["ls-files", "--stage"])
@@ -75,14 +86,8 @@ fn both_trees_pass(c: &Corpus, when: &str) {
 #[test]
 fn a_move_is_in_the_index_whole_or_not_at_all() {
     for (args, old, new) in MOVES {
-        let c = Corpus::with_questions();
+        let c = ready_for(args);
         let when = args.join(" ");
-        if when.contains("merge") {
-            // The example has no two classes that merge, so this undoes a split.
-            runs(&c, &["migrate", "split", "reach", "canyon", "lower-canyon"]);
-            c.git(&["add", "-A"]);
-            c.git(&["commit", "-qm", "sketch: a class to merge"]);
-        }
         let before = index(&c);
         let text = runs(&c, args);
         assert!(c.path().join(new).is_file(), "{when}: {text}");
@@ -300,14 +305,172 @@ fn a_move_after_another_nodes_move_stages_both() {
     assert!(!c.dirty(), "{text}");
 }
 
+const GAGE: &str = ".yidam/corpus/gage/canyon-outlet.yml";
+
+/// Replace `from` in a file, which has to hold it.
+fn edit(c: &Corpus, file: &str, from: &str, to: &str) {
+    let text = c.read(file);
+    assert!(text.contains(from), "{file} has no {from:?}:\n{text}");
+    std::fs::write(c.path().join(file), text.replacen(from, to, 1)).unwrap();
+}
+
+/// Run the `stage:` line of a second change, and hold what it staged to both gates.
+fn stages_an_earlier_change_too(c: &Corpus, text: &str, when: &str) {
+    c.git(&stage_line(text));
+    both_trees_pass(c, when);
+    let (ok, lint) = c.run(&["lint", "--staged"]);
+    assert!(ok, "{when}, `lint --staged` fails: {lint}");
+    assert_eq!(stage_line(text), ["add", "-A", ".yidam"], "{when}");
+    c.git(&["commit", "-qm", subject(text)]);
+    assert!(!c.dirty(), "{when}: {text}");
+}
+
+/// A node `low-flow` is not linked from, so that a move of `low-flow` has no reason to write it.
+const UNLINKED: &str = ".yidam/corpus/concept/base-flow-separation.yml";
+
+/// Write `concept/n1`, which git does not track and which does not link to `low-flow`.
+fn draft(c: &Corpus) {
+    let node = c.read(UNLINKED);
+    std::fs::write(c.path().join(".yidam/corpus/concept/n1.yml"), node).unwrap();
+}
+
+/// The draft, with a link to it from `canyon-outlet`, which also links to `low-flow`.
+fn with_a_linked_draft(c: &Corpus) {
+    draft(c);
+    edit(
+        c,
+        GAGE,
+        "links:\n",
+        "links:\n  - target: ../concept/n1.yml\n    relationship: sources-from\n",
+    );
+}
+
+/// #2894: the first move deletes no tracked file. All it leaves to see is the edit in a file the
+/// second one names too. A smoke journey, so that Windows runs it on a pull request.
+#[test]
+fn journey_smoke_a_move_after_an_untracked_nodes_move_stages_both() {
+    let c = Corpus::with_questions();
+    with_a_linked_draft(&c);
+    runs(&c, &["rename", "concept/n1", "concept/n2"]);
+    let text = runs(&c, &["rename", "concept/low-flow", "concept/lf"]);
+    stages_an_earlier_change_too(&c, &text, "a move after an untracked node's");
+}
+
+/// #2894: a migration that moves nothing leaves no file missing either. `graph-check` passes over
+/// what the old line staged here, and `lint` does not.
+#[test]
+fn a_move_after_a_migration_that_moves_nothing_stages_both() {
+    let units = "cubic feet per second";
+    for earlier in [
+        &["migrate", "property", "gage", "units", "unit"][..],
+        &["migrate", "value", "gage", "units", units, "cfs"],
+    ] {
+        let c = Corpus::with_questions();
+        with_units_set(&c, &format!("    values: [{units}]\n"));
+        runs(&c, earlier);
+        let text = runs(&c, &["rename", "gage/canyon-outlet", "gage/outlet"]);
+        let when = format!("a move after `{}`", earlier[..2].join(" "));
+        stages_an_earlier_change_too(&c, &text, &when);
+    }
+}
+
+/// A file outside `.yidam/` can be what two changes both edit, and it is still named.
+#[test]
+fn a_page_outside_the_corpus_that_two_moves_edit_stages_both() {
+    let c = Corpus::with_questions();
+    let page = "docs/flows.md";
+    std::fs::create_dir_all(c.path().join("docs")).unwrap();
+    let low_flow = "[low flow](../.yidam/corpus/concept/low-flow.yml)\n";
+    std::fs::write(c.path().join(page), low_flow).unwrap();
+    c.git(&["add", "-A"]);
+    c.git(&["commit", "-qm", "observe: a page"]);
+    draft(&c);
+    let both = format!("{low_flow}[a draft](../.yidam/corpus/concept/n1.yml)\n");
+    std::fs::write(c.path().join(page), both).unwrap();
+    runs(&c, &["rename", "concept/n1", "concept/n2"]);
+    let text = runs(&c, &RENAME);
+    assert_eq!(stage_line(&text), ["add", "-A", ".yidam", page]);
+    c.git(&stage_line(&text));
+    c.git(&["commit", "-qm", subject(&text)]);
+    assert!(!c.dirty(), "{text}");
+}
+
+/// An edit in a file this move does not name has nothing to do with it, tracked or not.
+#[test]
+fn an_unrelated_edit_does_not_widen_the_line() {
+    let c = Corpus::with_questions();
+    edit(&c, UNLINKED, "label: ", "label: My ");
+    std::fs::write(c.path().join(".yidam/notes.txt"), "mine\n").unwrap();
+    let text = runs(&c, &RENAME);
+    let args = stage_line(&text);
+    assert!(
+        args.contains(&LOW_FLOW) && args.contains(&RENAMED) && !args.contains(&".yidam"),
+        "{text}"
+    );
+    c.git(&args);
+    both_trees_pass(&c, "a move beside an unrelated edit, staged");
+}
+
+/// A reader's edit in a named file looks like an earlier change. The line widens for it only where
+/// there is another change under `.yidam/` for it to rest on: else the files it names are all of it.
+#[test]
+fn an_edit_in_a_named_file_widens_the_line_only_beside_another() {
+    for (other, wide) in [(false, false), (true, true)] {
+        let c = Corpus::with_questions();
+        edit(&c, GAGE, "label: ", "label: The ");
+        if other {
+            std::fs::write(c.path().join(".yidam/notes.txt"), "mine\n").unwrap();
+        }
+        let text = runs(&c, &RENAME);
+        let args = stage_line(&text);
+        assert!(args.contains(&GAGE) != wide, "{text}");
+        assert_eq!(args.contains(&".yidam"), wide, "{text}");
+        c.git(&args);
+        c.git(&["commit", "-qm", subject(&text)]);
+        assert!(!c.dirty(), "{text}");
+    }
+}
+
+/// #2894: a link that points nowhere is in the tree all the same. One that was deleted is not.
+#[cfg(unix)]
+#[test]
+fn a_dangling_symlink_is_not_a_missing_file() {
+    for deleted in [false, true] {
+        let c = Corpus::with_questions();
+        let link = c.path().join(".yidam/dangling");
+        std::os::unix::fs::symlink("nowhere", &link).unwrap();
+        c.git(&["add", "-A"]);
+        c.git(&["commit", "-qm", "sketch: a link to nothing"]);
+        if deleted {
+            std::fs::remove_file(&link).unwrap();
+        }
+        let text = runs(&c, &RENAME);
+        assert_eq!(stage_line(&text).contains(&".yidam"), deleted, "{text}");
+    }
+}
+
+/// #2909: git prints the bytes of a name, and one that is not UTF-8 decodes to a name no file has.
+/// APFS and Windows refuse such a name.
+#[cfg(target_os = "linux")]
+#[test]
+fn a_name_that_is_not_utf_8_is_not_a_missing_file() {
+    use std::os::unix::ffi::OsStrExt as _;
+    let c = Corpus::with_questions();
+    let name = std::ffi::OsStr::from_bytes(b".yidam/caf\xe9.txt");
+    std::fs::write(c.path().join(name), "a\n").unwrap();
+    c.git(&["add", "-A"]);
+    c.git(&["commit", "-qm", "sketch: a name in Latin-1"]);
+    let text = runs(&c, &RENAME);
+    assert!(!stage_line(&text).contains(&".yidam"), "{text}");
+}
+
 /// Git reads `[1]` in a path as a pattern, which `flow1.yml` matches and `flow[1].yml` need not.
 #[test]
 fn a_name_git_would_read_as_a_pattern_stages_that_file_alone() {
     for below in ["", ".yidam/corpus"] {
         let c = Corpus::with_questions();
         let other = ".yidam/corpus/concept/flow1.yml";
-        // A node that does not link to the one that moves, so the move has no reason to write it.
-        let node = c.read(".yidam/corpus/concept/base-flow-separation.yml");
+        let node = c.read(UNLINKED);
         std::fs::write(c.path().join(other), node).unwrap();
         let dir = c.path().join(below);
         let to = ["rename", "concept/low-flow", "concept/flow[1]"];
@@ -336,10 +499,10 @@ fn add_literally(c: &Corpus, paths: &[&str]) {
 fn json_lists_the_paths_the_text_names() {
     let list: &[&str] = &["migrate", "remove-property", "reach", "regulated"];
     let moves = MOVES.iter().map(|(args, ..)| *args);
-    for args in moves.filter(|a| a[1] != "merge").chain([list]) {
+    for args in moves.chain([list]) {
         let when = args.join(" ");
-        let text = runs(&Corpus::with_questions(), args);
-        let c = Corpus::with_questions();
+        let text = runs(&ready_for(args), args);
+        let c = ready_for(args);
         let report = report(&c, args);
         let paths = to_stage(&report);
         assert_eq!(stage_line(&text)[2..], paths, "{when}");

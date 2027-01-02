@@ -361,7 +361,7 @@ fn a_retype_into_a_string_with_a_declared_set_is_held_to_the_set() {
 
 /// Give `gage.units` the closed set its two instances already agree on, committed, so the
 /// corpus starts clean under RFC-0044 and every assertion below is about the rename.
-fn with_units_set(c: &Corpus, declaration: &str) {
+pub(crate) fn with_units_set(c: &Corpus, declaration: &str) {
     let ont = ".yidam/corpus/gage.ont.yml";
     let text = c.read(ont).replace(
         "  - name: units\n    type: string\n",
