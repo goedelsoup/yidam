@@ -187,7 +187,7 @@ const PAST: [&str; 4] = [
 ];
 
 /// Whether the file stays as it was written. The reasons are at the top.
-fn sealed(rel: &str) -> bool {
+pub(crate) fn sealed(rel: &str) -> bool {
     if past(rel) {
         return true;
     }

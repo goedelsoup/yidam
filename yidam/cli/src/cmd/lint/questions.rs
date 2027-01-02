@@ -22,7 +22,8 @@
 use std::collections::BTreeSet;
 use std::path::Path;
 
-use super::model::{Check, CheckSpec, Severity, Violation};
+use super::model::{Check, CheckSpec, FixEdit, Severity, Violation};
+use super::moves::{self, Moves, Step, Went};
 use crate::claims::{ClaimFields, ClaimScope};
 use crate::cmd::bench::questions::{
     question_line, read_questions, states_value, Question, QUESTIONS_FILE,
@@ -76,6 +77,7 @@ pub(crate) struct Subject<'a> {
     pub(crate) nodes: &'a [Node],
     pub(crate) edges: &'a Edges,
     pub(crate) fields: &'a ClaimFields,
+    pub(crate) moves: &'a Moves<'a>,
 }
 
 /// The three checks over the repository at `root`, and nothing else `lint` asks.
@@ -90,6 +92,7 @@ pub fn at_root(root: &Path) -> Vec<Check> {
         nodes: corpus.nodes(),
         edges: corpus.edges(),
         fields: &ClaimFields::from_classes(corpus.classes()),
+        moves: &Moves::over(corpus.nodes()),
     });
     vec![
         c.question_set_malformed,
@@ -113,10 +116,18 @@ pub(crate) fn checks(s: &Subject) -> Checks {
         Some(text) => match read_questions(&text) {
             Err(why) => malformed.push(Violation::new(place(&rel, why.line), why.reason)),
             Ok(set) => {
-                for q in &set.questions {
-                    let at = place(&rel, question_line(&text, &q.id));
+                for (nth, q) in set.questions.iter().enumerate() {
+                    let line = question_line(&text, &q.id);
+                    let at = place(&rel, line);
                     let (gone, weak) = hold(s, q);
-                    unresolved.extend(gone.into_iter().map(|d| Violation::new(&at, d)));
+                    unresolved.extend(gone.into_iter().map(|(words, cite)| {
+                        let went = s.moves.of_id(cite);
+                        let set = (rel.as_str(), text.as_str(), line.unwrap_or(1));
+                        let fix = went
+                            .as_ref()
+                            .and_then(|went| respelled(set, (nth, q), went));
+                        moves::finding(&at, words, went.as_ref()).fixed_by(fix.unwrap_or_default())
+                    }));
                     unsupported.extend(weak.into_iter().map(|d| Violation::new(&at, d)));
                 }
             }
@@ -134,12 +145,41 @@ fn place(rel: &str, line: Option<usize>) -> String {
     line.map_or_else(|| rel.to_string(), |n| format!("{rel}:{n}"))
 }
 
-/// What is wrong with one question: the nodes it cites that are not there, then what its
-/// citation sets do not show.
+/// The edits that give a node's present id everywhere the question cites it by its old one, or
+/// `None` where one of them cannot be made.
+///
+/// Together, because each set of a question is whole. `None` too where the set would then cite one
+/// node twice, which its own reader refuses: which entry to take out is the author's to say.
+fn respelled(
+    (rel, text, near): (&str, &str, usize),
+    (nth, q): (usize, &Question),
+    went: &Went,
+) -> Option<Vec<FixEdit>> {
+    let question = [Step::Key("questions"), Step::At(nth)];
+    let (old, now) = (went.old_id(), went.id());
+    let cites = (0..q.cites.len()).map(|i| (&q.cites[i], vec![Step::Key("cites"), Step::At(i)]));
+    let also = q.also.iter().enumerate().flat_map(|(n, set)| {
+        let at = move |i| vec![Step::Key("also"), Step::At(n), Step::At(i)];
+        set.iter().enumerate().map(move |(i, id)| (id, at(i)))
+    });
+    let edits = cites
+        .chain(also)
+        .filter(|(id, _)| **id == old)
+        .map(|(_, steps)| {
+            let place: Vec<Step> = question.iter().copied().chain(steps).collect();
+            moves::scalar_edit((rel, text, near), &place, (&old, &now))
+        })
+        .collect::<Option<Vec<_>>>()?;
+    let after = super::fix::made_together(text, edits.clone())?;
+    read_questions(&after).is_ok().then_some(edits)
+}
+
+/// What is wrong with one question: the nodes it cites that are not there, each in words and by
+/// id, then what its citation sets do not show.
 ///
 /// Each set is held to the corpus alone, because `also` says each is enough alone. A set with
 /// a node missing is asked nothing more: what the rest of it shows is not what was cited.
-fn hold(s: &Subject, q: &Question) -> (Vec<String>, Vec<String>) {
+fn hold<'q>(s: &Subject, q: &'q Question) -> (BTreeSet<(String, &'q str)>, Vec<String>) {
     let id = &q.id;
     let mut gone = BTreeSet::new();
     let mut weak = Vec::new();
@@ -155,9 +195,10 @@ fn hold(s: &Subject, q: &Question) -> (Vec<String>, Vec<String>) {
                 Some(i) => cited.push(i),
                 None => {
                     whole = false;
-                    gone.insert(format!(
+                    let words = format!(
                         "question `{id}` cites `{cite}`, and the corpus has no node of that id"
-                    ));
+                    );
+                    gone.insert((words, cite.as_str()));
                 }
             }
         }
@@ -198,7 +239,7 @@ fn hold(s: &Subject, q: &Question) -> (Vec<String>, Vec<String>) {
             ));
         }
     }
-    (gone.into_iter().collect(), weak)
+    (gone, weak)
 }
 
 /// How a node stands to a required standing.

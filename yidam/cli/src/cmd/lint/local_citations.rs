@@ -71,7 +71,8 @@
 //! checks filter, and the ids they report under. `derive` calls that predicate too, and it sits
 //! below the command layer so that it can (#1635). What is here is the checks themselves.
 
-use super::model::{Check, CheckSpec, Severity, Violation};
+use super::model::{Check, CheckSpec, FixEdit, Severity, Violation};
+use super::moves::{self, Moves, Step, Went};
 use crate::citation::{local, Finding};
 use crate::corpus::Node;
 use crate::parse::ExternalCitation;
@@ -141,11 +142,44 @@ pub fn is_local(cite: &ExternalCitation) -> bool {
     cite.package.is_none()
 }
 
-/// Every violation one check reports over the corpus, from the shared predicate.
-fn violations(found: &[(&Node, Vec<Finding>)], id: &str) -> Vec<Violation> {
+/// One local citation, and what the shared predicate says of it.
+struct Read<'a> {
+    node: &'a Node,
+    /// Where it is in the node's `cites:`, and what its `node:` says.
+    at: usize,
+    cited: Option<&'a str>,
+    findings: Vec<Finding>,
+}
+
+/// The findings about a node that is not there, each with where that node went (#3254).
+fn missing(found: &[Read], moves: &Moves) -> Vec<Violation> {
     found
         .iter()
-        .flat_map(|(node, findings)| {
+        .flat_map(|r| r.findings.iter().map(move |f| (r, f)))
+        .filter(|(_, f)| f.check == UNRESOLVED.id)
+        .map(|(r, f)| {
+            let went = r.cited.and_then(|id| moves.of_id(&local::key_of(id)));
+            let fix = went.as_ref().and_then(|went| respelled(r, went));
+            moves::finding(&r.node.rel, f.message.clone(), went.as_ref())
+                .fixed_by(fix.into_iter().collect())
+        })
+        .collect()
+}
+
+/// The edit to a citation's `node:`, and to nothing else in it: its `span:` stays the words that
+/// were read.
+fn respelled(r: &Read, went: &Went) -> Option<FixEdit> {
+    let cited = r.cited?;
+    let to = Went::respelled(cited, &went.old_id(), &went.id())?;
+    let place = [Step::Key("cites"), Step::At(r.at), Step::Key("node")];
+    moves::scalar_edit((&r.node.rel, &r.node.text, 1), &place, (cited, &to))
+}
+
+/// Every violation one check reports over the corpus, from the shared predicate.
+fn violations(found: &[Read], id: &str) -> Vec<Violation> {
+    found
+        .iter()
+        .flat_map(|Read { node, findings, .. }| {
             findings
                 .iter()
                 .filter(|f| f.check == id)
@@ -169,11 +203,11 @@ pub(crate) struct Checks {
 /// functions, for the reason [`super::citations::checks`] is: four functions is what made four
 /// walks look free.
 #[must_use]
-pub fn checks(nodes: &[Node], fields: &crate::claims::ClaimFields) -> Checks {
+pub(crate) fn checks(nodes: &[Node], fields: &crate::claims::ClaimFields, moves: &Moves) -> Checks {
     // The index owns a copy of every node's text. A corpus with no
     // local citations never needs it.
     let corpus = std::cell::LazyCell::new(|| local::corpus(nodes));
-    let found: Vec<(&Node, Vec<Finding>)> = nodes
+    let found: Vec<Read> = nodes
         .iter()
         .flat_map(|n| {
             n.inst
@@ -181,13 +215,19 @@ pub fn checks(nodes: &[Node], fields: &crate::claims::ClaimFields) -> Checks {
                 .as_deref()
                 .unwrap_or_default()
                 .iter()
-                .filter(|c| is_local(c))
-                .map(|c| (n, local::findings(c, &corpus, fields)))
+                .enumerate()
+                .filter(|(_, c)| is_local(c))
+                .map(|(at, c)| Read {
+                    node: n,
+                    at,
+                    cited: c.node.as_deref(),
+                    findings: local::findings(c, &corpus, fields),
+                })
                 .collect::<Vec<_>>()
         })
         .collect();
     Checks {
-        unresolved: local_citation_unresolved(violations(&found, UNRESOLVED.id)),
+        unresolved: local_citation_unresolved(missing(&found, moves)),
         span_drift: local_citation_span_drift(violations(&found, SPAN_DRIFT.id)),
         tag_drift: local_citation_tag_drift(violations(&found, TAG_DRIFT.id)),
         untagged: local_citation_untagged(violations(&found, UNTAGGED.id)),
@@ -255,7 +295,7 @@ mod tests {
             span_drift: drift,
             tag_drift: tag,
             untagged,
-        } = checks(&nodes(dir.path()), &fields);
+        } = checks(&nodes(dir.path()), &fields, &Moves::over(&[]));
         [
             ("unresolved", unresolved),
             ("drift", drift),
@@ -647,7 +687,7 @@ mod tests {
                 .iter()
                 .map(|(class, field)| (class.to_string(), vec![field.to_string()])),
         );
-        checks(&nodes(dir.path()), &fields).tag_drift
+        checks(&nodes(dir.path()), &fields, &Moves::over(&[])).tag_drift
     }
 
     /// #1147: the span sits in a property the **cited** class declares a claim, and the citing

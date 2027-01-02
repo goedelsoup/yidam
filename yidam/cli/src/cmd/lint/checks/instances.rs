@@ -353,15 +353,20 @@ pub const REFERENCE_UNRESOLVED: CheckSpec = CheckSpec {
 ///
 /// A node answers to its id under the corpus. One in a directory below its class answers to its
 /// last two segments too, as `get_node` finds it.
-pub fn reference_unresolved(nodes: &[Node]) -> Check {
+///
+/// Where the name is one that a node left, the finding names that node and carries the edit (#3254).
+pub(crate) fn reference_unresolved(nodes: &[Node], moves: &Moves) -> Check {
     use yidam_core::uri::{parse_reference, reference_conforms, Kind};
-    let named: Vec<(&Node, &String, String)> = nodes
+    let named: Vec<(&Node, usize, &String, String)> = nodes
         .iter()
-        .flat_map(|n| n.inst.references.iter().flatten().map(move |e| (n, e)))
-        .filter_map(|(n, entry)| {
+        .flat_map(|n| {
+            let entries = n.inst.references.iter().flatten().enumerate();
+            entries.map(move |(at, e)| (n, at, e))
+        })
+        .filter_map(|(n, at, entry)| {
             let r = parse_reference(entry).filter(reference_conforms)?;
             let here = r.kind == Kind::Node && r.corpus.is_none() && r.rev.is_none();
-            here.then_some((n, entry, r.path))
+            here.then_some((n, at, entry, r.path))
         })
         .collect();
     // The ids are built only where an entry asks for one, and few corpora write any.
@@ -379,12 +384,22 @@ pub fn reference_unresolved(nodes: &[Node]) -> Check {
     }
     let violations = named
         .into_iter()
-        .filter(|(_, _, path)| !ids.contains(path))
-        .map(|(n, entry, path)| {
-            Violation::new(
-                &n.rel,
-                format!("`{entry}` under `references:` names `{path}`, and this corpus has no such node"),
-            )
+        .filter(|(_, _, _, path)| !ids.contains(path))
+        .map(|(n, at, entry, path)| {
+            let went = moves.of_reference(&path);
+            let words = format!(
+                "`{entry}` under `references:` names `{path}`, and this corpus has no such node"
+            );
+            let fix = went.as_ref().and_then(|went| {
+                // A fragment may hold the same words as the name before it.
+                let head = entry.split('#').next().unwrap_or(entry);
+                let now = went.id();
+                let now = crate::cmd::rename_refs::short(&now);
+                let to = Went::respelled(head, &path, now)? + &entry[head.len()..];
+                let place = [Step::Key("references"), Step::At(at)];
+                moves::scalar_edit((&n.rel, &n.text, 1), &place, (entry, &to))
+            });
+            moves::finding(&n.rel, words, went.as_ref()).fixed_by(fix.into_iter().collect())
         })
         .collect();
     Check::new(&REFERENCE_UNRESOLVED, violations)

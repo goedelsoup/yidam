@@ -22,7 +22,7 @@ use std::path::Path;
 use anyhow::{bail, Context, Result};
 
 use super::model::{Check, FixEdit};
-use super::{baseline, checks, line_citations, pins, Options};
+use super::{baseline, checks, goals, line_citations, local_citations, pins, questions, Options};
 use crate::corpus::Overlay;
 
 /// Whether a check attaches repairs.
@@ -34,6 +34,11 @@ fn attaches(id: &str) -> bool {
         &checks::PROPERTY_TYPE,
         &checks::BROKEN_PROSE_LINK,
         &pins::ABBREVIATED,
+        &checks::DANGLING_EDGE,
+        &checks::REFERENCE_UNRESOLVED,
+        &local_citations::UNRESOLVED,
+        &questions::QUESTION_CITE_UNRESOLVED,
+        &goals::GOAL_NODE_MISSING,
     ]
     .iter()
     .any(|spec| spec.id == id)

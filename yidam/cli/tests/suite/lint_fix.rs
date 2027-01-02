@@ -28,23 +28,23 @@ fn repo() -> tempfile::TempDir {
     tmp
 }
 
-fn put(root: &Path, rel: &str, text: &str) {
+pub(crate) fn put(root: &Path, rel: &str, text: &str) {
     let path = root.join(rel);
     std::fs::create_dir_all(path.parent().unwrap()).unwrap();
     std::fs::write(path, text).unwrap();
 }
 
-fn read(root: &Path, rel: &str) -> String {
+pub(crate) fn read(root: &Path, rel: &str) -> String {
     std::fs::read_to_string(root.join(rel)).unwrap()
 }
 
-fn commit(root: &Path, message: &str) {
+pub(crate) fn commit(root: &Path, message: &str) {
     git::git_at(root, &["add", "-A"], git::FIXTURE_DATE);
     git::git_at(root, &["commit", "-q", "-m", message], git::FIXTURE_DATE);
 }
 
 /// Every file under the root but git's own, for asserting that a run wrote nothing.
-fn tree(root: &Path) -> Vec<(PathBuf, Vec<u8>)> {
+pub(crate) fn tree(root: &Path) -> Vec<(PathBuf, Vec<u8>)> {
     let mut files: Vec<_> = walkdir::WalkDir::new(root)
         .into_iter()
         .filter_entry(|e| e.file_name() != ".git")
@@ -57,7 +57,7 @@ fn tree(root: &Path) -> Vec<(PathBuf, Vec<u8>)> {
 }
 
 /// The findings of one check, from the JSON report.
-fn findings(root: &Path, check: &str) -> Vec<serde_json::Value> {
+pub(crate) fn findings(root: &Path, check: &str) -> Vec<serde_json::Value> {
     let doc = common::run(root, &["lint", "--warn", "--format", "json"]).json();
     doc["checks"]
         .as_array()
@@ -72,7 +72,7 @@ fn findings(root: &Path, check: &str) -> Vec<serde_json::Value> {
 
 /// The one finding of `check`, and whether it carries a repair.
 #[track_caller]
-fn only(root: &Path, check: &str) -> serde_json::Value {
+pub(crate) fn only(root: &Path, check: &str) -> serde_json::Value {
     let mut found = findings(root, check);
     assert_eq!(found.len(), 1, "{check}: {found:#?}");
     found.remove(0)
@@ -92,7 +92,7 @@ fn repairs(root: &Path, check: &str, rel: &str, after: &str) {
 }
 
 #[track_caller]
-fn second_run_is_idle(root: &Path) {
+pub(crate) fn second_run_is_idle(root: &Path) {
     let before = tree(root);
     let again = common::run(root, &["lint", "--fix", "--warn"]);
     again.ok();

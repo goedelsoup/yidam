@@ -64,7 +64,7 @@
 //! Only a line that refers to the node is reported, and `other-low-flow.yml` does not refer to
 //! `low-flow.yml`.
 //!
-//! //! # The question set and the goal set
+//! # The question set and the goal set
 //!
 //! `.yidam/bench/questions.yml` cites nodes by id and not by path, and `goals.yml` beside it
 //! expects them by id, so each is an edit too (#2670, #2718): the old id becomes the new one, in
@@ -158,7 +158,6 @@ pub(crate) enum What {
 pub struct Unhandled {
     pub file: String,
     pub line: usize,
-    /// The line, trimmed: prose links carry their own syntax and their own intent. For a goal, or
     /// The line, trimmed: prose carries its own syntax and its own intent. For a goal, a bench
     /// set that cannot be read, or what the node's new class does not allow, the reason.
     pub text: String,
