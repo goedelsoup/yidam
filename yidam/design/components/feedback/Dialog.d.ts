@@ -7,6 +7,8 @@ import { ReactNode } from 'react';
  */
 export interface DialogProps {
   open: boolean;
+  /** ID of a focusable control inside the panel. Defaults to the first control. */
+  initialFocusId?: string;
   onClose?: () => void;
   title: string;
   children: ReactNode;

@@ -17,3 +17,10 @@ Minimum heights follow `--control-height-sm`, `--control-height-md` and `--contr
 - Focus ring is native; do not suppress it
 - Give it an `href` when the action goes to another page, and an `onClick` when it changes this one
 - Load `tokens.css` for hover and pressed colours, including on static pages. Disabled controls keep their resting colours.
+
+For a toggle, keep the label stable and pass a boolean `aria-pressed`. The caller owns the value.
+An inset edge stays visible while the toggle is on. Use a button for this interaction and omit `href`.
+
+```jsx
+<Button size="sm" variant="ghost" aria-pressed={bold} onClick={() => setBold(!bold)}>Bold</Button>
+```

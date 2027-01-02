@@ -39,6 +39,11 @@
   --panel-inset: clamp(var(--space-4), 5vw, var(--space-6));
   --panel-footer-inset: var(--space-4) var(--panel-inset);
   --panel-actions-wrap: wrap;
+  /* Each sticky row starts below the preceding rows measured by the host. */
+  --sticky-offset: 0px;
+  --layer-sticky: 10;
+  --layer-tooltip: 20;
+  --layer-dialog: 30;
   --page-gutter: clamp(var(--space-4), 4vw, var(--space-6));
   --label-inset: var(--space-0-5) var(--space-1-5);
   --row-gap: var(--space-2);
