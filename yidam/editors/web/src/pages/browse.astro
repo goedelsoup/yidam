@@ -7,22 +7,8 @@
  * said so, not because this page re-derived the rule. `graph.ts` states that boundary for the
  * extension and it is the same boundary.
  *
- * The table itself is an island (`islands/NodeTable.jsx`), which is this package's first and
- * so far only one. Two reasons, and the second is the one that put it here rather than
- * anywhere else. It is RFC-0030's Phase 1 spike — whether the design system's React
- * components survive client bundling, unanswered because none had ever been hydrated. And
- * this is the page that needs it: measured against a live derived repository, browse is 90
- * rows and 299 edges, and a table that long with no way to narrow it is a page people scroll
- * past rather than read.
- *
- * `client:load` rather than `client:visible`: the filter is the first thing above the table,
- * so it is in the viewport at the moment the page arrives and the two directives differ only
- * in whether the field is inert for the first few hundred milliseconds. A control that ignores
- * what you type is worse than one that has not appeared yet.
- *
- * Server-rendered either way. Astro renders the component on the server too, so a reader with
- * no JavaScript gets the same table without the filter, rather than an empty page — the
- * property that makes an island the right shape for this instead of a fetch.
+ * The table and count are server-rendered. Mount the local filter on hydration so
+ * the full list remains usable without JavaScript and no one types into an inert field.
  */
 import Shell from '../layouts/Shell.astro'
 import { session } from '../lib/session.ts'

@@ -51,6 +51,8 @@ const unavailable =
 // than left for the reader to infer from a page with nothing on it.
 const mismatch = probe && probe.ok ? describeRootMismatch(root, probe.resolvedRoot, probe.resolvedBy) : null
 
+const folder = root.split(/[\\/]/).filter(Boolean).pop() ?? root
+const shortLabel = probe?.ok && probe.handshake.ok ? `yidam ${probe.handshake.yidam.version}` : 'yidam unavailable'
 const label =
   probe && probe.ok ? describeBinary(probe.handshake, binary.reason) : 'yidam: unavailable'
 ---
@@ -84,6 +86,13 @@ const label =
         <code>{root}</code>
         <span>{label}</span>
       </p>
+      <details class="shell-context">
+        <summary><code>{folder}</code> · {shortLabel}</summary>
+        <div class="shell-provenance">
+          <code>{root}</code>
+          <span>{label}</span>
+        </div>
+      </details>
     </header>
 
     {

@@ -46,6 +46,8 @@ const report = result && result.ok ? result.report : null
 const nodes = report?.nodes ?? []
 const node = nodeById(nodes, id)
 const declaration = node ? classOf(report?.classes ?? [], node) : undefined
+const className = declaration?.class ?? node?.class ?? '—'
+const classLabel = declaration?.label
 const inbound = node ? referencesTo(nodes, id) : []
 
 // Which declared properties this instance carries is not something this page can answer:
@@ -86,23 +88,13 @@ if (!node) {
       </>
     ) : (
       <>
-        <p class="node-id">
+        <div class="node-id ds-row">
           <code>{node.node}</code>
-        </p>
-
-        <dl class="status-grid">
-          <dt>class</dt>
-          <dd>
-            {declaration ? (
-              <>
-                <code>{declaration.class}</code>
-                {declaration.label && <span class="node-label"> {declaration.label}</span>}
-              </>
-            ) : (
-              <code>{node.class ?? '—'}</code>
-            )}
-          </dd>
-        </dl>
+          <span>
+            Class <code>{className}</code>
+            {classLabel && classLabel.toLowerCase() !== className.toLowerCase() && ` · ${classLabel}`}
+          </span>
+        </div>
 
         {node.description && <NodeDescription source={node.description} />}
 

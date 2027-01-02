@@ -24,8 +24,20 @@ export function NodeDescription({ source }: { source: string }) {
     }
   }
 
-  const paragraphs = markdownToMdast(source).children.map((node, key) =>
-    h('p', { key }, node.type === 'paragraph' ? node.children.map(inline) : literal(node)),
-  )
-  return h('div', { className: 'node-description' }, paragraphs)
+  function block(node: MdastNode, key: number): ReactNode {
+    switch (node.type) {
+      case 'paragraph':
+        return h('p', { key }, node.children.map(inline))
+      case 'blockquote':
+        return h('blockquote', { key }, node.children.map(block))
+      case 'code':
+        return h('pre', { key }, h('code', null, node.value))
+      case 'thematicBreak':
+        return h('hr', { key })
+      default:
+        return h('p', { key }, literal(node))
+    }
+  }
+
+  return h('div', { className: 'ds-prose node-description' }, markdownToMdast(source).children.map(block))
 }
