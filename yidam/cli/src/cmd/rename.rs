@@ -109,7 +109,7 @@ use super::rename_baseline;
 use super::rename_class;
 use super::rename_questions;
 use super::rename_refs as refs;
-use super::to_stage::{self, ToStage};
+use super::to_stage::{self, Before, ToStage};
 use crate::cmd::lint::checks::{line_links, source_targets};
 use crate::corpus::resolve_target;
 use crate::paths::yidam_corpus_dir;
@@ -1250,6 +1250,7 @@ fn apply(root: &Path, report: &mut RenameReport) -> Result<()> {
         return Ok(());
     }
 
+    let before = Before::read(root, report.edits.iter().map(|e| e.file.as_str()));
     if let Some(parent) = new_path.parent() {
         std::fs::create_dir_all(parent)?;
     }
@@ -1264,7 +1265,7 @@ fn apply(root: &Path, report: &mut RenameReport) -> Result<()> {
 
     let left = slash(old_path.strip_prefix(root).unwrap_or(&old_path));
     let files: Vec<String> = report.edits.iter().map(|e| e.file.clone()).collect();
-    report.to_stage = to_stage::to_stage(root, files.into_iter().chain([left, moved]));
+    report.to_stage = to_stage::to_stage(root, &before, files.into_iter().chain([left, moved]));
     report.applied = true;
     Ok(())
 }
