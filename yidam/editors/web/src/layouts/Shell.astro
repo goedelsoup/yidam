@@ -74,6 +74,13 @@ const label =
             <img src={logo} alt="yidam" />
           </picture>
         </a>
+        <details class="shell-context">
+          <summary><code>{folder}</code> · {shortLabel}</summary>
+          <div class="shell-provenance">
+            <code>{root}</code>
+            <span>{label}</span>
+          </div>
+        </details>
         <nav aria-label="Editor">
           {pages.map(([href, name]) => (
             <a href={href} aria-current={currentPage(href)}>
@@ -86,13 +93,6 @@ const label =
         <code>{root}</code>
         <span>{label}</span>
       </p>
-      <details class="shell-context">
-        <summary><code>{folder}</code> · {shortLabel}</summary>
-        <div class="shell-provenance">
-          <code>{root}</code>
-          <span>{label}</span>
-        </div>
-      </details>
     </header>
 
     {
