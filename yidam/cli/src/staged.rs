@@ -176,7 +176,7 @@ fn refuse_unread_corpus(
         return Ok(());
     };
     let around = scratch.top.join(&u.path);
-    let path = crate::cmd::git_argument(&u.path);
+    let path = crate::git::argument::at_top(&u.path);
     let opens = || {
         let git = Git::new(&around).args(["rev-parse", "--git-dir"]);
         git.succeeded()
@@ -288,7 +288,7 @@ fn not_staged(
             format!(
                 "is not staged whole: {link} is a link to {to}, and the index holds nothing there"
             ),
-            crate::cmd::git_argument(&to),
+            crate::git::argument::at_top(&to),
             "at the top of the repository",
         )
     };
@@ -339,7 +339,7 @@ fn refused_deletion(
          repository. A commit that deletes it leaves no corpus to check, so make that one with \
          `git commit --no-verify`.",
         resolved.display(),
-        crate::cmd::git_argument(&rel)
+        crate::git::argument::at_top(&rel)
     ))
 }
 

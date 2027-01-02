@@ -5,6 +5,7 @@
 //! *what is asked*, as functions whose names are questions a corpus has. Nothing outside
 //! [`run`] spawns git, and `tests/suite/git_spawns.rs` holds that.
 
+pub(crate) mod argument;
 pub(crate) mod asked;
 #[cfg(test)]
 pub(crate) mod fixture;

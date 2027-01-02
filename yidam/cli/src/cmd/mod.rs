@@ -218,7 +218,6 @@ pub use signal::SignalArgs;
 pub use source::SourceArgs;
 pub use status::{index_status, IndexStatusArgs, StatusArgs};
 pub(crate) use status::{index_status_data, index_status_from};
-pub(crate) use to_stage::git_argument;
 #[cfg(feature = "tonpa")]
 pub use tonpa::TonpaArgs;
 pub use vault::{VaultArgs, VaultStatusArgs};
