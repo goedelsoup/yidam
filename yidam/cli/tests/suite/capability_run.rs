@@ -2872,6 +2872,37 @@ fn a_compute_commit_carries_the_blocks_it_made_stale() {
     assert_eq!(code, 0, "stale after the run:\n{out}{err}");
 }
 
+/// A submodule that a block reads, at a commit this clone lacks, is said to be left out of what the
+/// run folds (#2974).
+#[test]
+fn a_run_names_the_submodule_its_blocks_were_generated_without() {
+    let (example, last) = every_capability().into_iter().next().unwrap();
+    let e = Example::materialize(&example);
+    let root = e.path();
+    let (out, err, code) = e.run(&["run", &last, "--dry-run", "--format", "json"]);
+    assert_eq!(code, 0, "{out}{err}");
+    let plan: serde_json::Value = serde_json::from_str(&out).unwrap();
+    let step = plan["steps"][0]["step"].as_str().unwrap();
+    let block = "# Crates\n\n<!-- REGEN: yidam crates-index -->\nx\n<!-- /REGEN -->\n";
+    std::fs::create_dir_all(root.join("crates/held")).unwrap();
+    std::fs::write(root.join("crates/README.md"), block).unwrap();
+    common::git::git(&root, &["add", "crates/README.md"]);
+    let link = format!("160000,{},crates/held", "1".repeat(40));
+    common::git::git(&root, &["update-index", "--add", "--cacheinfo", &link]);
+    common::git::git(&root, &["commit", "-q", "-m", "scaffold: crates"]);
+    // Files are here, so what this checkout says of the block is not what the commit would.
+    std::fs::write(
+        root.join("crates/held/Cargo.toml"),
+        "[package]\nname = \"held\"\n",
+    )
+    .unwrap();
+    let (out, err, code) = e.run(&["run", step]);
+    assert_eq!(code, 0, "{out}{err}");
+    let said = "the submodule at crates/held at 11111111, read by the `crates-index` block in \
+                crates/README.md, could not be read whole";
+    assert_eq!(err.matches(said).count(), 1, "{err}");
+}
+
 /// **#2072. A step whose `reads` cover a file the fold refreshes is fresh as of its own commit.**
 ///
 /// The fold rewrites the block after the step has read the file, so a receipt computed over the

@@ -1601,25 +1601,93 @@ fn a_staged_run_is_refused_where_part_of_the_corpus_is_missing() {
     each_is_refused(root, &[], &says, 1);
 }
 
-/// A submodule under `.yidam` that does not hold the whole corpus is answered for as any other is:
-/// refused where a block reads it, and warned of elsewhere (#2995).
+/// A submodule under `.yidam` that could not be read stops each gate that reads what it would hold,
+/// and is a warning to the others (#2995, #2974).
 #[test]
-fn a_staged_run_judges_a_missing_submodule_beside_the_corpus_as_any_other() {
-    for (path, read) in [(".yidam/vendor/lib", false), (".yidam/corpus/inner", true)] {
-        let tmp = clean();
-        let root = tmp.path();
+fn a_staged_run_judges_a_missing_submodule_by_what_the_gate_reads() {
+    let tmp = clean();
+    let root = tmp.path();
+    for (path, readers) in [
+        (".yidam/corpus/inner", &["graph-check", "lint", "regen"][..]),
+        // No generator reads the catalog below its own directory.
+        (".yidam/catalog/inner", &["lint"]),
+        (".yidam/decisions/inner", &["lint"]),
+        (".yidam/vendor/lib", &[]),
+    ] {
         stage_link(root, ABSENT, path);
         for gate in GATES {
             let r = run(root, &staged(gate));
-            let (code, said) = match read && gate[0] == "regen" {
-                true => (2, format!("{path} at 11111111, read by the `status` block")),
-                false => (0, format!("{WARNED}{path} could be read")),
+            let (code, said) = match (readers.contains(&gate[0]), gate[0]) {
+                (true, "regen") => (2, format!("{path} at 11111111, read by the `status` block")),
+                (true, name) => (2, format!("{path} at 11111111, read by `yidam {name}`")),
+                (false, _) => (0, format!("{WARNED}{path} could be read")),
             };
-            assert_eq!(r.code, code, "{gate:?}: {}{}", r.stdout, r.stderr);
+            assert_eq!(r.code, code, "{gate:?}, {path}: {}{}", r.stdout, r.stderr);
             assert!(r.stderr.contains(&said), "{gate:?}: {}", r.stderr);
             assert!(!r.stderr.contains(UNREAD_CORPUS), "{}", r.stderr);
         }
+        git(root, &["rm", "-q", "--cached", path]);
     }
+}
+
+/// A part of the corpus that a link puts in a submodule is missing where the submodule is (#2974).
+#[cfg(unix)]
+#[test]
+fn a_staged_run_follows_a_corpus_link_into_a_missing_submodule() {
+    let (tmp, _origin) = with_a_submodule_at(".yidam/catalog");
+    let root = tmp.path();
+    git(root, &["mv", ".yidam/catalog", "kb"]);
+    relink("../kb", &root.join(".yidam/catalog"));
+    git(root, &["add", "-A"]);
+    for gate in GATES {
+        let r = run(root, &staged(gate));
+        assert_eq!(r.code, 0, "{gate:?}: {}{}", r.stdout, r.stderr);
+    }
+    stage_link(root, ABSENT, "kb");
+    for (gate, code) in GATES.iter().zip([0, 2, 2]) {
+        let r = run(root, &staged(gate));
+        assert_eq!(r.code, code, "{gate:?}: {}{}", r.stdout, r.stderr);
+        assert!(r.stderr.contains("the submodule at kb"), "{}", r.stderr);
+    }
+}
+
+/// `count` reads the instances and not the computed files, so a submodule of those that is missing
+/// does not stop a commit. `signal` reads them (#2974).
+#[test]
+fn a_staged_run_passes_where_only_computed_files_are_missing() {
+    let tmp = clean();
+    let root = tmp.path();
+    let block = "There are <!-- REGEN: yidam count concept -->0<!-- /REGEN --> concepts.\n";
+    std::fs::write(root.join("NOTES.md"), block).unwrap();
+    git(root, &["add", "-A"]);
+    assert_eq!(run(root, &["regen"]).code, 0);
+    let written = std::fs::read_to_string(root.join("NOTES.md")).unwrap();
+    assert!(written.contains("-->3<!--"), "{written}");
+    git(root, &["add", "-A"]);
+    stage_link(root, ABSENT, ".yidam/computed");
+    let r = checks(root, 0, 0);
+    let warned = format!("{WARNED}.yidam/computed ");
+    assert!(r.stderr.contains(&warned), "{}", r.stderr);
+}
+
+/// What a submodule's `.gitattributes` does to a file is the commit's to say. One that is not
+/// committed there ran its filter over the staged copy (#2974).
+#[test]
+fn a_staged_run_reads_no_uncommitted_attributes_in_a_submodule() {
+    let (tmp, _origin) = with_a_crate_in_a_submodule();
+    let root = tmp.path();
+    let held = root.join(HELD);
+    git(
+        &held,
+        &["config", "filter.up.smudge", "sed s/First/Filtered/"],
+    );
+    std::fs::write(held.join(".gitattributes"), "*.toml filter=up\n").unwrap();
+    checks(root, 0, 0);
+    // A committed one is what any checkout of the commit would apply.
+    git(&held, &["add", ".gitattributes"]);
+    git(&held, &["commit", "-q", "-m", "scaffold: attributes"]);
+    git(root, &["add", HELD]);
+    checks(root, 0, 1);
 }
 
 /// A submodule inside another is never read for a staged run, so a step that checks it out would

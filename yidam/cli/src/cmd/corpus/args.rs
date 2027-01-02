@@ -50,7 +50,10 @@ impl GraphCheckArgs {
                     self.root.as_deref(),
                     std::env::args_os().skip(1).collect(),
                     &crate::env::Env::process(),
-                    &|_, _| vec![],
+                    &|_, unread| match unread.in_corpus(&["corpus"]) {
+                        true => vec!["`yidam graph-check`".to_string()],
+                        false => vec![],
+                    },
                 )
             }),
             Plan::Here => graph_check(self.root.as_deref(), self.format.value),

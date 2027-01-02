@@ -1930,6 +1930,15 @@ fn fold_blocks(
             return Ok((Vec::new(), Vec::new()));
         }
     };
+    if say {
+        for submodule in &fold.unread {
+            crate::stderr::log_line!(
+                "warning: the submodule at {submodule}, could not be read whole. The block was \
+                 generated without it. Check the submodule out at that commit, sync the checkout \
+                 and run `yidam regen --fold`."
+            );
+        }
+    }
     for (path, bytes) in &fold.files {
         let content = String::from_utf8(bytes.clone())
             .with_context(|| format!("`{path}` holds a REGEN block and is not text"))?;
