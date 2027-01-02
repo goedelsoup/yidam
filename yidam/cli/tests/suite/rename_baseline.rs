@@ -342,6 +342,34 @@ fn an_entry_on_a_class_file_follows_it() {
     followed(c.path());
 }
 
+/// A split takes an alias out of the class that stays, above a line with an accepted finding on it
+/// (#3182). The entry goes up with its line.
+#[test]
+fn an_entry_below_an_alias_that_a_split_drops_follows_its_line() {
+    let c = migration::corpus(&["split"]);
+    let file = ".yidam/corpus/gage.ont.yml";
+    let see = "  See [a](./gone.yml).\n";
+    let head = "aliases:\n  # from the old list\n  - outlet\n  - meter\ndescription: |\n";
+    let text = c
+        .read(file)
+        .replacen("description: |\n", &format!("{head}{see}"), 1);
+    migration::put(&c, file, &text);
+    let at = |text: &str| 1 + text.lines().position(|l| l == see.trim_end()).unwrap();
+    let text = bless(c.path());
+    let was = at(&c.read(file));
+    assert!(text.contains(&format!("node: {file}:{was}\n")), "{text}");
+
+    migration::migrate(&c, &["split", "gage", "outlet", "canyon-outlet"]);
+    let now = at(&c.read(file));
+    assert_eq!(now, was - 2);
+    let text = c.read(BASELINE);
+    assert!(text.contains(&format!("node: {file}:{now}\n")), "{text}");
+    // The new class copies the link, which no entry accepts. It is the author's to write.
+    let new = ".yidam/corpus/outlet.ont.yml";
+    migration::put(&c, new, &c.read(new).replacen(see, "", 1));
+    followed(c.path());
+}
+
 /// Two nodes that end in one class keep an entry each.
 #[test]
 fn a_merge_keeps_the_entries_of_both_classes() {

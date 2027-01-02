@@ -346,3 +346,98 @@ fn a_link_already_there_is_kept_once_and_a_different_one_is_refused() {
     let dropped = record.split_once("removed:\n").expect("no `removed:`").1;
     assert!(dropped.contains("relationship: exhibits"), "{record}");
 }
+
+/// A reach in a directory below its class, with the file name of one that is not. `links` are its
+/// links to gages.
+fn with_a_nested_reach(c: &Corpus, regulated: &str, links: &str) {
+    let node = |class: &str, label: &str, more: &str| {
+        format!("class: {class}\nlabel: {label}\ndescription: |\n  The one at the {label}.\n{more}")
+    };
+    let instance = |class: &str| {
+        format!("links:\n  - target: ../../{class}.ont.yml\n    relationship: instance-of\n")
+    };
+    for (dir, label) in [("up", "Upper weir"), ("down", "Lower weir")] {
+        let path = format!(".yidam/corpus/gage/{dir}");
+        std::fs::create_dir_all(c.path().join(&path)).expect("a directory");
+        let text = node("gage", label, &instance("gage"));
+        write(c, &format!("{path}/weir.yml"), &text);
+    }
+    std::fs::create_dir_all(c.path().join(".yidam/corpus/reach/up")).expect("a directory");
+    let held = format!(
+        "properties:\n  regulated: {regulated}\n{}  - target: ../../concept/hydropeaking.yml\n    \
+         relationship: exhibits\n{links}",
+        instance("reach")
+    );
+    write(c, NESTED, &node("reach", "Upper tailwater", &held));
+    c.git(&["add", "-A"]);
+    c.git(&["commit", "-qm", "establish: nodes below their class"]);
+}
+
+const NESTED: &str = ".yidam/corpus/reach/up/tailwater.yml";
+
+/// The line of a refusal that is about `file`.
+fn said_of(c: &Corpus, args: &[&str], file: &str) -> String {
+    let (ok, out) = c.run(args);
+    assert!(!ok, "{args:?} should be refused:\n{out}");
+    let line = out.lines().find(|l| l.contains(file));
+    line.unwrap_or_else(|| panic!("{file} in {out}"))
+        .to_string()
+}
+
+/// #3052: the message gave the last part of the id, and `--assign` read that as another node, or
+/// none. Each name printed is taken out of the message here and handed back.
+#[test]
+fn journey_smoke_an_assignment_is_accepted_as_the_message_prints_it() {
+    let two = "  - target: ../../gage/up/weir.yml\n    relationship: measured-by\n  \
+               - target: ../../gage/down/weir.yml\n    relationship: measured-by\n";
+    for args in [&PROPERTY, &EDGE] {
+        for (links, why) in [
+            ("", "is linked with no `gage` — "),
+            (two, "is linked with 2 instances of `gage` ("),
+        ] {
+            let c = Corpus::new();
+            with_a_nested_reach(&c, "no idea", links);
+            let said = said_of(&c, args, NESTED);
+            let (_, rest) = said.split_once(why).expect(why);
+            let owner = rest.split_once("--assign ").expect(rest).1;
+            let owner = owner.strip_suffix("=<gage>").expect(owner);
+            let gages: Vec<&str> = match links {
+                "" => vec!["down/weir"],
+                _ => rest.split_once(')').expect(rest).0.split(", ").collect(),
+            };
+            assert_eq!(gages.len(), links.matches("target").count().max(1));
+            for gage in gages {
+                let out = runs(&c, &with(args, &["--assign", &format!("{owner}={gage}")]));
+                assert!(out.contains(&format!("  {NESTED}:")), "{out}");
+                assert!(
+                    out.contains(&format!("  .yidam/corpus/gage/{gage}.yml:")),
+                    "{out}"
+                );
+                let held = c.read(&format!(".yidam/corpus/gage/{gage}.yml"));
+                let moved = ["regulated: no idea", "relationship: exhibits"];
+                assert!(moved.iter().any(|m| held.contains(m)), "{held}");
+                c.git(&["reset", "-q", "--hard"]);
+                c.git(&["clean", "-qfd"]);
+            }
+        }
+    }
+}
+
+/// Two nodes of one file name are told apart wherever a message names one.
+#[test]
+fn a_message_names_a_nested_instance_by_its_path_below_the_class() {
+    let c = Corpus::new();
+    let link = "  - target: ../../gage/canyon-outlet.yml\n    relationship: measured-by\n";
+    with_a_nested_reach(&c, "no idea", link);
+    refused(
+        &c,
+        &PROPERTY,
+        "`tailwater` and `up/tailwater` both send it a `regulated`, and the two differ",
+    );
+    edit(&c, NESTED, "properties:\n  regulated: no idea\n", "");
+    refused(
+        &c,
+        &with(&PROPERTY, &["--assign", "up/tailwater=up/weir"]),
+        "--assign names `up/tailwater`, a `reach` that holds no `regulated`",
+    );
+}

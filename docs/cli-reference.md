@@ -2466,6 +2466,9 @@ yidam migrate --dry-run promote model parameters parameter --name-from symbol --
 Values keep the bytes they were written with. A class that does not exist is drafted from the
 entries. A class that does exist holds the entries to what it declares.
 
+A name for a new class is refused where any class declares it with `aliases:`. Remove the alias
+first, or choose another name.
+
 **An entry with nothing to be named by is refused.** So are two entries that would share a
 filename. The report gives the line of each. A `required` property no entry supplies is reported
 and left to you.
@@ -2481,7 +2484,7 @@ yidam migrate --dry-run move-edge recording "covers material by" session
 | Option | Does |
 |---|---|
 | `--via <relationship>` | Follows only this relationship when looking for the linked instance |
-| `--assign <from>=<to>` | Names the instance one value or link moves to. Repeat it for each |
+| `--assign <from>=<to>` | Names the instance one value or link moves to. Repeat it for each. An instance in a directory below its class is named by its path there, as `up/tailwater` |
 | `--keep` | `move-property` only. Leaves the declaration, and any value with no single destination, on the class it came from. The report lists each value left |
 
 **A value linked with no instance of the new class, or with several, is refused** until
@@ -2523,9 +2526,13 @@ same files as `yidam rename`.
 
 The report lists each line that stays. `--dry-run` prints the same lists.
 
-- **`split`** copies the class file whole, so nothing an instance holds goes undeclared. Every edge at
-  the old class is declared at both. The new label and description are yours to write. `remove-property` and
-  `remove-edge` then narrow each class.
+- **`split`** copies every property and edge of the class file, so nothing an instance holds goes
+  undeclared. Every edge at the old class is declared at both. The new label and description are yours to
+  write. `remove-property` and `remove-edge` then narrow each class.
+  - The old class keeps its `aliases:`, and the new class is written without any.
+  - An alias of the old class that is the new class's name is dropped. The migration record keeps it
+    under `removed:`.
+  - A new name that a third class declares as an alias is refused.
 - **`merge`** keeps the declarations of the class that stays. It is refused where the two classes
   declare one property differently, or where both have an instance at one path. It is also refused where an
   instance holds a property that class does not declare. A link that would be left undeclared, at

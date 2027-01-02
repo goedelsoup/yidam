@@ -66,7 +66,7 @@ migration record.
 | `move-edge <from> <relationship> <to>` | the declaration moves, and each link moves to the linked instance of `<to>` |
 | `remove-property <class> <property>` | the declaration, and the value on every instance |
 | `remove-edge <class> <relationship>` | the declaration at both ends, and every link that uses it |
-| `split <class> <new> <instance>…` | `<new>` is declared as `<class>` is, and the named instances become its instances |
+| `split <class> <new> <instance>…` | `<new>` is declared as `<class>` is, without its `aliases:`, and the named instances become its instances |
 | `merge <class> <into>` | every instance of `<class>` becomes one of `<into>`, and `<class>` goes |
 | `retire <class>…` | a class with no instances goes, with every edge declared at it |
 
@@ -248,6 +248,11 @@ is that, for some of the instances. What is new is deciding which declarations h
 entry and a `references:` entry on the old path, and `lint` reported each one. They now follow every
 reference that [`rename` does](0014-node-rename.md), and name the lines they leave. A merge does not
 follow a link to the class file it deletes, because `<into>` is not what the link was about.
+
+**An alias is one class's name (#3182).** As built, a split copied `aliases:` too. Each name was then
+two classes' and `lint` failed. The old class now keeps its aliases, and `<new>` is written without
+any. An alias of the old class that is `<new>` is dropped. A split is refused where a third class
+declares `<new>` as an alias. So is a promotion that would draft a class under such a name.
 
 **The refusals are where the risk is, and they are cheap to state.** A split names its instances
 and never infers them. A merge is refused where the two classes declare one property with two

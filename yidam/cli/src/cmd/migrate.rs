@@ -322,10 +322,11 @@ pub struct MigrateReport {
     /// with the plan; `edits` and `removed` carry the same facts for a reader of the report.
     #[serde(skip)]
     pub mirror: Vec<String>,
-    /// That a class rename drops an alias, because it is the class's name now. A sentence,
-    /// printed with the plan; `edits` and `removed` carry the same fact, as for `mirror`.
+    /// What a class rename or a split does to `aliases:`, in sentences: an alias dropped because it
+    /// is a class's name now, and a new class written without the list. Printed with the plan;
+    /// `edits` and `removed` carry each alias dropped, as for `mirror`.
     #[serde(skip)]
-    pub unaliased: Option<String>,
+    pub unaliased: Vec<String>,
     /// Instances this migration leaves in violation. Reported, never silently fixed.
     pub violations: Vec<Violation>,
     /// Each line that still names a path this takes away, at the name its file ends up with, and
@@ -378,7 +379,7 @@ impl MigrateReport {
             created: vec![],
             removed: BTreeMap::new(),
             mirror: vec![],
-            unaliased: None,
+            unaliased: vec![],
             kept: vec![],
             decision: None,
             changes: vec![],
@@ -1242,6 +1243,31 @@ pub(super) fn check_new_name(kind: &str, name: &str, report: &mut MigrateReport)
     }
 }
 
+/// Refuse `name` where a migration is about to give it to a class and a class declares it as an
+/// alias. `renamed` is the class the name is taken from, which drops the alias instead.
+///
+/// Taking it would leave a class argument that names two classes, and which of them should keep it
+/// is a decision about the ontology (#3166, #3182).
+pub(super) fn check_no_alias(
+    corpus: &Path,
+    name: &str,
+    renamed: Option<&str>,
+    report: &mut MigrateReport,
+) {
+    for class in crate::corpus::read_classes(corpus) {
+        if renamed.is_some_and(|r| class.rel == format!("{r}.ont.yml")) {
+            continue;
+        }
+        for (at, written) in class.aliases_that_are(name) {
+            report.blocked.push(format!(
+                "`{name}` is an alias of class `{}`: {}/{} declares `{written}` at `aliases[{at}]` \
+                 — remove it there first, or choose another name",
+                class.name, report.corpus_dir, class.rel
+            ));
+        }
+    }
+}
+
 /// How many of the edges a class file declares name `class` as their target, as the parser
 /// reads the file. None where it does not parse: `lint` reports that file, and the scan of its
 /// lines stands alone.
@@ -1292,21 +1318,7 @@ fn plan_class_rename(root: &Path, corpus: &Path, old: &str, new: &str, report: &
         ));
     }
     check_new_name("class", new, report);
-    // Another class's other name. Taking it would leave a class argument that names two classes,
-    // and which of them should keep it is a decision about the ontology (#3166).
-    let this = format!("{old}.ont.yml");
-    for class in crate::corpus::read_classes(corpus) {
-        if class.rel == this {
-            continue;
-        }
-        for (at, written) in class.aliases_that_are(new) {
-            report.blocked.push(format!(
-                "`{new}` is an alias of class `{}`: {}/{} declares `{written}` at `aliases[{at}]` \
-                 — remove it there first, or choose another name",
-                class.name, report.corpus_dir, class.rel
-            ));
-        }
-    }
+    check_no_alias(corpus, new, Some(old), report);
     if !report.blocked.is_empty() {
         return;
     }
@@ -1325,7 +1337,7 @@ fn plan_class_rename(root: &Path, corpus: &Path, old: &str, new: &str, report: &
     match without_own_name(&ont_rel, &text, new) {
         Ok(None) => {}
         Ok(Some(dropped)) => {
-            report.unaliased = Some(format!(
+            report.unaliased.push(format!(
                 "`{new}` was an alias of this class and is now its name, so the alias is dropped."
             ));
             report.edits.extend(dropped.edits);
@@ -2625,8 +2637,8 @@ pub(super) fn render_edits(r: &MigrateReport, what: &str) -> String {
         let _ = writeln!(out, "  move  {} → {}", m.from, m.to);
     }
     out.push_str(&super::migrate_remove::render(r));
-    if let Some(line) = &r.unaliased {
-        let _ = writeln!(out, "\n{line}");
+    if !r.unaliased.is_empty() {
+        let _ = writeln!(out, "\n{}", r.unaliased.join("\n"));
     }
     if !r.mirror.is_empty() {
         let _ = writeln!(out, "\nThe declaration at the other end:");
@@ -2905,8 +2917,8 @@ pub enum MigrateCommand {
     },
     /// Split a class in two, moving the instances you name to the new one
     ///
-    /// The new class is declared exactly as the old one is, and every edge at the old one is
-    /// declared at both. Its label and description are yours to write.
+    /// The new class is declared as the old one is, without its aliases. Every edge at the old one
+    /// is declared at both. The new label and description are yours to write.
     Split {
         /// The class to split
         class: String,
