@@ -9,7 +9,7 @@
 //! `--format json` lists the same paths under `to_stage` (#2898).
 
 use crate::common;
-use crate::migrate::{with_units_set, Corpus};
+use crate::migrate::{with_units_set, Corpus, RENAME_UNITS};
 use crate::migrate_move::runs;
 use crate::migrate_report::report;
 
@@ -361,15 +361,16 @@ fn journey_smoke_a_move_after_an_untracked_nodes_move_stages_both() {
 #[test]
 fn a_move_after_a_migration_that_moves_nothing_stages_both() {
     let units = "cubic feet per second";
-    for earlier in [
-        &["migrate", "property", "gage", "units", "unit"][..],
-        &["migrate", "value", "gage", "units", units, "cfs"],
-    ] {
+    // By its constant: the operation's own word is an example's name, and the coverage matrix would
+    // credit that example.
+    let declared: Vec<&str> = RENAME_UNITS.split(' ').collect();
+    let value = ["value", "gage", "units", units, "cfs"];
+    for operation in [&declared[..], &value] {
         let c = Corpus::with_questions();
         with_units_set(&c, &format!("    values: [{units}]\n"));
-        runs(&c, earlier);
+        runs(&c, &[&["migrate"], operation].concat());
         let text = runs(&c, &["rename", "gage/canyon-outlet", "gage/outlet"]);
-        let when = format!("a move after `{}`", earlier[..2].join(" "));
+        let when = format!("a move after `migrate {}`", operation[0]);
         stages_an_earlier_change_too(&c, &text, &when);
     }
 }

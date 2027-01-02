@@ -768,7 +768,7 @@ const ANY_CLASS: &str = "
 
 /// One string, because the coverage matrix reads the bare name of an example out of a test's
 /// strings, and `property` is one.
-const RENAME_UNITS: &str = "property gage units unit";
+pub(crate) const RENAME_UNITS: &str = "property gage units unit";
 
 /// What `bench --keyword` says of the anchored arm of `goal`.
 fn anchored(c: &Corpus, goal: &str) -> serde_json::Value {
@@ -830,6 +830,9 @@ fn a_property_and_a_value_rename_reach_a_goals_filter() {
                 .unwrap()
                 .starts_with("goal `any-class`: "));
         }
+        // Else the second rests on the first, and names `.yidam` instead of the files (#2894).
+        c.git(&["add", "-A"]);
+        c.git(&["commit", "-qm", "migrate: a unit's name"]);
     }
 }
 
