@@ -101,6 +101,35 @@ declaration, and the graph frames stay keyed by path. `yidam migrate class` writ
 into each instance it moves (#1192). This is not an immutable ID: nothing resolves through it,
 and a move made without either command declares nothing.
 
+**Amendment (#3253): every reference `lint` reads.** Proposal 2 scopes the rewrite to the corpus
+walk, and the command as built only listed the prose links it left. That was the wrong line to draw.
+`broken-prose-link` reports each of them as an error, so a rename still failed the gate it was made
+to pass. `yidam rename` now rewrites a Markdown link to the node too. It looks in `.yidam/`, in
+`docs/`, in each Markdown file git tracks, and in the files `[object] paths` names. It rewrites a
+`cites:` entry of this corpus and a `references:` entry. A move between classes sets the node's
+`class:` and its `instance-of` edge.
+
+Three things stay, and the report names each line:
+
+- **Words.** A code span, a line citation such as `low-flow.yml:12`, or the definition of a
+  reference-style link. What the sentence should say now is its author's decision.
+- **A sealed record.** Another record holds it as it was written, so an edit would make that record
+  untrue. These are the articles under `.yidam/constitution/`, which `lint` compares with the genesis
+  commit, and the positions, resolutions and commitments under `.yidam/sangha/`. So are the records
+  a command leaves, under `.yidam/migrations/`, `phases/`, `runs/` and `loop/`, where only a link is
+  named. `lint` still reports a link in one.
+- **A file that is not ours.** `.yidam/authorship.yml` says who writes it.
+
+In a REGEN block the link is rewritten, so that the page is whole until its command runs. The other
+words in the block are that command's, and the report does not name them.
+
+A property or an edge that the new class does not declare also stays, and the report names the
+finding. The command cannot know what the value means in the new class.
+
+The count in the message is now one number for each kind of reference, and a kind with none is left
+out: `(7 inbound link(s), 3 prose link(s) and 1 local citation(s) rewritten)`. An inbound link is
+still an edge from another node.
+
 ## Migration & compatibility
 
 Tooling (`yidam rename`) + template (the dangling-edge rule enters RFC-0001's contract) + bootstrap

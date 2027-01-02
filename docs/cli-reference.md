@@ -1503,7 +1503,7 @@ only mean to read. `yidam doctor` is the read-only check.
 | `decisions-log` | Decision records in `.yidam/decisions/`, newest first. Prints the `<!-- REGEN: yidam decisions-log -->` block; `regen decisions-log` writes it where that directory has a README carrying one *(no flags)* |
 | `sangha` | Electors, positions, and settled resolutions |
 | `vocabulary` | The closed commit vocabulary. `--check <subject>` tests a subject line before the commit exists, and exits 1 on a violation. A subject git wraps is judged by what it holds: the reverted subject inside `Revert "…"` or `Reapply "…"`, the target after `fixup!` or `squash!`, and an `amend!`'s replacement subject. A merge in progress and a change staging only `[object] paths` are exempt |
-| `rename` * | Rename a node or a catalog entry (`catalog/old`), rewriting every edge into it. `--dry-run` |
+| `rename` * | Rename a node or a catalog entry (`catalog/old`), rewriting every edge, prose link, `cites:` and `references:` entry that names it. A move between classes sets the node's `class:` and its `instance-of` edge. Lists each line that names it and stays. `--dry-run` |
 | `migrate` * | Change an ontology and every instance that adopted it, as one event. `--dry-run` |
 | `propose` * | Draft findings as proposed epistemic commits on a `propose/<head>` branch |
 | `run` * | Invoke the stale capabilities declared in `.yidam/capabilities.toml`, in dependency order, and commit what each produced with a receipt. Named with a step, runs that step and everything it declares it comes `after`; with nothing, the whole manifest. `--dry-run` plans and writes nothing |

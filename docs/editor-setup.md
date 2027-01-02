@@ -37,9 +37,9 @@ has it. `--features vector-read` adds nothing to the LSP.
 - **Rename** over [`yidam rename`](rfcs/0014-node-rename.md). F2 on a node, every inbound
   `target:` rewritten, the file moved, all in one `WorkspaceEdit` the *client* applies. That is
   what keeps undo working. The moved node gains a `moved-from:` line, so its ages carry. The ids in a
-  question set follow. A move between classes
-  re-relativizes the node's own `target:` links. Refused outright, as an LSP error rather than an empty edit, if
-  anything would dangle.
+  question set follow. So do Markdown links, `cites:` and `references:`. A move between classes
+  sets the node's `class:` and re-relativizes its own links. Refused outright, as an LSP error rather than an empty edit, if
+  anything would dangle. The editor does not show what the rename left, so run `yidam lint` after it.
 - **Completion** where a link is being written. A `relationship:` line offers relationships, and
   a `target:` line offers nodes. Declared edges rank first, as in the VS Code extension. The line
   is read from the buffer. The candidates come from the graph as of the last save.

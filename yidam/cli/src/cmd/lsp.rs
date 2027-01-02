@@ -39,7 +39,6 @@ use super::graph::{graph_data, GraphReport};
 use super::lint::model::FixEdit;
 use super::lint::{fix, run_checks_with, Options};
 use super::rename;
-use super::rename_questions;
 use crate::corpus::Overlay;
 use crate::paths::yidam_corpus_dir;
 
@@ -903,26 +902,15 @@ impl Server {
             let path = self.root.join(&e.file);
             let moving = path == new_path;
             let text = self.overlay.read(if moving { &old_path } else { &path });
-            // The span the planner read, not the first text that matches it: a flow mapping can
-            // hold the path twice on a line, and each edit takes its own. A line the buffer no
-            // longer has is a refusal, for the reason `apply_edits` gives.
+            // The bytes the planner read, where the buffer still has them there. A line can hold
+            // the path twice, and each edit takes its own. A line the buffer no longer has is a
+            // refusal, as an edit the command cannot place is.
             let line_text = text.lines().nth(e.line - 1).unwrap_or_default();
-            // The question set and the goal set name a node by id, under keys of their own (#2670).
-            let written = match rename_questions::set_at(&e.file) {
-                Some(set) => set
-                    .citations(&text)
-                    .into_iter()
-                    .filter(|c| c.line == e.line)
-                    .map(|c| (c.start, c.end, c.id))
-                    .collect(),
-                None => rename::targets_on(line_text),
-            };
-            let found = written
-                .into_iter()
-                .find(|(at, _, v)| *v == e.from && placed.insert((path.clone(), e.line, *at)));
-            let Some((at, till, _)) = found else {
+            let free = |at| !placed.contains(&(path.clone(), e.line, at));
+            let Some((at, till)) = rename::locate(&text, e, free) else {
                 return Err(rename::unplaced(e));
             };
+            placed.insert((path.clone(), e.line, at));
             let (start, end) = columns(line_text, at, till);
             let edit = json!({
                 "range": {

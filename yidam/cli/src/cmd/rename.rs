@@ -6,7 +6,7 @@
 //! made *"choose the name well"* the whole defence. The hazard is documented three times and
 //! guarded zero.
 //!
-//! # Four edits, not one
+//! # Six edits, not one
 //!
 //! The obvious one is inbound: every other node's `target:` that resolves to the old path.
 //!
@@ -35,6 +35,14 @@
 //! it, the age folds carry the count across the move (#1180). The line replaces any earlier
 //! one, because each move names only the path it left.
 //!
+//! The fifth is every other reference to the node that a check reads (#3253): a Markdown link in
+//! prose, a `cites:` entry of this corpus, and a `references:` entry. RFC-0014 left the prose
+//! links to the author, and each one was then an error `lint` reported. [`super::rename_refs`]
+//! reads them with the checks' own readers, and says whose file each is to edit.
+//!
+//! The sixth is for a move between classes: the node's `class:` and its `instance-of` edge, in
+//! [`super::rename_class`].
+//!
 //! A link is read off its line, in block style or in a flow mapping that opens and closes on
 //! it. One written any other way that the graph still reads (a flow mapping over several
 //! lines, a folded scalar) refuses the rename and names its line: [`respell`] parses what the
@@ -49,12 +57,14 @@
 //! than printing the message and letting them. The `git add` that stages what it wrote is printed
 //! with it, in [`super::to_stage`].
 //!
-//! **It does not rewrite prose links.** RFC-0014 scopes the rewrite to the corpus walk, and a
-//! `[label](../concept/old.yml)` in a README is outside it. Those are *reported* rather than
-//! silently left: the difference between "renamed" and "renamed and quietly broke the README"
-//! is whether anybody was told.
+//! **It does not rewrite words.** A line that names the node and is not a link (a code span, a
+//! `low-flow.yml:12`, the definition of a reference-style link) is *reported*: what the sentence
+//! should say now is its author's. So is a link in a file that is not ours to edit, one that
+//! another record holds as it was written or that `.yidam/authorship.yml` gives to somebody else.
+//! Only a line that refers to the node is reported, and `other-low-flow.yml` does not refer to
+//! `low-flow.yml`.
 //!
-//! # The question set and the goal set
+//! //! # The question set and the goal set
 //!
 //! `.yidam/bench/questions.yml` cites nodes by id and not by path, and `goals.yml` beside it
 //! expects them by id, so each is an edit too (#2670, #2718): the old id becomes the new one, in
@@ -72,17 +82,14 @@
 //! else about the entry changes, and there is no class to move it between: the catalog is one
 //! directory deep, and a name with a slash in it is refused.
 //!
-//! One more thing is rewritten here that a node's rename leaves alone: a markdown link whose
-//! target resolves to the entry, in any file under `.yidam/` that lint reads. A link from a
+//! A Markdown link follows as it does for a node, and the two share the walk. A link from a
 //! node's prose is the second of the three forms `catalog-uncited` and `verified-unsourced`
 //! count as a citation, and the first real corpus this was tried on carried seventy of them
 //! against thirty-seven `source:` lines; a link from another entry, a decision record or the
-//! catalog README is one `broken-prose-link` fails the build over, at Error. A rename that
-//! repaired the edges and severed the rest would have moved a source out from under every
-//! `[verified]` claim that rested on it and failed the gate besides. The links are read with
-//! the parser those checks read them with, so the two cannot disagree about what a link is.
-//! What is left — a label, a table cell, a sentence that names the file without linking it —
-//! is reported, as a node's prose is.
+//! catalog README is one `broken-prose-link` fails the build over, at Error.
+//!
+//! The entry's own `name:` follows where it is the old stem (#3271). One that a person wrote as a
+//! title is not a name for the file, and the report says it was left.
 //!
 //! The old name is reached as `catalog/old`, `catalog/old.md` or `.yidam/catalog/old.md`. A
 //! class that is itself called `catalog` is reached by its repository-relative path, which is
@@ -92,13 +99,16 @@ use anyhow::Result;
 use std::fmt::Write as _;
 use std::path::Path;
 
+use super::rename_class;
 use super::rename_questions;
+use super::rename_refs as refs;
 use super::to_stage::{self, ToStage};
-use crate::cmd::lint::checks::{line_links, prose_links, source_targets};
-use crate::corpus::{normalize, resolve_target};
+use crate::cmd::lint::checks::{line_links, source_targets};
+use crate::corpus::resolve_target;
 use crate::paths::yidam_corpus_dir;
-use crate::walk::{walk_corpus_instances, walk_linkable_files};
+use crate::walk::walk_corpus_instances;
 use crate::yaml_text::scalar_on;
+use yidam_core::uri::Kind;
 
 /// One `target:` rewrite, located.
 #[derive(Debug, serde::Serialize)]
@@ -109,6 +119,38 @@ pub struct Edit {
     pub line: usize,
     pub from: String,
     pub to: String,
+    /// Where on the line, and what it is. Not emitted: a consumer has the line and both texts.
+    #[serde(skip)]
+    pub(crate) place: Spot,
+}
+
+/// Where an [`Edit`] is on its line, and what it edits.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub(crate) struct Spot {
+    /// The bytes of the line that hold `from`. `migrate` has none, and finds its edits again.
+    pub at: Option<(usize, usize)>,
+    pub what: What,
+}
+
+/// What kind of reference an [`Edit`] is to, for the counts.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub(crate) enum What {
+    /// A link's `target:` or `source:`, or a quotation's `of:`.
+    #[default]
+    Edge,
+    /// A Markdown link.
+    Prose,
+    /// A `cites:` entry.
+    Cite,
+    /// A `references:` entry.
+    Reference,
+    /// An id in the question set, and one in the goal set.
+    Question,
+    Goal,
+    /// The moved node's own class: its `class:` and its `instance-of` edge.
+    Class,
+    /// A catalog entry's own `name:`.
+    Name,
 }
 
 /// A reference this command will not touch, and the caller should know about.
@@ -117,8 +159,30 @@ pub struct Unhandled {
     pub file: String,
     pub line: usize,
     /// The line, trimmed: prose links carry their own syntax and their own intent. For a goal, or
-    /// a bench set that cannot be read, why it was left.
+    /// The line, trimmed: prose carries its own syntax and its own intent. For a goal, a bench
+    /// set that cannot be read, or what the node's new class does not allow, the reason.
     pub text: String,
+    /// Not emitted: it says which heading the line goes under.
+    #[serde(skip)]
+    pub(crate) why: Left,
+}
+
+/// Why something is [`Unhandled`].
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub(crate) enum Left {
+    /// It names the old file and is not a link this can rewrite.
+    #[default]
+    Mention,
+    /// Another record holds the file as it was written.
+    Sealed,
+    /// The file is in a region that is not this repository's to edit.
+    Region,
+    /// The class a node moved to does not allow something it carries.
+    Class,
+    /// A catalog entry's `name:` that is not its old file name.
+    Name,
+    /// A bench set, or a goal in one.
+    Set,
 }
 
 #[derive(Debug, serde::Serialize)]
@@ -148,7 +212,7 @@ pub struct RenameReport {
     /// blocked.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub moved_from: Option<Edit>,
-    /// Markdown references to the old path. Reported, never rewritten.
+    /// What still names the old path, and anything else the author has to look at.
     pub unhandled: Vec<Unhandled>,
     /// Why this cannot proceed. Non-empty means nothing was touched.
     pub blocked: Vec<String>,
@@ -174,6 +238,14 @@ impl RenameReport {
         format!("{}/{}", self.corpus_dir, self.to)
     }
 
+    /// The name the file at `rel` is reported under: the moved one at the name it ends up with.
+    fn named(&self, called: &refs::Called, rel: &str) -> String {
+        match rel == called.rel {
+            true => self.moved_file(),
+            false => rel.to_string(),
+        }
+    }
+
     /// Edits in files other than the one being moved.
     ///
     /// The summary line and the commit subject both count *this*, so the number the reader
@@ -184,31 +256,40 @@ impl RenameReport {
         self.edits.iter().filter(move |e| e.file != moved)
     }
 
-    /// What [`Self::inbound`] counts, as the summary and the commit subject both say it. The
-    /// edits to the question set and to the goal set each have a number of their own, because
-    /// neither is a link.
+    /// What [`Self::inbound`] counts, as the summary and the commit subject both say it: a number
+    /// for each kind of reference, and none for a kind there is none of. An edge is always said.
     fn counted(&self) -> String {
-        let all = self.inbound().count();
         if self.catalog {
-            return format!("{all} citation(s)");
+            return format!("{} citation(s)", self.inbound().count());
         }
-        let within = |set: &rename_questions::Set| {
-            let theirs = |e: &&Edit| e.file == set.file;
-            self.edits.iter().filter(theirs).count()
-        };
-        let cited = within(&rename_questions::QUESTIONS);
-        let expected = within(&rename_questions::GOALS);
-        let links = format!("{} inbound link(s)", all - cited - expected);
-        match (cited, expected) {
-            (0, 0) => links,
-            (n, 0) => format!("{links} and {n} question citation(s)"),
-            (0, n) => format!("{links} and {n} expected answer(s)"),
-            (c, e) => format!("{links}, {c} question citation(s) and {e} expected answer(s)"),
+        let of = |what| self.inbound().filter(|e| e.place.what == what).count();
+        let mut each = vec![format!("{} inbound link(s)", of(What::Edge))];
+        for (what, name) in [
+            (What::Prose, "prose link(s)"),
+            (What::Cite, "local citation(s)"),
+            (What::Reference, "`references:` entry(s)"),
+            (What::Question, "question citation(s)"),
+            (What::Goal, "expected answer(s)"),
+        ] {
+            if of(what) > 0 {
+                each.push(format!("{} {name}", of(what)));
+            }
         }
+        let last = each.pop().unwrap_or_default();
+        match each.is_empty() {
+            true => last,
+            false => format!("{} and {last}", each.join(", ")),
+        }
+    }
+
+    /// Take a file's edits, and the refusal for each that could not be made.
+    fn take(&mut self, (edits, refused): refs::Edits) {
+        self.edits.extend(edits);
+        self.blocked.extend(refused);
     }
 }
 
-fn slash(p: &Path) -> String {
+pub(super) fn slash(p: &Path) -> String {
     crate::paths::slash(p)
 }
 
@@ -458,13 +539,17 @@ pub(crate) fn respell(
     for (i, line) in masked.lines().enumerate() {
         for key in keys {
             let flow = scalar_on(line, key).is_none();
-            for (_, _, value) in values_on(line, key) {
+            for (start, end, value) in values_on(line, key) {
                 // A brace opens a property's value and a quoted example as readily as a link.
                 if flow && !before.iter().any(|(k, v)| k == key && *v == value) {
                     continue;
                 }
                 if let Some(to) = rule(key, &value) {
                     edits.push(Edit {
+                        place: Spot {
+                            at: Some((start, end)),
+                            what: What::Edge,
+                        },
                         file: file.to_string(),
                         line: i + 1,
                         from: value,
@@ -476,7 +561,7 @@ pub(crate) fn respell(
     }
 
     let planned: Vec<&Edit> = edits.iter().collect();
-    let (edited, _) = apply_edits(text, &planned, |line, e| place(line, keys, &e.from));
+    let (edited, _) = refs::put(text, &planned);
     let mut after = references(&edited);
     after.retain(|(k, _)| keys.contains(k));
     let mut named = vec![];
@@ -531,7 +616,7 @@ fn line_naming(
 }
 
 /// Whether `word` is on this line and is not part of a longer one: `acs` is not in `acsii`.
-fn names(line: &str, word: &str) -> bool {
+pub(super) fn names(line: &str, word: &str) -> bool {
     let inside = |c: Option<char>| c.is_some_and(|c| c.is_alphanumeric() || c == '_');
     !word.is_empty()
         && line.match_indices(word).any(|(i, _)| {
@@ -597,7 +682,19 @@ pub(crate) fn plan(root: &Path, corpus: &Path, old: &str, new: &str) -> RenameRe
     }
 
     let moved_rel = report.moved_file();
-    for path in walk_corpus_instances(corpus) {
+    let node = |id: &str| id.strip_suffix(".yml").unwrap_or(id).to_string();
+    let (old_node, new_node) = (node(&from), node(&to));
+    let nodes = walk_corpus_instances(corpus);
+    // A `references:` entry has room for two segments, and names a node in a directory below its
+    // class by its last two. Where another node has them too, it is not this one's to answer.
+    let (old_short, new_short) = (refs::short(&old_node), refs::short(&new_node));
+    let shared = nodes.iter().filter(|p| {
+        let id = node(&slash(p.strip_prefix(corpus).unwrap_or(p)));
+        id != old_node && refs::short(&id) == old_short
+    });
+    let shared = shared.count() > 0;
+    let reclassed = rename_class::Reclassed::of(corpus, &from, &to);
+    for path in nodes {
         let id = slash(path.strip_prefix(corpus).unwrap_or(&path));
         let text = std::fs::read_to_string(&path).unwrap_or_default();
         // The moved node's own links are re-relativized from where it lands; everybody else's
@@ -615,10 +712,29 @@ pub(crate) fn plan(root: &Path, corpus: &Path, old: &str, new: &str) -> RenameRe
         } else {
             (&path, &id)
         };
-        let (edits, refused) = respell(&rel, &on_disk, &text, &["target"], |_, value| {
+        let files = (rel.as_str(), on_disk.as_str());
+        let class = reclassed.as_ref().filter(|_| moving);
+        let own = match class.map(|c| c.edges(&path, &text)) {
+            Some(Ok(own)) => own,
+            Some(Err(why)) => {
+                report.blocked.push(format!("{on_disk}: {why}"));
+                continue;
+            }
+            None => Default::default(),
+        };
+        // A `source:` or an `of:` is a path into the catalog, or the name of an entry. Only the
+        // moved node's own can break, and only where it goes up or down a directory.
+        let keys: &[&str] = if moving { &CATALOG_KEYS } else { &["target"] };
+        let (mut edits, refused) = respell(&rel, &on_disk, &text, keys, |key, value| {
             // An empty target is no edge, and there is nothing to spell.
             if value.is_empty() {
                 return None;
+            }
+            if key != "target" {
+                return refs::source_path(root, (&path, owner), value);
+            }
+            if let Some(class) = class.filter(|_| own.contains(value)) {
+                return Some(class.spelled(value, owner));
             }
             // Resolve from the same full paths as graph. Starting at a corpus id
             // loses the parent of the corpus when ../../corpus/unit/b.yml climbs
@@ -642,11 +758,26 @@ pub(crate) fn plan(root: &Path, corpus: &Path, old: &str, new: &str) -> RenameRe
                 Err(_) => relative_from(&slash(owner), &slash(target)),
             })
         });
-        report.edits.extend(edits);
-        report.blocked.extend(refused);
+        for e in edits.iter_mut().filter(|e| own.contains(&e.from)) {
+            e.place.what = What::Class;
+        }
+        report.take((edits, refused));
+        report.take(refs::cites(files, &text, &|id| {
+            (id == old_node).then(|| new_node.clone())
+        }));
+        report.take(refs::references(files, &text, Kind::Node, &|id| {
+            let ours = id == old_node || (id == old_short && !shared);
+            ours.then(|| new_short.to_string())
+        }));
+        if let Some(class) = class {
+            match class.declared(files, &text) {
+                rename_class::Declared::Set(edit) => report.edits.push(edit),
+                rename_class::Declared::Left(line) => report.unhandled.push(line),
+                rename_class::Declared::Refused(why) => report.blocked.push(why),
+                rename_class::Declared::Absent => {}
+            }
+        }
     }
-    let node = |id: &str| id.strip_suffix(".yml").unwrap_or(id).to_string();
-    let (old_node, new_node) = (node(&from), node(&to));
     let change = rename_questions::Change {
         ids: &|id| (id == old_node).then(|| new_node.clone()),
         class: None,
@@ -659,50 +790,23 @@ pub(crate) fn plan(root: &Path, corpus: &Path, old: &str, new: &str) -> RenameRe
             rename_questions::Outcome::Refused(why) => report.blocked.extend(why),
         }
     }
+    let called = refs::Called {
+        rel: &slash(old_path.strip_prefix(root).unwrap_or(&old_path)),
+        base: &report.corpus_dir.clone(),
+    };
+    prose(root, (&old_path, &new_path), &called, &mut report);
+    if let Some(class) = reclassed.filter(|_| report.blocked.is_empty()) {
+        let found = class.not_allowed(root, corpus, &report.edits);
+        report.unhandled.extend(found);
+    }
     if !report.blocked.is_empty() {
         report.edits.clear();
         report.unhandled.clear();
         return report;
     }
 
-    // Prose links, reported and not rewritten.
-    //
-    // A text scan for the filename, deliberately over-inclusive: a line saying
-    // `matt-huffman.yml:68` in an argument about edge symmetry is not a link and is still worth
-    // seeing, because the reader is being asked to check rather than to act. Renaming one hub
-    // node in a real corpus surfaced eleven of these across a catalog entry, a REGEN table, six
-    // sangha positions, a resolution record and a skill — every one of which would have broken
-    // silently.
-    //
-    // The built-in authorship regions are excluded for the reason lint excludes them:
-    // `.yidam/.vendor/` is read-only here, an unpacked dependency under `.yidam/tonpa/` is
-    // rewritten by the next install (#1483), and a finding in either is one nobody can act on.
-    let builtin = |p: &Path| {
-        crate::authorship::Authorship::builtin_covering(&slash(p.strip_prefix(root).unwrap_or(p)))
-            .is_some()
-    };
-    let stem = Path::new(&from)
-        .file_name()
-        .map(|s| s.to_string_lossy().to_string())
-        .unwrap_or_default();
-    for path in walk_linkable_files(&root.join(".yidam")) {
-        if builtin(&path) || path.extension().is_some_and(|x| x == "yml") {
-            continue;
-        }
-        let text = std::fs::read_to_string(&path).unwrap_or_default();
-        for (i, line) in text.lines().enumerate() {
-            if !line.contains(&stem) {
-                continue;
-            }
-            report.unhandled.push(Unhandled {
-                file: slash(path.strip_prefix(root).unwrap_or(&path)),
-                line: i + 1,
-                text: line.trim().to_string(),
-            });
-        }
-    }
-
     report.moves.push(Edit {
+        place: Spot::default(),
         file: slash(old_path.strip_prefix(root).unwrap_or(&old_path)),
         line: 0,
         from: from.clone(),
@@ -718,6 +822,64 @@ pub(crate) fn plan(root: &Path, corpus: &Path, old: &str, new: &str) -> RenameRe
     report
 }
 
+/// The half of a plan that is the same for a node and a catalog entry: every Markdown link to the
+/// file that moves, and the moved file's own, and then what still names it.
+///
+/// One walk, because the second list is defined against the first: a line is shown where it names
+/// the old file in a place no edit takes.
+fn prose(root: &Path, file: (&Path, &Path), called: &refs::Called, report: &mut RenameReport) {
+    let (old_path, new_path) = file;
+    let moved = refs::Moved::new(root, [(old_path.to_path_buf(), new_path.to_path_buf())]);
+    let mut pages: Vec<_> = refs::sources(root)
+        .into_iter()
+        .map(|source| {
+            let text = std::fs::read_to_string(&source.path).unwrap_or_default();
+            let links = refs::links(&moved, &source.path, &text);
+            (source, text, links)
+        })
+        .collect();
+    // What a `cites:` span quotes has to change as the text it is quoted from did.
+    let ours = pages
+        .iter()
+        .filter(|(source, _, (edits, _))| {
+            source.standing == refs::Standing::Ours && !edits.is_empty()
+        })
+        .map(|(source, _, (edits, _))| {
+            let made = edits.iter().map(|e| (e.from.clone(), e.to.clone()));
+            (source.rel.clone(), made.collect())
+        });
+    let respelled: refs::Respelled = ours.collect();
+    for (source, text, (edits, _)) in &mut pages {
+        refs::requote(
+            &respelled,
+            (&report.named(called, &source.rel), source),
+            text,
+            edits,
+        );
+    }
+    for (source, text, (edits, refused)) in pages {
+        let file = report.named(called, &source.rel);
+        let mut lines = std::collections::BTreeSet::new();
+        match source.standing {
+            refs::Standing::Ours => report.take((edits, refused)),
+            _ => lines.extend(edits.iter().map(|e| e.line)),
+        }
+        if source.words {
+            let made: Vec<&Edit> = report.edits.iter().filter(|e| e.file == file).collect();
+            lines.extend(refs::mentions(root, called, &source, &text, &made));
+        }
+        // An id in a set that could not be read is not prose, and the report names the set apart.
+        let unread = |u: &Unhandled| u.why == Left::Set && u.file == file;
+        let unread = report.unhandled.iter().any(unread);
+        let left = |line| {
+            let named = refs::left(&file, line, &text, &source.standing);
+            let why = if unread { Left::Set } else { named.why };
+            Unhandled { why, ..named }
+        };
+        report.unhandled.extend(lines.into_iter().map(left));
+    }
+}
+
 /// Where the `moved-from:` line goes in `text`, and what it replaces.
 ///
 /// Top level only: the key starts its line. A new line goes at the end, which is top level
@@ -728,6 +890,7 @@ pub(crate) fn moved_from_line(file: String, text: &str, to: String) -> Edit {
     let lines: Vec<&str> = text.lines().collect();
     let at = lines.iter().position(|l| l.starts_with("moved-from:"));
     Edit {
+        place: Spot::default(),
         file,
         line: at.unwrap_or(lines.len()) + 1,
         from: at
@@ -838,17 +1001,13 @@ const CATALOG_KEYS: [&str; 3] = ["source", "of", "target"];
 
 /// The catalog half of [`plan`]. `from` is `catalog/old.md`, as [`catalog_id`] spells it.
 ///
-/// Two kinds of edge come into a catalog entry, and both are rewritten. A `source:` on a
-/// corpus edge, a quotation's `of:`, or an edge's own `target:` (a path, never a stem), resolves the way `edge-source-unresolved` resolves it — the bare stem, or a
-/// path from the node's own directory — and is rewritten in the form it was written in. A
-/// markdown link, anywhere under `.yidam/` that lint reads, resolves the way
-/// `broken-prose-link` and `catalog-uncited` resolve it, through the same parser, and is
-/// re-relativized from the file that holds it.
+/// A `source:` on a corpus edge, a quotation's `of:`, or an edge's own `target:` (a path, never a
+/// stem) resolves the way `edge-source-unresolved` resolves it — the bare stem, or a path from the
+/// node's own directory — and is rewritten in the form it was written in. [`prose`] has the links.
 ///
 /// A `source:` that resolves to nothing is not touched — it was broken before the rename and
 /// the rename did not break it — but the prose scan still shows it when it names the old
-/// file, which is the reader's cue to check. So is anything else that names the old file
-/// without linking to it: a link's label, a table cell, a sentence.
+/// file, which is the reader's cue to check.
 fn plan_catalog(root: &Path, corpus: &Path, from: String, new: &str) -> RenameReport {
     let to = catalog_entry(new);
     let mut report = RenameReport {
@@ -897,7 +1056,8 @@ fn plan_catalog(root: &Path, corpus: &Path, from: String, new: &str) -> RenameRe
         return report;
     }
 
-    let new_stem = new_name.trim_end_matches(".md").to_string();
+    let stem = |name: &str| name.strip_suffix(".md").unwrap_or(name).to_string();
+    let (old_stem, new_stem) = (stem(&old_name), stem(&new_name));
     let old_rel = format!(".yidam/{from}");
     let new_rel = format!(".yidam/{to}");
     for path in walk_corpus_instances(corpus) {
@@ -920,67 +1080,40 @@ fn plan_catalog(root: &Path, corpus: &Path, from: String, new: &str) -> RenameRe
                 None
             }
         });
-        report.edits.extend(edits);
-        report.blocked.extend(refused);
+        report.take((edits, refused));
+        report.take(refs::references(
+            (&rel, &rel),
+            &text,
+            Kind::Catalog,
+            &|entry| (entry == old_stem).then(|| new_stem.clone()),
+        ));
     }
+    match entry_name(
+        &old_rel,
+        &old_path,
+        &report.moved_file(),
+        &old_stem,
+        &new_stem,
+    ) {
+        EntryName::Follows(edit) => report.edits.push(edit),
+        EntryName::Left(line) => report.unhandled.push(line),
+        EntryName::Refused(why) => report.blocked.push(why),
+        EntryName::Absent => {}
+    }
+
+    let called = refs::Called {
+        rel: &old_rel,
+        base: ".yidam",
+    };
+    prose(root, (&old_path, &new_path), &called, &mut report);
     if !report.blocked.is_empty() {
         report.edits.clear();
+        report.unhandled.clear();
         return report;
     }
 
-    // Markdown links, rewritten; every other mention, reported. One walk, because the second
-    // list is defined against the first: a line is shown when it names the old file more
-    // often than it is rewritten, so a mention beside a handled link is not lost and a
-    // handled link is not shown as both done and undone. The entry's own lines are under the
-    // name it ends up with, as every edit is. The built-in authorship regions are excluded,
-    // as in the scan above: `.yidam/.vendor/` is read-only here, and a link rewritten inside
-    // an unpacked dependency would point at nothing there and be undone by the next install.
-    let moved_rel = report.moved_file();
-    for path in walk_linkable_files(&yidam) {
-        let on_disk = slash(path.strip_prefix(root).unwrap_or(&path));
-        if crate::authorship::Authorship::builtin_covering(&on_disk).is_some() {
-            continue;
-        }
-        let rel = match path == old_path {
-            true => moved_rel.clone(),
-            false => slash(path.strip_prefix(root).unwrap_or(&path)),
-        };
-        let dir = Path::new(&rel).parent().unwrap_or(Path::new(""));
-        let text = std::fs::read_to_string(&path).unwrap_or_default();
-        let mut handled: std::collections::HashMap<usize, usize> = report
-            .edits
-            .iter()
-            .filter(|e| e.file == rel)
-            .fold(Default::default(), |mut m, e| {
-                *m.entry(e.line).or_default() += 1;
-                m
-            });
-        for link in prose_links(&rel, dir, &text) {
-            if !lands_on(&normalize(&link.resolved), &old_rel) {
-                continue;
-            }
-            *handled.entry(link.line).or_default() += 1;
-            report.edits.push(Edit {
-                file: rel.clone(),
-                line: link.line,
-                from: link.target,
-                to: relative_from(&rel, &new_rel),
-            });
-        }
-        for (i, line) in text.lines().enumerate() {
-            let mentions = line.matches(old_name.as_str()).count();
-            if mentions <= handled.get(&(i + 1)).copied().unwrap_or(0) {
-                continue;
-            }
-            report.unhandled.push(Unhandled {
-                file: rel.clone(),
-                line: i + 1,
-                text: line.trim().to_string(),
-            });
-        }
-    }
-
     report.moves.push(Edit {
+        place: Spot::default(),
         file: slash(old_path.strip_prefix(root).unwrap_or(&old_path)),
         line: 0,
         from: from.clone(),
@@ -993,20 +1126,76 @@ fn plan_catalog(root: &Path, corpus: &Path, from: String, new: &str) -> RenameRe
     report
 }
 
-/// The byte range of `target` where this line links to it, or none: the first link on the
-/// line whose path is `target`, in whatever form the planner read it — with a title, in
-/// angle brackets, with a fragment, or with space around it (#1691).
+/// What a catalog entry's own `name:` does when its file is renamed.
+enum EntryName {
+    Absent,
+    Follows(Edit),
+    Left(Unhandled),
+    Refused(String),
+}
+
+/// A `name:` that is the old file name follows it (#3271). One that a person wrote as a title says
+/// what the source is, and is left.
+fn entry_name(on_disk: &str, path: &Path, file: &str, old: &str, new: &str) -> EntryName {
+    let text = std::fs::read_to_string(path).unwrap_or_default();
+    let read = |text: &str| crate::parse::parse_frontmatter(text).name;
+    let Some(name) = read(&text) else {
+        return EntryName::Absent;
+    };
+    // The header is the lines between the first two `---`.
+    let ends = text.lines().skip(1).position(|l| l.trim_end() == "---");
+    let within = 1..ends.map_or(0, |n| n + 1);
+    if name != old {
+        let at = |line: &str| super::migrate_blocks::key_of(line) == Some("name");
+        let line = text.lines().take(within.end).position(at).unwrap_or(0);
+        return EntryName::Left(Unhandled {
+            file: file.to_string(),
+            line: line + 1,
+            text: format!("name: {name}"),
+            why: Left::Name,
+        });
+    }
+    let key = refs::Key {
+        key: "name",
+        within,
+        what: What::Name,
+        read: &read,
+    };
+    match refs::header((file, on_disk), &text, &key, (old, new)) {
+        Ok(edit) => EntryName::Follows(edit),
+        Err(why) => EntryName::Refused(why),
+    }
+}
+
+/// The bytes of its line in `text` that an edit replaces: the ones the plan read, or, where the
+/// line has changed since, the first reference of that kind on it that still says what the edit
+/// takes away. `free` says whether a place is still to be taken, so that two edits never share one.
 ///
-/// The line is read by [`line_links`], the scanner [`prose_links`] plans from, over the same
-/// masked line, so a link is placed if and only if it was planned; a link inside an inline
-/// code span is neither. Placing a link can leave another to the same target on the line,
-/// and the next call finds that one.
-fn link_span(line: &str, target: &str) -> Option<(usize, usize)> {
-    let masked = crate::markdown::mask_code_spans(line);
-    line_links(&masked)
-        .into_iter()
-        .map(|l| l.path)
-        .find(|&(start, end)| masked[start..end] == *target)
+/// For the editor, whose buffer may not be what is on disk.
+pub(crate) fn locate(text: &str, e: &Edit, free: impl Fn(usize) -> bool) -> Option<(usize, usize)> {
+    let line = text.lines().nth(e.line.checked_sub(1)?)?;
+    let again: Vec<(usize, usize)> = match e.place.what {
+        What::Edge | What::Class => targets_on(line)
+            .into_iter()
+            .map(|(start, end, _)| (start, end))
+            .collect(),
+        What::Prose => {
+            let masked = crate::markdown::mask_code_spans(line);
+            line_links(&masked).into_iter().map(|l| l.path).collect()
+        }
+        // The question set and the goal set name a node by id, under keys of their own (#2670).
+        What::Question | What::Goal => rename_questions::set_at(&e.file)?
+            .citations(text)
+            .into_iter()
+            .filter(|c| c.line == e.line)
+            .map(|c| (c.start, c.end))
+            .collect(),
+        What::Cite | What::Reference | What::Name => vec![],
+    };
+    let held = |&(start, end): &(usize, usize)| {
+        line.get(start..end) == Some(e.from.as_str()) && free(start)
+    };
+    e.place.at.into_iter().chain(again).find(held)
 }
 
 /// Apply the plan.
@@ -1041,27 +1230,9 @@ fn apply(root: &Path, report: &mut RenameReport) -> Result<()> {
             root.join(file)
         };
         let text = std::fs::read_to_string(&read)?;
-        // Re-read rather than trusting the recorded span: the plan and the apply are two
-        // reads of the same file, and rewriting a range that has moved would corrupt it.
-        // A catalog entry's edits are `source:` and `of:` values and markdown links; the
-        // last is found by its own syntax, and a line holding two of them is rewritten
-        // twice, each pass finding the first one still spelled the old way.
-        let keys: &[&str] = if report.catalog {
-            &CATALOG_KEYS
-        } else {
-            &["target"]
-        };
-        let set = rename_questions::set_at(file).filter(|_| !report.catalog);
-        let (out, missed) = if let Some(set) = set {
-            rename_questions::apply(set, &text, &edits)
-        } else {
-            apply_edits(&text, &edits, |line, e| {
-                place(line, keys, &e.from).or_else(|| match report.catalog {
-                    true => link_span(line, &e.from),
-                    false => None,
-                })
-            })
-        };
+        // A second read of the file the plan read. Where the bytes an edit replaces are no longer
+        // the ones it read, the edit is missed and the rename refused.
+        let (out, missed) = refs::put(&text, &edits);
         skipped.extend(missed.into_iter().map(unplaced));
         written.push((root.join(file), out));
     }
@@ -1118,17 +1289,37 @@ pub(crate) fn render_rename(r: &RenameReport) -> String {
         let _ = writeln!(out, "  {}:{}  {} → {}", e.file, e.line, e.from, e.to);
     }
     let moved = r.moved_file();
-    let own: Vec<&Edit> = r.edits.iter().filter(|e| e.file == moved).collect();
-    if !own.is_empty() {
-        let _ = write!(
-            out,
-            "\n{} link(s) inside the moved {} re-relativized:\n",
-            own.len(),
-            if r.catalog { "entry" } else { "node" }
-        );
-        for e in &own {
+    let own = |what: fn(What) -> bool| {
+        let of = |e: &&Edit| e.file == moved && what(e.place.what);
+        r.edits.iter().filter(of).collect::<Vec<_>>()
+    };
+    let list = |out: &mut String, edits: &[&Edit]| {
+        for e in edits {
             let _ = writeln!(out, "  {}:{}  {} → {}", e.file, e.line, e.from, e.to);
         }
+    };
+    let class = own(|what| what == What::Class);
+    if !class.is_empty() {
+        let _ = writeln!(out, "\nThe moved node says which class it is in now:");
+        list(&mut out, &class);
+    }
+    let name = own(|what| what == What::Name);
+    if !name.is_empty() {
+        let _ = writeln!(
+            out,
+            "\nThe entry's `name:` was its file name, and follows it:"
+        );
+        list(&mut out, &name);
+    }
+    let links = own(|what| !matches!(what, What::Class | What::Name));
+    if !links.is_empty() {
+        let _ = writeln!(
+            out,
+            "\n{} link(s) inside the moved {} re-relativized:",
+            links.len(),
+            if r.catalog { "entry" } else { "node" }
+        );
+        list(&mut out, &links);
     }
     if let Some(e) = &r.moved_from {
         let _ = writeln!(
@@ -1139,17 +1330,41 @@ pub(crate) fn render_rename(r: &RenameReport) -> String {
             moved_from_text(e)
         );
     }
-    let (left, prose) = rename_questions::apart(&r.unhandled);
+    let (mut left, prose) = rename_questions::apart(&r.unhandled);
+    left.sort_by_key(|u| &u.file);
     out.push_str(&rename_questions::render_unread(&left, "ids"));
-    if !prose.is_empty() {
-        let _ = write!(
-            out,
-            "\n{} prose reference(s) NOT rewritten — check these by hand:\n",
-            prose.len()
-        );
-        for u in &prose {
+    for (why, heading) in [
+        (
+            Left::Mention,
+            "prose reference(s) NOT rewritten — check these by hand:",
+        ),
+        (
+            Left::Sealed,
+            "reference(s) NOT rewritten, in a record that stays as it was written:",
+        ),
+        (
+            Left::Region,
+            "reference(s) NOT rewritten, in a region `.yidam/authorship.yml` says is not yours:",
+        ),
+        (
+            Left::Class,
+            "finding(s) the new class makes, NOT fixed — `yidam lint` will report them:",
+        ),
+    ] {
+        let under: Vec<_> = prose.iter().filter(|u| u.why == why).collect();
+        if !under.is_empty() {
+            let _ = writeln!(out, "\n{} {heading}", under.len());
+        }
+        for u in under {
             let _ = writeln!(out, "  {}:{}  {}", u.file, u.line, u.text);
         }
+    }
+    for u in prose.iter().filter(|u| u.why == Left::Name) {
+        let _ = writeln!(
+            out,
+            "\nThe entry's `name:` was not its file name, so it stays:\n  {}:{}  {}",
+            u.file, u.line, u.text
+        );
     }
     out.push_str(&to_stage::render(&r.to_stage, &r.commit_subject));
     out.trim_end().to_string()
@@ -1370,12 +1585,13 @@ mod tests {
         );
 
         let mut r = plan(&root, &corpus, "concept/old", "gauge/moved");
-        assert!(r.edits.is_empty(), "not a link edit: {:?}", r.edits);
+        let links = r.edits.iter().filter(|e| e.place.what != What::Class);
+        assert_eq!(links.count(), 0, "not a link edit: {:?}", r.edits);
         apply(&root, &mut r).unwrap();
 
         assert_eq!(
             read(&corpus.join("gauge/moved.yml")),
-            "class: concept\nlabel: Old\nmoved-from: ../concept/old.yml\n"
+            "class: gauge\nlabel: Old\nmoved-from: ../concept/old.yml\n"
         );
         let e = r.moved_from.as_ref().unwrap();
         assert_eq!(
@@ -1473,8 +1689,9 @@ mod tests {
         write(&corpus.join("concept/sibling.yml"), "class: concept\n");
 
         let r = plan(&root, &corpus, "concept/old", "gauge/moved");
-        assert_eq!(r.edits.len(), 1);
-        assert_eq!(r.edits[0].file, ".yidam/corpus/gauge/moved.yml");
+        assert_eq!(r.edits.len(), 2, "its link and its class: {:?}", r.edits);
+        let moved = |e: &Edit| e.file == ".yidam/corpus/gauge/moved.yml";
+        assert!(r.edits.iter().all(moved), "{:?}", r.edits);
     }
 
     /// The summary and the commit subject count the same thing.
@@ -1497,7 +1714,7 @@ mod tests {
         );
 
         let r = plan(&root, &corpus, "concept/old", "gauge/moved");
-        assert_eq!(r.edits.len(), 2, "one inbound and one of the mover's own");
+        assert_eq!(r.edits.len(), 3, "one inbound, and its own link and class");
         let rendered = render_rename(&r);
         assert!(
             rendered.contains("1 inbound link(s) rewritten across 1 file(s)"),
@@ -1567,18 +1784,20 @@ mod tests {
 
     /// Reported, never rewritten — and the report is the whole point.
     #[test]
-    fn prose_references_are_reported_rather_than_silently_broken() {
+    fn a_prose_link_is_rewritten_and_a_mention_beside_it_is_reported() {
         let (_t, root, corpus) = corpus();
         write(&corpus.join("concept/old.yml"), "class: concept\n");
         std::fs::write(
             root.join(".yidam/corpus/README.md"),
-            "See [Old](concept/old.yml) for the details.\n",
+            "See [Old](concept/old.yml) for the details.\nIt was concept/old.yml.\n",
         )
         .unwrap();
         let r = plan(&root, &corpus, "concept/old", "concept/new");
-        assert_eq!(r.unhandled.len(), 1);
-        assert!(r.unhandled[0].text.contains("concept/old.yml"));
-        assert!(render_rename(&r).contains("NOT rewritten"));
+        assert_eq!(r.edits.len(), 1, "{:?}", r.edits);
+        assert_eq!(r.edits[0].to, "concept/new.yml");
+        assert_eq!(r.unhandled.len(), 1, "{:?}", r.unhandled);
+        assert_eq!(r.unhandled[0].line, 2);
+        assert!(render_rename(&r).contains("1 prose reference(s) NOT rewritten"));
     }
 
     /// Neither built-in region is scanned: the prelude is read-only here, and an unpacked
@@ -1737,9 +1956,11 @@ mod tests {
         let text = "class: concept\nproperties:\n  aim: {target: five}\ndescription: |\n  - {relationship: x, target: ../concept/z.yml}\n";
         write(&corpus.join("concept/old.yml"), text);
         let mut r = plan(&root, &corpus, "concept/old", "gauge/new");
-        assert!(r.edits.is_empty(), "{:?}", r.edits);
+        let class = |e: &Edit| e.place.what == What::Class;
+        assert!(r.edits.iter().all(class), "{:?}", r.edits);
         apply(&root, &mut r).unwrap();
-        assert!(read(&corpus.join("gauge/new.yml")).starts_with(text));
+        let text = text.replacen("concept", "gauge", 1);
+        assert!(read(&corpus.join("gauge/new.yml")).starts_with(&text));
     }
 
     /// The mover's own flow links, and a catalog entry's three keys in one flow mapping.
@@ -1844,6 +2065,21 @@ mod tests {
         assert!(render_rename(&r).starts_with("Cannot rename"));
     }
 
+    /// The first link on a line whose path is `target`, where a buffer that changed has it now.
+    fn link_span(line: &str, target: &str) -> Option<(usize, usize)> {
+        let e = Edit {
+            file: "f.md".into(),
+            line: 1,
+            from: target.into(),
+            to: String::new(),
+            place: Spot {
+                at: None,
+                what: What::Prose,
+            },
+        };
+        locate(line, &e, |_| true)
+    }
+
     /// Every link form the planner's parser reads is placed, with the title or brackets
     /// kept (#1691). The forms are those `link_parts` reads: a title in any of the three
     /// quotings, an angle-bracket target with or without a title, a fragment inside or
@@ -1866,7 +2102,7 @@ mod tests {
         ];
         for form in forms {
             let line = format!("See {form} here.");
-            let planned = prose_links("f.md", Path::new(""), &line);
+            let planned = crate::prose_link::prose_links("f.md", Path::new(""), &line);
             assert_eq!(planned.len(), 1, "{form}: the planner reads one link");
             assert_eq!(planned[0].target, "old.md", "{form}");
             let (s, e) = link_span(&line, "old.md").unwrap_or_else(|| panic!("{form}: unplaced"));
@@ -1932,6 +2168,7 @@ mod tests {
     #[test]
     fn an_edit_off_the_end_of_the_file_is_reported_unplaced() {
         let edit = |line| Edit {
+            place: Spot::default(),
             file: "f".into(),
             line,
             from: "a".into(),

@@ -84,7 +84,7 @@ use crate::walk::{walk_corpus_instances, walk_ont_files};
 
 use super::migrate_blocks::Unaliased;
 use super::migrate_op::{Counted, Kind, Migration, Site};
-use super::rename::{Edit, Unhandled};
+use super::rename::{Edit, Left, Spot, Unhandled};
 use super::rename_filters;
 use super::rename_questions;
 use super::to_stage::{self, ToStage};
@@ -669,6 +669,7 @@ fn written_like(written: &str, to: &str) -> String {
 
 fn push_edit(edits: &mut Vec<Edit>, file: &str, line: usize, from: &str, to: &str) {
     edits.push(Edit {
+        place: Spot::default(),
         file: file.to_string(),
         line,
         from: from.to_string(),
@@ -1327,6 +1328,7 @@ fn plan_class_rename(root: &Path, corpus: &Path, old: &str, new: &str, report: &
     // a name that already had one — which produced `canyon-outlet.yml.yml` and six dangling
     // edges. One convention, applied by one `root.join`.
     report.moves.push(Edit {
+        place: Spot::default(),
         file: ont_rel,
         line: 0,
         from: format!("{}/{old}.ont.yml", report.corpus_dir),
@@ -1386,6 +1388,7 @@ fn plan_class_rename(root: &Path, corpus: &Path, old: &str, new: &str, report: &
             let below = id.split_once('/').map_or(id.as_str(), |(_, below)| below);
             let to = format!("{new}/{below}");
             report.moves.push(Edit {
+                place: Spot::default(),
                 file: file.clone(),
                 line: 0,
                 from: format!("{}/{id}", report.corpus_dir),
@@ -2238,6 +2241,7 @@ pub(super) fn prose_mentions(root: &Path, needle: &str) -> Vec<Unhandled> {
                 continue;
             }
             out.push(Unhandled {
+                why: Left::Mention,
                 file: rel(root, &path),
                 line: i + 1,
                 text: line.trim().to_string(),

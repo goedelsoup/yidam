@@ -177,6 +177,7 @@ mod regen_resolve;
 mod relative_root_links;
 mod release_script;
 mod released_extension;
+mod rename_references;
 mod repo_detection;
 mod report_commands_read;
 mod report_goldens;
