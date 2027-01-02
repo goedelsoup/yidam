@@ -974,17 +974,18 @@ fn a_staged_run_is_refused_where_a_corpus_below_the_top_level_is_not_staged() {
 #[test]
 fn a_staged_run_is_refused_where_a_link_leads_to_the_corpus() {
     let tmp = tempfile::tempdir().unwrap();
-    let root = &tmp.path().join("repo");
+    let dir = tmp.path().canonicalize().unwrap();
+    let root = &dir.join("repo");
     std::fs::create_dir(root).unwrap();
     without_a_corpus(root);
-    copy_fixture(&tmp.path().join("shared"));
+    copy_fixture(&dir.join("shared"));
     let link = root.join(".yidam");
-    let shared = tmp.path().join("shared/.yidam");
+    let shared = dir.join("shared/.yidam");
     for to in [shared.as_path(), Path::new("../shared/.yidam")] {
         std::os::unix::fs::symlink(to, &link).unwrap();
         git(root, &["add", ".yidam"]);
-        let says = ["is not in the commit", "a link to it leads out"];
-        each_is_refused(root, &[], &says, 1);
+        let to = format!(".yidam leads to {}", shared.display());
+        each_is_refused(root, &[], &[LEADS_OUT, &to], 1);
         std::fs::remove_file(&link).unwrap();
     }
     copy_fixture(&root.join("inside"));
@@ -992,6 +993,422 @@ fn a_staged_run_is_refused_where_a_link_leads_to_the_corpus() {
     git(root, &["add", "-A"]);
     let r = run(root, &["graph-check", "--staged"]);
     assert!(r.stdout.contains("Checked 4 instances"), "{}", r.stderr);
+}
+
+/// Each gate is refused with every one of `says`. Then run, in `dir`, the first git command that the
+/// refusal names, and each gate passes (#2995).
+#[track_caller]
+fn the_step_helps(root: &Path, dir: &Path, args: &[&str], says: &[&str]) {
+    each_is_refused(root, args, says, 1);
+    let said = run(root, &[&staged(GATES[0]), args].concat()).stderr;
+    let (_, step) = said.split_once("`git ").expect(&said);
+    let (step, _) = step.split_once('`').unwrap();
+    let step: Vec<&str> = step.split(' ').collect();
+    git(
+        dir,
+        &[&["-c", "protocol.file.allow=always"], &step[..]].concat(),
+    );
+    for gate in GATES {
+        let r = run(root, &[&staged(gate), args].concat());
+        assert_eq!(
+            r.code, 0,
+            "{gate:?} after {step:?}: {}{}",
+            r.stdout, r.stderr
+        );
+    }
+}
+
+/// A corpus that git ignores is staged only with `-f`. One that is deleted has nothing to stage, and
+/// is restored from `HEAD`, whether or not an ignored file is left where it was (#2995).
+#[test]
+fn journey_smoke_a_staged_run_names_a_step_for_a_corpus_ignored_or_deleted() {
+    let tmp = clean();
+    let root = tmp.path();
+    let deleted = ["is staged for deletion", "`git commit --no-verify`"];
+    git(root, &["rm", "-r", "-q", ".yidam"]);
+    the_step_helps(root, root, &[], &deleted);
+    std::fs::write(root.join(".git/info/exclude"), ".yidam/cache/\n").unwrap();
+    git(root, &["rm", "-r", "-q", ".yidam"]);
+    std::fs::create_dir_all(root.join(".yidam/cache")).unwrap();
+    std::fs::write(root.join(".yidam/cache/x"), "x\n").unwrap();
+    the_step_helps(root, root, &[], &deleted);
+
+    std::fs::write(root.join(".git/info/exclude"), ".yidam\n").unwrap();
+    // Its files are still here, so it is not deleted, though `HEAD` has it and the index does not.
+    for commit in [false, true] {
+        git(root, &["rm", "-r", "-q", "--cached", ".yidam"]);
+        if commit {
+            git(root, &["commit", "-q", "-m", "retire: the corpus"]);
+        }
+        the_step_helps(root, root, &[], &["is not staged", "git ignores it"]);
+    }
+    std::fs::remove_dir_all(root.join(".yidam")).unwrap();
+    git(root, &["rm", "-r", "-q", "--cached", ".yidam"]);
+    std::fs::create_dir(root.join(".yidam")).unwrap();
+    each_is_refused(root, &[], &["There is no file in .yidam to stage"], 1);
+}
+
+/// The directory that `--root` names can go with its corpus (#2995).
+#[test]
+fn a_staged_run_says_that_a_corpus_below_the_top_level_is_deleted() {
+    let tmp = nested();
+    let root = tmp.path();
+    git(root, &["rm", "-r", "-q", "sub"]);
+    assert!(!root.join("sub").exists());
+    let says = ["is staged for deletion", "--worktree sub/.yidam`"];
+    each_is_refused(root, &["--root", "sub"], &says, 1);
+    git(
+        root,
+        &[
+            "restore",
+            "--source=HEAD",
+            "--staged",
+            "--worktree",
+            "sub/.yidam",
+        ],
+    );
+    let r = run(root, &["graph-check", "--staged", "--root", "sub"]);
+    assert_eq!(r.code, 0, "{}{}", r.stdout, r.stderr);
+}
+
+/// A link whose end is here and not in the index stays in the commit, so what it leads to is what has
+/// to be staged. The gates passed on a `.yidam/corpus` like that (#2995).
+#[cfg(unix)]
+#[test]
+fn a_staged_run_says_to_stage_what_the_corpus_link_leads_to() {
+    for (link, text) in [(".yidam", "kb/held"), (".yidam/corpus", "../kb/held")] {
+        let tmp = clean();
+        let root = tmp.path();
+        let held = root.join("kb/held");
+        std::fs::create_dir(root.join("kb")).unwrap();
+        let link_at = root.join(link);
+        std::fs::rename(&link_at, &held).unwrap();
+        relink(text, &link_at);
+        git(root, &["rm", "-r", "-q", "--cached", ".yidam"]);
+        git(root, &["add", ".yidam"]);
+        let what = format!("is not staged whole: {link} is a link to kb/held, and the index");
+        the_step_helps(root, root, &[], &[&what, "`git add kb/held`"]);
+        git(root, &["rm", "-r", "-q", "--cached", "kb"]);
+        std::fs::write(root.join(".git/info/exclude"), "kb/\n").unwrap();
+        the_step_helps(root, root, &[], &[&what, "`git add -f kb/held`"]);
+        git(root, &["rm", "-r", "-q", "--cached", "kb"]);
+        common::git::init(&root.join("kb"), "fixture@yidam.test", "Fixture");
+        let other = "kb/held is in another git repository";
+        each_is_refused(root, &[], &[&what, other], 1);
+    }
+}
+
+/// Two names in a submodule that differ in case are one file on some disks, and git then fails with
+/// nothing missing. The corpus beside them was refused (#2995).
+#[test]
+fn a_staged_run_reads_a_submodule_with_two_names_that_differ_in_case() {
+    let (tmp, _origin) = with_a_submodule_at(".yidam");
+    let root = tmp.path();
+    let held = root.join(".yidam");
+    for name in ["docs/Read", "docs/read"] {
+        let text = tmp.path().join(".git/text");
+        std::fs::write(&text, name).unwrap();
+        let blob = common::git::out(&held, &["hash-object", "-w", text.to_str().unwrap()]);
+        let file = format!("100644,{blob},{name}");
+        git(&held, &["update-index", "--add", "--cacheinfo", &file]);
+    }
+    git(&held, &["commit", "-q", "-m", "observe: two names"]);
+    git(root, &["add", ".yidam"]);
+    let r = run(root, &["graph-check", "--staged"]);
+    assert_eq!(r.code, 0, "{}{}", r.stdout, r.stderr);
+    assert_eq!(r.stderr, "");
+}
+
+/// git does not check a submodule out again where its `.git` leads nowhere, so the refusal says to
+/// move it first (#2995).
+#[test]
+fn a_staged_run_says_to_move_a_submodule_whose_git_file_leads_nowhere() {
+    let (tmp, origin) = with_a_submodule_at(".yidam");
+    let root = tmp.path();
+    let held = root.join(".yidam");
+    std::fs::write(held.join(".git"), "gitdir: ../nowhere\n").unwrap();
+    let says = [
+        UNREAD_CORPUS,
+        "The .git in .yidam leads nowhere. Move .yidam out",
+    ];
+    each_is_refused(root, &[], &says, 1);
+    std::fs::rename(&held, origin.path().join("aside")).unwrap();
+    let update = ["submodule", "--quiet", "update", "--init", ".yidam"];
+    git(
+        root,
+        &[&["-c", "protocol.file.allow=always"], &update[..]].concat(),
+    );
+    let r = run(root, &["graph-check", "--staged"]);
+    assert_eq!(r.code, 0, "{}{}", r.stdout, r.stderr);
+}
+
+/// What is said of a corpus with a link that leads out of the commit.
+#[cfg(unix)]
+const LEADS_OUT: &str = "is not all in the commit, for a link leads out of it:";
+
+/// Make `link` a link that holds `text`, in the place of what is there.
+#[cfg(unix)]
+fn relink(text: impl AsRef<Path>, link: &Path) {
+    if link.symlink_metadata().is_ok_and(|m| m.is_dir()) {
+        std::fs::remove_dir_all(link).unwrap();
+    } else {
+        let _ = std::fs::remove_file(link);
+    }
+    std::os::unix::fs::symlink(text, link).unwrap();
+}
+
+/// Put `root` back as `HEAD` has it.
+#[cfg(unix)]
+fn put_back(root: &Path) {
+    git(root, &["reset", "-q", "--hard"]);
+    git(root, &["clean", "-q", "-f", "-d"]);
+}
+
+/// No gate reads through a link of the corpus that leads out of the commit, whatever it leads to
+/// and however it is written. Each is refused, and the link and its end are named (#2985).
+#[cfg(unix)]
+#[test]
+fn a_staged_run_is_refused_where_a_link_in_the_corpus_leads_out() {
+    let tmp = clean();
+    let root = &tmp.path().canonicalize().unwrap();
+    let away = tempfile::tempdir_in(root.parent().unwrap()).unwrap();
+    let away = &away.path().canonicalize().unwrap();
+    copy_fixture(away);
+    let corpus = away.join(".yidam/corpus");
+    let beside = Path::new("../..").join(away.file_name().unwrap());
+    let refuses = |links: &[(&str, &Path)], says: &[&str]| {
+        for (link, text) in links {
+            relink(text, &root.join(link));
+        }
+        git(root, &["add", "-A"]);
+        each_is_refused(root, &[], &[&[LEADS_OUT], says].concat(), 1);
+        put_back(root);
+    };
+    let at = |link: &str, to: &Path| format!("\n    {link} leads to {}", to.display());
+
+    // A directory and one file, by an absolute link and by a relative one.
+    let baseline = ".yidam/lint-baseline.yml";
+    for (link, to) in [
+        (".yidam/corpus", ".yidam/corpus"),
+        (baseline, "docs/plan.md"),
+    ] {
+        let there = away.join(to);
+        std::fs::create_dir_all(there.parent().unwrap()).unwrap();
+        refuses(&[(link, &there)], &[&at(link, &there)]);
+        refuses(&[(link, &beside.join(to))], &[&at(link, &there)]);
+    }
+    // From the scratch tree, which is deeper, this leads back into the working tree.
+    let over = root.parent().unwrap().parent().unwrap().join("docs");
+    let text = Path::new("../../../docs");
+    refuses(&[(".yidam/corpus", text)], &[&at(".yidam/corpus", &over)]);
+    // Through another link, and in a directory that a link of the corpus leads to.
+    let through = at(".yidam/corpus", &corpus) + ", through hop";
+    let links = [(".yidam/corpus", Path::new("../hop")), ("hop", &corpus)];
+    refuses(&links, &[&through]);
+    std::fs::create_dir(root.join("kb")).unwrap();
+    let links = [(".yidam/corpus", Path::new("../kb")), ("kb/gauge", &corpus)];
+    refuses(&links, &[&at("kb/gauge", &corpus)]);
+    // It leads out whether or not something is there, and git's own directory is no part of it.
+    let nowhere = Path::new("/nowhere/at/all");
+    refuses(&[(".yidam/old", nowhere)], &[&at(".yidam/old", nowhere)]);
+    let head = Path::new("../.git/HEAD");
+    let to = at(".yidam/old", &root.join(".git/HEAD"));
+    refuses(&[(".yidam/old", head)], &[&to]);
+}
+
+/// Each step that the refusal names makes the gates run (#2985).
+#[cfg(unix)]
+#[test]
+fn a_link_out_of_the_commit_is_put_right_by_the_step_that_is_named() {
+    let tmp = clean();
+    let root = &tmp.path().canonicalize().unwrap();
+    let (link, kb) = (root.join(".yidam/corpus"), root.join("kb"));
+    let passes = || {
+        for gate in GATES {
+            let r = run(root, &staged(gate));
+            assert_eq!(r.code, 0, "{gate:?}: {}{}", r.stdout, r.stderr);
+        }
+    };
+    // An absolute link into this working tree reads what is not staged.
+    std::fs::rename(&link, &kb).unwrap();
+    relink(&kb, &link);
+    git(root, &["add", "-A"]);
+    std::fs::write(kb.join("concept/extra.yml"), BROKEN).unwrap();
+    let step = "Write .yidam/corpus as a link to ../kb, and stage it";
+    each_is_refused(root, &[], &[LEADS_OUT, step], 1);
+    relink("../kb", &link);
+    git(root, &["add", ".yidam/corpus"]);
+    passes();
+    // Through a second link that stays in the commit, and with the unstaged break still there.
+    relink("../hop", &link);
+    relink("kb", &root.join("hop"));
+    git(root, &["add", ".yidam/corpus", "hop"]);
+    passes();
+
+    put_back(root);
+    let away = tempfile::tempdir().unwrap();
+    let moved = away.path().join("plan.yml");
+    let baseline = root.join(".yidam/lint-baseline.yml");
+    std::fs::rename(&baseline, &moved).unwrap();
+    relink(&moved, &baseline);
+    git(root, &["add", "-A"]);
+    let step = "Put a copy of what a link leads to in its place and stage that";
+    each_is_refused(root, &[], &[LEADS_OUT, step], 1);
+    std::fs::remove_file(&baseline).unwrap();
+    std::fs::copy(&moved, &baseline).unwrap();
+    git(root, &["add", "-A"]);
+    passes();
+}
+
+/// A link that leads out of the commit from beside the corpus is left out of what a gate reads.
+/// That stops the run where a block reads it, and is a warning elsewhere (#2985).
+#[cfg(unix)]
+#[test]
+fn a_staged_run_reads_nothing_through_a_link_beside_the_corpus() {
+    let tmp = clean();
+    let root = &tmp.path().canonicalize().unwrap();
+    let away = tempfile::tempdir().unwrap();
+    let away = &away.path().canonicalize().unwrap();
+    let said = |link: &str, to: &Path| format!("the link at {link} to {}", to.display());
+
+    // A block that is stale where the link leads. The commit holds no block.
+    let readme = away.join("README.md");
+    let text = std::fs::read_to_string(root.join("README.md")).unwrap();
+    std::fs::write(&readme, text.replace("nodes", "knots")).unwrap();
+    relink(&readme, &root.join("README.md"));
+    git(root, &["add", "-A"]);
+    assert_eq!(run(root, CHECK).code, 1);
+    let warning = format!("warning: {} leads out", said("README.md", &readme));
+    for gate in GATES {
+        let r = run(root, &staged(gate));
+        assert_eq!(r.code, 0, "{gate:?}: {}{}", r.stdout, r.stderr);
+        assert!(r.stderr.contains(&warning), "{gate:?}: {}", r.stderr);
+        assert!(!r.stderr.contains("yidam-staged"), "{}", r.stderr);
+    }
+    put_back(root);
+
+    // A prose link is good where the file is here, and a clone has no such file.
+    std::fs::write(away.join("plan.md"), "# Plan\n").unwrap();
+    relink(away, &root.join("notes"));
+    let low_flow = root.join(".yidam/catalog/stage-discharge.md");
+    let text = std::fs::read_to_string(&low_flow).unwrap();
+    std::fs::write(&low_flow, text + "\nSee [the plan](../../notes/plan.md).\n").unwrap();
+    git(root, &["add", "-A"]);
+    assert_eq!(run(root, &["lint"]).code, 0);
+    let r = run(root, &["lint", "--staged"]);
+    assert_eq!(r.code, 1, "{}{}", r.stdout, r.stderr);
+    assert!(r.stdout.contains("notes/plan.md"), "{}", r.stdout);
+    assert!(r.stderr.contains(&said("notes", away)), "{}", r.stderr);
+    put_back(root);
+
+    // A crate behind a link to its directory, and behind one to its manifest.
+    write_crate(away, "First");
+    std::fs::create_dir_all(root.join(HELD)).unwrap();
+    let (held, manifest) = (root.join(HELD), away.join("Cargo.toml"));
+    for (link, to) in [(&held, away), (&held.join("Cargo.toml"), &manifest)] {
+        if link != &held {
+            std::fs::remove_file(&held).unwrap();
+            std::fs::create_dir(&held).unwrap();
+        }
+        relink(to, link);
+        stage_an_empty_block(root);
+        assert_eq!(run(root, &["regen"]).code, 0);
+        git(root, &["add", "-A"]);
+        let r = checks(root, 0, 2);
+        let named = said(link.strip_prefix(root).unwrap().to_str().unwrap(), to);
+        let read = format!("{named}, read by the `crates-index` block in crates/README.md");
+        assert!(r.stderr.contains(&read), "{}", r.stderr);
+        for gate in [
+            &["lint"][..],
+            &["graph-check"],
+            &["regen", "status", "--check"],
+        ] {
+            let r = run(root, &staged(gate));
+            assert_eq!(r.code, 0, "{gate:?}: {}{}", r.stdout, r.stderr);
+            assert!(r.stderr.contains(&named), "{gate:?}: {}", r.stderr);
+        }
+    }
+    put_back(root);
+
+    // Nothing is read through one that leads nowhere, by either form.
+    relink("/nowhere/at/all", &root.join("notes"));
+    git(root, &["add", "-A"]);
+    assert_eq!(run(root, &staged(CHECK)).stderr, "");
+}
+
+/// The links of a submodule are the corpus's too, once its files are written out (#2985).
+#[cfg(unix)]
+#[test]
+fn a_staged_run_is_refused_where_a_link_in_a_submodule_leads_out() {
+    let (tmp, _origin) = with_a_submodule_at(".yidam");
+    let root = tmp.path();
+    let held = root.join(".yidam");
+    let away = tempfile::tempdir().unwrap();
+    let away = away.path().canonicalize().unwrap().join("old.md");
+    std::fs::write(&away, "old\n").unwrap();
+    relink(&away, &held.join("old.md"));
+    git(&held, &["add", "-A"]);
+    git(&held, &["commit", "-q", "-m", "observe: a link"]);
+    git(root, &["add", ".yidam"]);
+    let named = format!(".yidam/old.md leads to {}", away.display());
+    each_is_refused(root, &[], &[LEADS_OUT, &named], 1);
+    // One that leaves the submodule and stays in the commit is read.
+    relink("../docs", &held.join("old.md"));
+    git(&held, &["commit", "-q", "-a", "-m", "refine: the link"]);
+    git(root, &["add", ".yidam"]);
+    let r = run(root, &["graph-check", "--staged"]);
+    assert_eq!(r.code, 0, "{}{}", r.stdout, r.stderr);
+}
+
+/// The refusal stops a commit from a hook, which git runs with its own index and directory set. No
+/// scratch tree and no index copy is left (#2985).
+#[cfg(unix)]
+#[test]
+fn a_hook_refuses_a_commit_with_a_link_that_leads_out() {
+    use std::os::unix::fs::PermissionsExt;
+    let tmp = clean();
+    let root = tmp.path();
+    let hook = root.join(".git/hooks/pre-commit");
+    std::fs::create_dir_all(hook.parent().unwrap()).unwrap();
+    let yidam = env!("CARGO_BIN_EXE_yidam");
+    std::fs::write(
+        &hook,
+        format!("#!/bin/sh\n'{yidam}' graph-check --staged\n"),
+    )
+    .unwrap();
+    std::fs::set_permissions(&hook, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let away = tempfile::tempdir().unwrap();
+    let corpus = root.join(".yidam/corpus");
+    std::fs::rename(&corpus, away.path().join("corpus")).unwrap();
+    relink(away.path().join("corpus"), &corpus);
+    git(root, &["add", "-A"]);
+    let refused = hooked(root, &["commit", "-q", "-m", "observe: a link"]);
+    assert!(!refused.status.success());
+    let said = String::from_utf8_lossy(&refused.stderr);
+    assert!(said.contains(LEADS_OUT), "{said}");
+    assert!(!said.contains("yidam-staged"), "{said}");
+    assert_eq!(worktrees(root), 1);
+    let left = std::fs::read_dir(root.join(".git")).unwrap();
+    let names = left.map(|e| e.unwrap().file_name().into_string().unwrap());
+    let left: Vec<_> = names.filter(|n| n.starts_with("yidam-")).collect();
+    assert!(left.is_empty(), "{left:?}");
+}
+
+/// Git writes a link as a plain file where `core.symlinks` is off, which is the default on
+/// Windows. Nothing is behind that, so the gate runs (#2985).
+#[test]
+fn journey_smoke_a_link_that_git_writes_as_a_file_leads_nowhere() {
+    let tmp = clean();
+    let root = tmp.path();
+    git(root, &["config", "core.symlinks", "false"]);
+    let away = tempfile::tempdir().unwrap();
+    let text = away.path().join("text");
+    std::fs::write(&text, "../../elsewhere").unwrap();
+    let blob = common::git::out(root, &["hash-object", "-w", text.to_str().unwrap()]);
+    let link = format!("120000,{blob},.yidam/old");
+    git(root, &["update-index", "--add", "--cacheinfo", &link]);
+    let r = run(root, &["graph-check", "--staged"]);
+    assert_eq!(r.code, 0, "{}{}", r.stdout, r.stderr);
 }
 
 /// The refusal of a repository with no corpus, with one above its scratch tree.
@@ -1184,25 +1601,93 @@ fn a_staged_run_is_refused_where_part_of_the_corpus_is_missing() {
     each_is_refused(root, &[], &says, 1);
 }
 
-/// A submodule under `.yidam` that does not hold the whole corpus is answered for as any other is:
-/// refused where a block reads it, and warned of elsewhere (#2995).
+/// A submodule under `.yidam` that could not be read stops each gate that reads what it would hold,
+/// and is a warning to the others (#2995, #2974).
 #[test]
-fn a_staged_run_judges_a_missing_submodule_beside_the_corpus_as_any_other() {
-    for (path, read) in [(".yidam/vendor/lib", false), (".yidam/corpus/inner", true)] {
-        let tmp = clean();
-        let root = tmp.path();
+fn a_staged_run_judges_a_missing_submodule_by_what_the_gate_reads() {
+    let tmp = clean();
+    let root = tmp.path();
+    for (path, readers) in [
+        (".yidam/corpus/inner", &["graph-check", "lint", "regen"][..]),
+        // No generator reads the catalog below its own directory.
+        (".yidam/catalog/inner", &["lint"]),
+        (".yidam/decisions/inner", &["lint"]),
+        (".yidam/vendor/lib", &[]),
+    ] {
         stage_link(root, ABSENT, path);
         for gate in GATES {
             let r = run(root, &staged(gate));
-            let (code, said) = match read && gate[0] == "regen" {
-                true => (2, format!("{path} at 11111111, read by the `status` block")),
-                false => (0, format!("{WARNED}{path} could be read")),
+            let (code, said) = match (readers.contains(&gate[0]), gate[0]) {
+                (true, "regen") => (2, format!("{path} at 11111111, read by the `status` block")),
+                (true, name) => (2, format!("{path} at 11111111, read by `yidam {name}`")),
+                (false, _) => (0, format!("{WARNED}{path} could be read")),
             };
-            assert_eq!(r.code, code, "{gate:?}: {}{}", r.stdout, r.stderr);
+            assert_eq!(r.code, code, "{gate:?}, {path}: {}{}", r.stdout, r.stderr);
             assert!(r.stderr.contains(&said), "{gate:?}: {}", r.stderr);
             assert!(!r.stderr.contains(UNREAD_CORPUS), "{}", r.stderr);
         }
+        git(root, &["rm", "-q", "--cached", path]);
     }
+}
+
+/// A part of the corpus that a link puts in a submodule is missing where the submodule is (#2974).
+#[cfg(unix)]
+#[test]
+fn a_staged_run_follows_a_corpus_link_into_a_missing_submodule() {
+    let (tmp, _origin) = with_a_submodule_at(".yidam/catalog");
+    let root = tmp.path();
+    git(root, &["mv", ".yidam/catalog", "kb"]);
+    relink("../kb", &root.join(".yidam/catalog"));
+    git(root, &["add", "-A"]);
+    for gate in GATES {
+        let r = run(root, &staged(gate));
+        assert_eq!(r.code, 0, "{gate:?}: {}{}", r.stdout, r.stderr);
+    }
+    stage_link(root, ABSENT, "kb");
+    for (gate, code) in GATES.iter().zip([0, 2, 2]) {
+        let r = run(root, &staged(gate));
+        assert_eq!(r.code, code, "{gate:?}: {}{}", r.stdout, r.stderr);
+        assert!(r.stderr.contains("the submodule at kb"), "{}", r.stderr);
+    }
+}
+
+/// `count` reads the instances and not the computed files, so a submodule of those that is missing
+/// does not stop a commit. `signal` reads them (#2974).
+#[test]
+fn a_staged_run_passes_where_only_computed_files_are_missing() {
+    let tmp = clean();
+    let root = tmp.path();
+    let block = "There are <!-- REGEN: yidam count concept -->0<!-- /REGEN --> concepts.\n";
+    std::fs::write(root.join("NOTES.md"), block).unwrap();
+    git(root, &["add", "-A"]);
+    assert_eq!(run(root, &["regen"]).code, 0);
+    let written = std::fs::read_to_string(root.join("NOTES.md")).unwrap();
+    assert!(written.contains("-->3<!--"), "{written}");
+    git(root, &["add", "-A"]);
+    stage_link(root, ABSENT, ".yidam/computed");
+    let r = checks(root, 0, 0);
+    let warned = format!("{WARNED}.yidam/computed ");
+    assert!(r.stderr.contains(&warned), "{}", r.stderr);
+}
+
+/// What a submodule's `.gitattributes` does to a file is the commit's to say. One that is not
+/// committed there ran its filter over the staged copy (#2974).
+#[test]
+fn a_staged_run_reads_no_uncommitted_attributes_in_a_submodule() {
+    let (tmp, _origin) = with_a_crate_in_a_submodule();
+    let root = tmp.path();
+    let held = root.join(HELD);
+    git(
+        &held,
+        &["config", "filter.up.smudge", "sed s/First/Filtered/"],
+    );
+    std::fs::write(held.join(".gitattributes"), "*.toml filter=up\n").unwrap();
+    checks(root, 0, 0);
+    // A committed one is what any checkout of the commit would apply.
+    git(&held, &["add", ".gitattributes"]);
+    git(&held, &["commit", "-q", "-m", "scaffold: attributes"]);
+    git(root, &["add", HELD]);
+    checks(root, 0, 1);
 }
 
 /// A submodule inside another is never read for a staged run, so a step that checks it out would

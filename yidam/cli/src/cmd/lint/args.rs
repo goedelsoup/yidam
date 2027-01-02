@@ -63,6 +63,11 @@ pub(crate) enum Plan {
     Here,
 }
 
+/// The directories of `.yidam/` whose records the checks read. A staged run does not pass where a
+/// submodule in one could not be read (#2974). Elsewhere, a file is missed where it is cited, and a
+/// check says so.
+const READS: &[&str] = &["corpus", "catalog", "decisions", "sangha", "skills"];
+
 impl LintArgs {
     /// The plan these flags select. `--staged` is decided first, whatever else is set: the
     /// rerun carries the other flags to the child, which decides again without it.
@@ -99,7 +104,10 @@ impl LintArgs {
                     self.root.as_deref(),
                     std::env::args_os().skip(1).collect(),
                     &crate::env::Env::process(),
-                    &|_, _| vec![],
+                    &|_, unread| match unread.in_corpus(READS) {
+                        true => vec!["`yidam lint`".to_string()],
+                        false => vec![],
+                    },
                 )
             }),
             Plan::Here => lint(self.root.as_deref(), self.options()),

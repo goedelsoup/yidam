@@ -702,7 +702,7 @@ const READS: &[Reads] = &[
             dir(crate::kuten::VENDORED_DIR, 1, &["kuten.yml"]),
         ],
     ),
-    reads(super::count::NAME, None, &[CORPUS, COMPUTED]),
+    reads(super::count::NAME, None, &[CORPUS]),
     reads(super::signal::NAME, None, &[CORPUS, COMPUTED]),
 ];
 
@@ -1014,7 +1014,15 @@ pub(crate) fn fold_for(
     }
 
     let scratch = crate::staged::Scratch::checkout(root, parent)?;
-    generate_fold(scratch.path(), landing).map(Some)
+    let roots = [scratch.path().to_path_buf(), root.to_path_buf()];
+    let mut unread = Vec::new();
+    for u in scratch.unread() {
+        for block in blocks_reading(&roots, None, u) {
+            unread.push(format!("{} at {}, read by {block}", u.path, u.short()));
+        }
+    }
+    let fold = generate_fold(scratch.path(), landing)?;
+    Ok(Some(Fold { unread, ..fold }))
 }
 
 /// Whether a file a REGEN block is read in holds one at `rev`.
@@ -1218,7 +1226,11 @@ fn generate_fold(tree: &std::path::Path, landing: &[(String, Vec<u8>)]) -> Resul
         let bytes = std::fs::read(tree.join(&rel)).with_context(|| format!("reading {rel}"))?;
         files.push((rel, bytes));
     }
-    Ok(Fold { files, lines })
+    Ok(Fold {
+        files,
+        lines,
+        ..Fold::default()
+    })
 }
 
 /// What [`fold_for`] refreshed: each block file's new bytes, and one line per block in the
@@ -1227,6 +1239,8 @@ fn generate_fold(tree: &std::path::Path, landing: &[(String, Vec<u8>)]) -> Resul
 pub(crate) struct Fold {
     pub files: Vec<(String, Vec<u8>)>,
     pub lines: Vec<String>,
+    /// Each submodule that a block reads and the checkout could not hold, with the block (#2974).
+    pub unread: Vec<String>,
 }
 
 /// The generators whose blocks moved, each named once, in the order they ran.
@@ -1633,6 +1647,7 @@ mod tests {
                 commit: "1".repeat(40),
                 files: files.iter().map(|f| f.to_string()).collect(),
                 matters: true,
+                leads: None,
             };
             let row = READS.iter().find(|r| r.generator == generator).unwrap();
             row.dirs.iter().any(|d| d.wants(&unread))

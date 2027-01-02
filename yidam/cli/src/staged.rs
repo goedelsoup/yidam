@@ -52,7 +52,10 @@ pub(crate) fn rerun(
     env: &Env,
     reads: &dyn Fn(&[PathBuf; 2], &Unread) -> Vec<String>,
 ) -> Result<()> {
-    let resolved = crate::paths::resolve_root_in(root, env)?;
+    let resolved = match crate::paths::resolve_root_in(root, env) {
+        Ok(resolved) => resolved,
+        Err(none) => return Err(deleted_below(root, env).unwrap_or(none)),
+    };
     let top = toplevel(&resolved)?;
     let tree = staged_tree(&top, env)?;
     let scratch = Scratch::add(&top)?;
@@ -62,7 +65,7 @@ pub(crate) fn rerun(
         .revs([tree.as_str()])
         .run()
         .context("checking the staged tree out into the scratch worktree")?;
-    let mut unread = scratch.fill_submodules(&tree, Fetch::Never)?;
+    let Filled { mut unread, links } = scratch.fill_submodules(&tree, Fetch::Never)?;
     scratch.open_merge()?;
 
     let below = canonical(&resolved)
@@ -80,30 +83,38 @@ pub(crate) fn rerun(
     // would pass the scratch tree and read the working tree's, or another repository's (#2957).
     // A link can lead there too.
     let corpus = child_root.join(".yidam");
-    refuse_unread_corpus(&unread, &corpus, &scratch, &resolved)?;
+    let home = below.join(".yidam");
+    refuse_unread_corpus(&unread, &home, &scratch, &resolved)?;
     unread.retain(|u| u.matters);
-    let leads_away = outside(&scratch.path, &corpus);
-    if leads_away || !corpus.is_dir() {
+    let links = Links::sort(&scratch, &home, &links);
+    refuse_links(&links.corpus, &resolved, &top)?;
+    let index = hook_index(&top, env);
+    if !corpus.is_dir() {
+        if let Some(deleted) = refused_deletion(&top, &home, &resolved, index.as_deref()) {
+            return Err(deleted);
+        }
         // Where the working tree has none either, the refusal is the one it gets without
         // `--staged`, and an inferred root is said to be inferred (#2917).
         let root = crate::paths::resolve_root_noted(root, env)?;
         crate::paths::require_yidam_repo(&root)?;
-        if leads_away {
-            bail!(
-                "the corpus at {} is not in the commit: in the index, a link to it leads out of \
-                 the staged tree\n  \
-                 --staged checks what the next commit would hold. Run the gate without --staged.",
-                resolved.display()
-            );
-        }
-        bail!(
-            "the corpus at {} is not staged: the index holds no .yidam/ directory there\n  \
-             --staged checks what the next commit would hold. Run `git add .yidam` in that \
-             directory, or run the gate without --staged.",
-            resolved.display()
-        );
+        return Err(not_staged(&scratch, &home, &resolved, index.as_deref()));
     }
-    refuse_unread(&unread, &below, &scratch.path, &top, reads)?;
+    // A link to instances that are here and not in the index leaves none to check, and each gate
+    // passes on that.
+    let instances = home.join("corpus");
+    if scratch.path.join(&instances).is_symlink()
+        && !scratch.path.join(&instances).exists()
+        && top.join(&instances).exists()
+    {
+        return Err(not_staged(
+            &scratch,
+            &instances,
+            &resolved,
+            index.as_deref(),
+        ));
+    }
+    unread.extend(scratch.leave_out(&links.elsewhere)?);
+    refuse_unread(&unread, &links.within, &below, &scratch.path, &top, reads)?;
     let exe = std::env::current_exe().context("finding this yidam binary to run again")?;
     let mut cmd = Command::new(exe);
     cmd.args(forwarded(args))
@@ -144,22 +155,18 @@ pub(crate) fn rerun(
 /// Refuse the run where the corpus itself is in a submodule of `unread`. git leaves an empty
 /// directory there, and every gate passes on that (#2995).
 ///
-/// `corpus` is the `.yidam` of the scratch checkout. A submodule at its `corpus/` holds every
-/// instance, so it counts too. One anywhere else under it is left to [`refuse_unread`].
+/// `home` is the `.yidam`, from the top level. A submodule at its `corpus/` holds every instance, so
+/// it counts too. One anywhere else under it is left to [`refuse_unread`].
 fn refuse_unread_corpus(
     unread: &[Unread],
-    corpus: &Path,
+    home: &Path,
     scratch: &Scratch,
     resolved: &Path,
 ) -> Result<()> {
-    let at = canonical(&scratch.path);
-    let dirs = [corpus.to_path_buf(), corpus.join("corpus")].map(|dir| leads_to(&dir));
+    let dirs = [home.to_path_buf(), home.join("corpus")].map(|dir| scratch.leads_to(&dir));
     let held = |u: &&Unread| {
-        let within = dirs
-            .iter()
-            .filter_map(|dir| dir.strip_prefix(&at).ok())
-            .filter(|dir| dir.starts_with(&u.path));
-        let lacks = |dir: &Path| {
+        let within = dirs.iter().flatten().filter(|dir| dir.starts_with(&u.path));
+        let lacks = |dir: &PathBuf| {
             let missing = |file| Path::new(&u.path).join(file).starts_with(dir);
             u.files.is_empty() || u.files.iter().any(missing)
         };
@@ -169,17 +176,28 @@ fn refuse_unread_corpus(
         return Ok(());
     };
     let around = scratch.top.join(&u.path);
+    let path = crate::git::argument::at_top(&u.path);
+    let opens = || {
+        let git = Git::new(&around).args(["rev-parse", "--git-dir"]);
+        git.succeeded()
+    };
     let step = if around
         .parent()
         .is_some_and(|dir| in_submodule(&scratch.top, dir))
     {
         "A staged run does not read a submodule inside another. Run the gate without --staged."
             .to_string()
+    } else if around.join(".git").exists() && !opens() {
+        // git refuses to check it out again while that file is there.
+        format!(
+            "The .git in {path} leads nowhere. Move {path} out of the way, then run `git \
+             submodule update --init {path}` at the top of the repository. Or run the gate \
+             without --staged."
+        )
     } else {
         format!(
-            "Run `git submodule update --init {}` at the top of the repository, or run the gate \
-             without --staged.",
-            u.path
+            "Run `git submodule update --init {path}` at the top of the repository, or run the \
+             gate without --staged."
         )
     };
     bail!(
@@ -197,25 +215,340 @@ fn in_submodule(top: &Path, dir: &Path) -> bool {
     crate::git::toplevel(Git::new(dir)).is_some_and(|own| canonical(&own) != canonical(top))
 }
 
-/// Where `path` is, or would be, once links are followed. A link that leads nowhere is followed
-/// once, to say what it was meant to reach.
-fn leads_to(path: &Path) -> PathBuf {
-    let meant = match (path.read_link(), path.parent()) {
-        (Ok(link), Some(dir)) if !path.exists() => dir.join(link),
-        _ => path.to_path_buf(),
-    };
-    let there = meant.ancestors().find(|p| p.exists());
-    let rest = there.and_then(|p| meant.strip_prefix(p).ok());
-    match (there, rest) {
-        (Some(there), Some(rest)) => canonical(there).join(rest),
-        _ => meant,
+/// Why what is at a path is not in the index, for the step that puts it there.
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum Unstaged {
+    /// `git add` stages it.
+    Plain,
+    /// git ignores it, and `git add` refuses it without `-f`.
+    Ignored,
+    /// `HEAD` has it, and neither the index nor the working tree does. An ignored file beside where
+    /// it was does not count.
+    Deleted,
+    /// No file is there.
+    Empty,
+}
+
+impl Unstaged {
+    /// Ask git about `rel`, which is from the top level and not in the index.
+    fn of(top: &Path, rel: &str, index: Option<&Path>) -> Self {
+        let at = format!("HEAD:{rel}");
+        let known = Git::new(top).args(["rev-parse", "--verify", "--quiet"]);
+        if known.rev(&at).succeeded() {
+            let listed = Git::new(top).args(["ls-tree", "-r", "--name-only"]);
+            // A link or a submodule is one name, and git lists no tree for it.
+            let files = listed.rev(&at).nul_fields();
+            let files = files.unwrap_or_else(|_| vec![String::new()]);
+            let at = top.join(rel);
+            if !files.iter().any(|f| at.join(f).symlink_metadata().is_ok()) {
+                return Self::Deleted;
+            }
+        }
+        let lists = |ignored: &[&str]| {
+            let others = ["ls-files", "--others", "--exclude-standard", "--directory"];
+            let mut git = Git::new(top)
+                .args(others)
+                .arg("--no-empty-directory")
+                .args(ignored)
+                .paths([rel]);
+            if let Some(index) = index {
+                git = git.env("GIT_INDEX_FILE", index);
+            }
+            git.nul_fields().is_ok_and(|files| !files.is_empty())
+        };
+        if lists(&[]) {
+            Self::Plain
+        } else if lists(&["--ignored"]) {
+            Self::Ignored
+        } else {
+            Self::Empty
+        }
     }
 }
 
-/// Refuse the run where something the gate checks reads a submodule in `unread`, and warn of the
-/// others. `below` is the corpus root under the top level.
+/// The refusal of a corpus whose part at `path`, from the top level, is not in the index. Where
+/// `path` is a link, what it leads to is what has to be staged (#2995).
+fn not_staged(
+    scratch: &Scratch,
+    path: &Path,
+    resolved: &Path,
+    index: Option<&Path>,
+) -> anyhow::Error {
+    let top = &scratch.top;
+    let to = scratch.leads_to(path).unwrap_or_else(|| path.to_path_buf());
+    let (what, dir, place) = if to == path {
+        (
+            "is not staged: the index holds no .yidam/ directory there".to_string(),
+            ".yidam".to_string(),
+            "in that directory",
+        )
+    } else {
+        let (link, to) = (crate::paths::slash(path), crate::paths::slash(&to));
+        (
+            format!(
+                "is not staged whole: {link} is a link to {to}, and the index holds nothing there"
+            ),
+            crate::git::argument::at_top(&to),
+            "at the top of the repository",
+        )
+    };
+    if let Some(deleted) = refused_deletion(top, &to, resolved, index) {
+        return deleted;
+    }
+    let step = match Unstaged::of(top, &crate::paths::slash(&to), index) {
+        // git stages nothing of another repository, with `-f` or without, and can say nothing.
+        _ if in_submodule(top, &top.join(&to)) => format!(
+            "{dir} is in another git repository. Add that one as a submodule, or run the gate \
+             without --staged."
+        ),
+        Unstaged::Ignored => format!(
+            "git ignores it, so -f is needed. Run `git add -f {dir}` {place}, or run the gate \
+             without --staged."
+        ),
+        Unstaged::Empty => {
+            format!("There is no file in {dir} to stage. Run the gate without --staged.")
+        }
+        Unstaged::Plain | Unstaged::Deleted => {
+            format!("Run `git add {dir}` {place}, or run the gate without --staged.")
+        }
+    };
+    anyhow::anyhow!(
+        "the corpus at {} {what}\n  \
+         --staged checks what the next commit would hold. {step}",
+        resolved.display()
+    )
+}
+
+/// The refusal where the commit about to be made deletes the corpus at `path`, from the top level,
+/// or `None` where it does not. `git add` has nothing to stage there, and `yidam init` writes
+/// another corpus (#2995).
+fn refused_deletion(
+    top: &Path,
+    path: &Path,
+    resolved: &Path,
+    index: Option<&Path>,
+) -> Option<anyhow::Error> {
+    let rel = crate::paths::slash(path);
+    if Unstaged::of(top, &rel, index) != Unstaged::Deleted {
+        return None;
+    }
+    Some(anyhow::anyhow!(
+        "the corpus at {} is staged for deletion: HEAD holds {rel}, and neither the index nor the \
+         working tree does\n  \
+         To keep it, run `git restore --source=HEAD --staged --worktree {}` at the top of the \
+         repository. A commit that deletes it leaves no corpus to check, so make that one with \
+         `git commit --no-verify`.",
+        resolved.display(),
+        crate::git::argument::at_top(&rel)
+    ))
+}
+
+/// [`refused_deletion`] for a root that was named and holds no corpus now. A deletion can take the
+/// directory with it.
+fn deleted_below(root: Option<&Path>, env: &Env) -> Option<anyhow::Error> {
+    let named = root
+        .map(Path::to_path_buf)
+        .or_else(|| env.path(&env::ROOT))?;
+    let named = crate::paths::named_root(&named);
+    let there = named.ancestors().find(|dir| dir.is_dir())?;
+    let top = toplevel(there).ok()?;
+    let below = canonical(there).strip_prefix(&top).ok()?.to_path_buf();
+    let home = below.join(named.strip_prefix(there).ok()?).join(".yidam");
+    refused_deletion(&top, &home, &named, hook_index(&top, env).as_deref())
+}
+
+/// A link of the staged tree that leads out of it, by itself or through others.
+#[derive(Debug, Clone, PartialEq)]
+struct Exit {
+    /// The link, from the top level.
+    link: PathBuf,
+    /// The link that leaves, which is `link` itself or one it leads through.
+    by: PathBuf,
+    /// Where it leads from the repository. The scratch tree is elsewhere, so a relative link that
+    /// climbs out leads to another place from there.
+    to: PathBuf,
+}
+
+/// Where a path of the staged tree leads once its links are followed.
+#[derive(Debug, PartialEq)]
+enum Leads {
+    /// To this path from the top level, whether or not anything is there.
+    Within(PathBuf),
+    Out(Exit),
+}
+
+/// Follow `path`, from the top level, through the links in `root`, a checkout of a tree of `top`.
+///
+/// By the text of each link, and not by what is on this disk. A link out of the commit is one
+/// whether or not it leads to something here. `.git` is no part of a commit. Where git writes a
+/// link as a plain file, as it does on Windows by default, no gate follows it and nor does this.
+fn follow(root: &Path, top: &Path, path: &Path) -> Leads {
+    use std::path::Component;
+    let parts = |p: &Path| -> Vec<OsString> {
+        let named = p.components().filter(|c| *c != Component::CurDir);
+        named.map(|c| c.as_os_str().to_owned()).rev().collect()
+    };
+    let out = |by: &Path, to: PathBuf| {
+        Leads::Out(Exit {
+            link: path.to_path_buf(),
+            by: by.to_path_buf(),
+            to: crate::corpus::normalize(&to),
+        })
+    };
+    let (mut at, mut by) = (PathBuf::new(), path.to_path_buf());
+    let mut rest = parts(path);
+    let mut hops = 0;
+    while let Some(part) = rest.pop() {
+        let ahead = || rest.iter().rev().collect::<PathBuf>();
+        if part == ".." {
+            if !at.pop() {
+                return out(&by, top.join("..").join(ahead()));
+            }
+            continue;
+        }
+        at.push(&part);
+        if at == Path::new(".git") {
+            return out(&by, top.join(".git").join(ahead()));
+        }
+        let Ok(text) = root.join(&at).read_link() else {
+            continue;
+        };
+        hops += 1;
+        // As the system gives up on a loop. It leads nowhere, and nothing is read through it.
+        if hops > 40 {
+            break;
+        }
+        by = at.clone();
+        if text.has_root() || text.is_absolute() {
+            return out(&by, text.join(ahead()));
+        }
+        at.pop();
+        rest.extend(parts(&text));
+    }
+    Leads::Within(at)
+}
+
+/// The links of a staged tree that matter to a gate (#2985).
+#[derive(Debug, Default)]
+struct Links {
+    /// Each corpus link that stays in the commit, and where it leads.
+    within: Vec<(PathBuf, PathBuf)>,
+    /// The corpus links that lead out. The corpus is `.yidam`, and whatever a link in it leads to.
+    corpus: Vec<Exit>,
+    /// Every other link that leads out.
+    elsewhere: Vec<Exit>,
+}
+
+impl Links {
+    /// Sort `links`, each from the top level, for the corpus whose `.yidam` is at `corpus`.
+    fn sort(scratch: &Scratch, corpus: &Path, links: &[String]) -> Self {
+        let follow = |path: &Path| follow(&scratch.path, &scratch.top, path);
+        let mut sorted = Self::default();
+        let mut left: Vec<&Path> = links.iter().map(Path::new).collect();
+        left.retain(|link| *link != corpus);
+        // `.yidam` is followed whether or not it is a link, since a directory above it can be one.
+        let mut held = vec![corpus];
+        let mut areas = vec![corpus.to_path_buf()];
+        let mut next = 0;
+        while let Some(area) = areas.get(next).cloned() {
+            next += 1;
+            let (inside, outside): (Vec<_>, Vec<_>) =
+                left.into_iter().partition(|link| link.starts_with(&area));
+            left = outside;
+            held.extend(inside);
+            for link in held.drain(..) {
+                match follow(link) {
+                    Leads::Out(exit) => sorted.corpus.push(exit),
+                    Leads::Within(to) => {
+                        if !areas.iter().any(|area| to.starts_with(area)) {
+                            areas.push(to.clone());
+                        }
+                        sorted.within.push((link.to_path_buf(), to));
+                    }
+                }
+            }
+        }
+        let others = left.into_iter().map(follow);
+        sorted.elsewhere = others
+            .filter_map(|leads| match leads {
+                Leads::Out(exit) => Some(exit),
+                Leads::Within(_) => None,
+            })
+            .collect();
+        sorted
+    }
+}
+
+/// Refuse the run where `links` of the corpus lead out of the commit. What is behind one is not
+/// what the commit holds, and no commit says when it changes (#2985).
+fn refuse_links(links: &[Exit], resolved: &Path, top: &Path) -> Result<()> {
+    use std::fmt::Write as _;
+    const NAMED: usize = 10;
+    if links.is_empty() {
+        return Ok(());
+    }
+    let (mut named, mut copy) = (String::new(), links.len() > NAMED);
+    for exit in links.iter().take(NAMED) {
+        let (link, by) = (
+            crate::paths::slash(&exit.link),
+            crate::paths::slash(&exit.by),
+        );
+        let _ = write!(named, "\n    {link} leads to {}", exit.to.display());
+        if link != by {
+            let _ = write!(named, ", through {by}");
+        }
+        match exit.relative(top) {
+            Some(text) => {
+                let _ = write!(
+                    named,
+                    "\n      That is in the working tree. Write {by} as a link to {text}, and \
+                     stage it with what it leads to."
+                );
+            }
+            None => copy = true,
+        }
+    }
+    if let Some(more) = links.len().checked_sub(NAMED).filter(|n| *n > 0) {
+        let _ = write!(named, "\n    and {more} more");
+    }
+    let step = match copy {
+        true => {
+            "Put a copy of what a link leads to in its place and stage that, or run the gate \
+             without --staged."
+        }
+        false => "Or run the gate without --staged.",
+    };
+    bail!(
+        "the corpus at {} is not all in the commit, for a link leads out of it:{named}\n  \
+         --staged checks what the next commit would hold, and that is the link alone. {step}",
+        resolved.display(),
+    )
+}
+
+impl Exit {
+    /// The text of a relative link that leads where this one does, where that is a path of `top`
+    /// that a commit can hold.
+    fn relative(&self, top: &Path) -> Option<String> {
+        let to = canonical(&self.to);
+        let to = to.strip_prefix(top).ok()?;
+        let dir = self.by.parent()?;
+        if to.as_os_str().is_empty() || to.starts_with(".git") {
+            return None;
+        }
+        let shared = dir.components().zip(to.components());
+        let shared = shared.take_while(|(a, b)| a == b).count();
+        let up = dir.components().skip(shared).map(|_| "..");
+        let text = up.map(PathBuf::from).collect::<PathBuf>();
+        let text = text.join(to.components().skip(shared).collect::<PathBuf>());
+        Some(crate::paths::slash(&text))
+    }
+}
+
+/// Refuse the run where something the gate checks reads what is in `unread`, and warn of the
+/// others. `below` is the corpus root under the top level, and `within` the links of the corpus.
 fn refuse_unread(
     unread: &[Unread],
+    within: &[(PathBuf, PathBuf)],
     below: &Path,
     scratch: &Path,
     top: &Path,
@@ -223,37 +556,58 @@ fn refuse_unread(
 ) -> Result<()> {
     let roots = [scratch.join(below), top.join(below)];
     let mut refused = String::new();
+    let (mut submodule, mut link) = (false, false);
     for u in unread {
-        let commit = u.short();
-        let readers = match u.under(below) {
-            Some(here) => reads(&roots, &here),
-            None => vec![],
+        // A gate names what it reads from the corpus root, and a link there can lead to `u`.
+        let linked = within.iter().filter_map(|(link, to)| u.behind(link, to));
+        let mut readers: Vec<String> = [u.clone()]
+            .into_iter()
+            .chain(linked)
+            .filter_map(|u| u.under(below))
+            .flat_map(|u| reads(&roots, &u))
+            .collect();
+        readers.sort_unstable();
+        readers.dedup();
+        let (path, commit) = (&u.path, u.short());
+        let what = match &u.leads {
+            None => format!("the submodule at {path} at {commit}"),
+            Some(to) => format!("the link at {path} to {}", to.display()),
         };
-        if readers.is_empty() {
+        if !readers.is_empty() {
+            link |= u.leads.is_some();
+            submodule |= u.leads.is_none();
+        } else if u.leads.is_some() {
             crate::stderr::log_line!(
-                "warning: not every file of the submodule at {} could be read at {commit}, the \
-                 commit in the index. The gate ran without the rest.",
-                u.path
+                "warning: {what} leads out of the commit. The gate ran without what is there."
+            );
+        } else {
+            crate::stderr::log_line!(
+                "warning: not every file of the submodule at {path} could be read at {commit}, \
+                 the commit in the index. The gate ran without the rest."
             );
         }
         for reader in readers {
             use std::fmt::Write as _;
-            let _ = write!(
-                refused,
-                "\n  the submodule at {} at {commit}, read by {reader}",
-                u.path
-            );
+            let _ = write!(refused, "\n  {what}, read by {reader}");
         }
     }
     if refused.is_empty() {
         return Ok(());
     }
-    bail!(
-        "a REGEN block reads a submodule that could not be read whole at the commit in the \
-         index:{refused}\n\
-         Check the submodule out whole at that commit, or stage a commit that is here. Then run \
-         this again. Nothing is fetched for a staged run."
-    )
+    let mut steps = String::new();
+    if submodule {
+        steps.push_str(
+            "\nCheck the submodule out whole at the commit in the index, or stage a commit that is \
+             here. Then run this again. Nothing is fetched for a staged run.",
+        );
+    }
+    if link {
+        steps.push_str(
+            "\nThe commit holds a link alone. Put a copy of what it leads to in its place and \
+             stage that, or run the gate without --staged.",
+        );
+    }
+    bail!("a staged run could not read all that the gate reads:{refused}{steps}")
 }
 
 /// The invocation, less `--staged` and any `--root` with its value.
@@ -438,7 +792,8 @@ fn git_dir(top: &Path) -> Result<PathBuf> {
     Ok(PathBuf::from(dir.trim()))
 }
 
-/// A submodule that a scratch checkout does not hold whole, though it may be read here.
+/// A submodule that a scratch checkout does not hold whole, though it may be read here. Or a link
+/// that leads out of the commit, and what is behind it.
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct Unread {
     /// Where it is, from the top level with `/` between.
@@ -446,15 +801,18 @@ pub(crate) struct Unread {
     /// The commit that was asked for.
     pub commit: String,
     /// The files that are missing, from the submodule's own top level. Empty where all of it is.
+    /// An empty name is `path` itself, for a link to one file.
     pub files: Vec<String>,
     /// Whether the commit about to be made can be judged differently without it, as [`matters`]
     /// answers. The corpus itself is refused either way (#2995).
     pub matters: bool,
+    /// Where it leads, for a link. It has no commit.
+    pub leads: Option<PathBuf>,
 }
 
 impl Unread {
     /// The commit, as it is named to a person.
-    fn short(&self) -> &str {
+    pub(crate) fn short(&self) -> &str {
         &self.commit[..self.commit.len().min(8)]
     }
 
@@ -464,7 +822,43 @@ impl Unread {
             commit: commit.to_string(),
             files: vec![],
             matters: true,
+            leads: None,
         }
+    }
+
+    /// What of it a link at `link` that leads to `to` leads to, named from the link. `None` where
+    /// that is nothing.
+    fn behind(&self, link: &Path, to: &Path) -> Option<Self> {
+        let at = Path::new(&self.path);
+        let named = |path: PathBuf, files: Vec<String>| Self {
+            path: crate::paths::slash(&path),
+            files,
+            ..self.clone()
+        };
+        if let Ok(rest) = at.strip_prefix(to) {
+            return Some(named(link.join(rest), self.files.clone()));
+        }
+        let dir = to.strip_prefix(at).ok()?;
+        let files = self.files.iter().filter_map(|f| {
+            let rest = Path::new(f).strip_prefix(dir).ok()?;
+            Some(crate::paths::slash(rest))
+        });
+        let files: Vec<String> = files.collect();
+        let held = self.files.is_empty() || !files.is_empty();
+        held.then(|| named(link.to_path_buf(), files))
+    }
+
+    /// Whether what is missing is in one of `dirs` of `.yidam/`, where it is named from the corpus
+    /// root.
+    pub(crate) fn in_corpus(&self, dirs: &[&str]) -> bool {
+        let at = Path::new(&self.path);
+        dirs.iter().any(|dir| {
+            let dir = Path::new(".yidam").join(dir);
+            match self.files.is_empty() {
+                true => dir.starts_with(at) || at.starts_with(&dir),
+                false => self.files.iter().any(|f| at.join(f).starts_with(&dir)),
+            }
+        })
     }
 
     /// The same, named from `below`, or `None` where it is not under it.
@@ -475,6 +869,14 @@ impl Unread {
             ..self.clone()
         })
     }
+}
+
+/// What [`Scratch::fill_submodules`] found in the tree it lists.
+struct Filled {
+    /// Each submodule the checkout lacks, in whole or in part.
+    unread: Vec<Unread>,
+    /// Each symbolic link, from the top level, those in a submodule it wrote out included.
+    links: Vec<String>,
 }
 
 /// Whether filling a scratch checkout may fetch what this clone lacks.
@@ -492,12 +894,28 @@ enum Fetch {
 pub(crate) struct Scratch {
     top: PathBuf,
     path: PathBuf,
+    /// What [`Scratch::checkout`] could not put in it.
+    unread: Vec<Unread>,
 }
 
 impl Scratch {
+    /// The submodules of the commit that [`Scratch::checkout`] left out, in whole or in part, and
+    /// whose absence can change an answer.
+    pub(crate) fn unread(&self) -> impl Iterator<Item = &Unread> {
+        self.unread.iter().filter(|u| u.matters)
+    }
+
     /// The directory it is checked out in.
     pub(crate) fn path(&self) -> &Path {
         &self.path
+    }
+
+    /// Where `path` of this checkout leads, both from the top level. `None` where that is out of it.
+    fn leads_to(&self, path: &Path) -> Option<PathBuf> {
+        match follow(&self.path, &self.top, path) {
+            Leads::Within(to) => Some(to),
+            Leads::Out(_) => None,
+        }
     }
 
     /// A name under the git directory that nothing holds, before anything is written there.
@@ -510,6 +928,7 @@ impl Scratch {
         let scratch = Self {
             top: top.to_path_buf(),
             path,
+            unread: Vec::new(),
         };
         // A leftover from an interrupted run would make `worktree add` refuse the path.
         scratch.remove();
@@ -521,7 +940,7 @@ impl Scratch {
     /// Large files are fetched as any checkout of the person's would fetch them. A generator can
     /// read one, and a pointer in its place would give another block.
     pub(crate) fn checkout(top: &Path, rev: &str) -> Result<Self> {
-        let scratch = Self::reserve(top, FOLD)?;
+        let mut scratch = Self::reserve(top, FOLD)?;
         Git::new(top)
             // A checkout runs `post-checkout`, and a hook is the person's, for their checkouts.
             .for_scratch()
@@ -530,7 +949,7 @@ impl Scratch {
             .arg(rev)
             .run()
             .context("checking out the commit to generate its REGEN blocks")?;
-        scratch.fill_submodules(rev, Fetch::AsConfigured)?;
+        scratch.unread = scratch.fill_submodules(rev, Fetch::AsConfigured)?.unread;
         Ok(scratch)
     }
 
@@ -567,19 +986,29 @@ impl Scratch {
     /// Answers each one that this checkout lacks. One that is empty here and is the one `HEAD` has
     /// does not matter, and says so: the commit does not change it, and a run over the working tree
     /// reads nothing there either.
-    fn fill_submodules(&self, rev: &str, fetch: Fetch) -> Result<Vec<Unread>> {
+    ///
+    /// The one listing names the links of the tree too, for [`Links::sort`].
+    fn fill_submodules(&self, rev: &str, fetch: Fetch) -> Result<Filled> {
         let listing = Git::new(&self.top)
             .args(["ls-tree", "-r", "-z", "--full-tree"])
             .rev(rev)
             .run()
             .context("listing the submodules of the commit")?;
-        // `160000 commit <sha>`, a tab and the path, each entry ended by a NUL.
-        let links = listing.split('\0').filter_map(|entry| {
-            let (meta, rel) = entry.split_once('\t')?;
-            Some((meta.strip_prefix("160000 commit ")?, rel))
-        });
+        // `160000 commit <sha>`, a tab and the path, each entry ended by a NUL. A link's mode is
+        // 120000.
+        let (mut submodules, mut links) = (Vec::new(), Vec::new());
+        for entry in listing.split('\0') {
+            let Some((meta, rel)) = entry.split_once('\t') else {
+                continue;
+            };
+            if let Some(commit) = meta.strip_prefix("160000 commit ") {
+                submodules.push((commit, rel));
+            } else if meta.starts_with("120000 ") {
+                links.push(rel.to_string());
+            }
+        }
         let mut unread = Vec::new();
-        for (commit, rel) in links {
+        for (commit, rel) in submodules {
             let from = self.top.join(rel);
             if !from.join(".git").exists() {
                 unread.push(Unread {
@@ -596,9 +1025,16 @@ impl Scratch {
             }
             // An index of its own, so the submodule's is not touched.
             let index = IndexCopy(self.path.with_extension("index"));
+            // git reads `.gitattributes` in its work tree before the one the commit holds. So the
+            // work tree is the directory to fill, which is empty, and not the person's: a file
+            // they have not committed there could run a filter over what the commit holds (#2974).
+            std::fs::create_dir_all(&into)
+                .with_context(|| format!("making room for the submodule at {rel}"))?;
             let git = || {
-                let git = Git::new(&from)
+                let git = Git::new(&into)
                     .for_scratch()
+                    .env("GIT_DIR", from.join(".git"))
+                    .env("GIT_WORK_TREE", &into)
                     .env("GIT_INDEX_FILE", &index.0);
                 match fetch {
                     Fetch::AsConfigured => git,
@@ -609,25 +1045,31 @@ impl Scratch {
                 unread.push(Unread::whole(rel, commit));
                 continue;
             }
-            let to = format!("--prefix={}/", into.display());
-            let filled = git().args(["checkout-index", "--all", &to]).run();
+            let filled = git().args(["checkout-index", "--all"]).run();
             // git writes the files it has and fails for the rest.
-            match (filled, fetch) {
-                (Ok(_), _) => {}
-                (Err(_), Fetch::Never) => {
-                    let mut files = git().arg("ls-files").nul_fields()?;
-                    files.retain(|f| into.join(f).symlink_metadata().is_err());
-                    unread.push(Unread {
+            if let Err(e) = filled {
+                let mut files = git().arg("ls-files").nul_fields()?;
+                files.retain(|f| into.join(f).symlink_metadata().is_err());
+                // With none missing, two names are one file on a disk that ignores case, and git
+                // wrote the first. The checkout of the person's is as it is here (#2995).
+                match (files.is_empty(), fetch) {
+                    (true, _) => {}
+                    (false, Fetch::Never) => unread.push(Unread {
                         files,
                         ..Unread::whole(rel, commit)
-                    });
-                }
-                (Err(e), Fetch::AsConfigured) => {
-                    return Err(e.context(format!("checking out the submodule at {rel}")))
+                    }),
+                    (false, Fetch::AsConfigured) => {
+                        return Err(e.context(format!("checking out the submodule at {rel}")))
+                    }
                 }
             }
             // `160000 <sha> <stage>`, a tab and the path: a submodule of this one, left empty.
             for entry in git().args(["ls-files", "--stage"]).nul_fields()? {
+                if let (true, Some((_, path))) =
+                    (entry.starts_with("120000 "), entry.split_once('\t'))
+                {
+                    links.push(format!("{rel}/{path}"));
+                }
                 let inner = entry
                     .strip_prefix("160000 ")
                     .and_then(|e| e.split_once('\t'));
@@ -638,6 +1080,33 @@ impl Scratch {
                 unread.push(Unread {
                     matters: matters(&from, path, commit),
                     ..Unread::whole(&format!("{rel}/{path}"), commit)
+                });
+            }
+        }
+        Ok(Filled { unread, links })
+    }
+
+    /// Take each link of `exits` out of the checkout, so that no gate reads through it. Answers
+    /// those that lead to something from the repository: a run without `--staged` reads that.
+    ///
+    /// A gate then finds nothing at the link, as in a clone that has only the commit (#2985).
+    fn leave_out(&self, exits: &[Exit]) -> Result<Vec<Unread>> {
+        let mut unread = Vec::new();
+        for exit in exits {
+            let at = self.path.join(&exit.link);
+            // Two links whose names this disk takes for one are gone together.
+            if at.symlink_metadata().is_ok() {
+                remove_link(&at)?;
+            }
+            if let Ok(there) = self.top.join(&exit.link).metadata() {
+                unread.push(Unread {
+                    files: if there.is_dir() {
+                        vec![]
+                    } else {
+                        vec![String::new()]
+                    },
+                    leads: Some(exit.to.clone()),
+                    ..Unread::whole(&crate::paths::slash(&exit.link), "")
                 });
             }
         }
@@ -722,6 +1191,14 @@ fn outside(root: &Path, path: &Path) -> bool {
     resolved.is_none_or(|p| !p.starts_with(canonical(root)))
 }
 
+/// Remove the link or the file at `at`, and nothing that it leads to.
+fn remove_link(at: &Path) -> Result<()> {
+    // A link to a directory is removed as a directory on Windows, and as a file elsewhere.
+    std::fs::remove_file(at)
+        .or_else(|e| std::fs::remove_dir(at).map_err(|_| e))
+        .with_context(|| format!("removing {}", at.display()))
+}
+
 /// Make way for a file at `rel` in the scratch checkout `tree`, and answer its path.
 ///
 /// Nothing is written through a link: one the commit holds can lead to a file of the person's
@@ -739,18 +1216,12 @@ pub(crate) fn make_way(tree: &Path, rel: &str) -> Result<PathBuf> {
     let Some((_, parents)) = parts.split_last() else {
         bail!("no path was given to write in the scratch checkout");
     };
-    let clear = |at: &Path| {
-        // A link to a directory is removed as a directory on Windows, and as a file elsewhere.
-        std::fs::remove_file(at)
-            .or_else(|e| std::fs::remove_dir(at).map_err(|_| e))
-            .with_context(|| format!("removing {}", at.display()))
-    };
     let mut at = tree.to_path_buf();
     for part in parents {
         at.push(part);
         match at.symlink_metadata() {
             Ok(m) if m.is_dir() => continue,
-            Ok(_) => clear(&at)?,
+            Ok(_) => remove_link(&at)?,
             Err(_) => {}
         }
         std::fs::create_dir(&at).with_context(|| format!("creating {}", at.display()))?;
@@ -760,7 +1231,7 @@ pub(crate) fn make_way(tree: &Path, rel: &str) -> Result<PathBuf> {
         Ok(m) if m.is_dir() => {
             std::fs::remove_dir_all(&at).with_context(|| format!("removing {}", at.display()))?
         }
-        Ok(_) => clear(&at)?,
+        Ok(_) => remove_link(&at)?,
         Err(_) => {}
     }
     Ok(at)
@@ -969,6 +1440,47 @@ mod tests {
         assert!(!outside(&root, &root.join("crates/held")));
         assert!(!outside(&root, &root.join("not/made/yet")));
         assert!(outside(&root, &root.join("away/held")));
+    }
+
+    /// By the text of each link, from where the link is once the links before it are followed.
+    #[cfg(unix)]
+    #[test]
+    fn a_link_is_followed_within_the_tree_and_out_of_it() {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path();
+        std::fs::create_dir_all(root.join("a/b")).unwrap();
+        for (link, text) in [
+            ("a/in", "../kb/./c"),
+            ("a/deep", "b"),
+            ("a/b/up", "../../../x/y"),
+            ("a/b/abs", "/x/../y"),
+            ("loop", "loop"),
+        ] {
+            std::os::unix::fs::symlink(text, root.join(link)).unwrap();
+        }
+        let top = Path::new("/r/top");
+        let ends = |path: &str| follow(root, top, Path::new(path));
+        let within = |to: &str| Leads::Within(PathBuf::from(to));
+        assert_eq!(ends("not/here"), within("not/here"));
+        assert_eq!(ends("a/in/d.yml"), within("kb/c/d.yml"));
+        assert_eq!(ends("loop"), within("loop"));
+        let out = |link: &str, by: &str, to: &str| {
+            Leads::Out(Exit {
+                link: link.into(),
+                by: by.into(),
+                to: to.into(),
+            })
+        };
+        assert_eq!(ends("a/b/up"), out("a/b/up", "a/b/up", "/r/x/y"));
+        assert_eq!(
+            ends("a/deep/up/z"),
+            out("a/deep/up/z", "a/b/up", "/r/x/y/z")
+        );
+        assert_eq!(ends("a/b/abs"), out("a/b/abs", "a/b/abs", "/y"));
+        assert_eq!(
+            ends(".git/HEAD"),
+            out(".git/HEAD", ".git/HEAD", "/r/top/.git/HEAD")
+        );
     }
 
     /// A run killed before its cleanup leaves its worktree and index copy; the next run's
