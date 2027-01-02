@@ -341,6 +341,195 @@ fn start_refuses_a_name_that_is_not_the_ref_it_would_become() {
     assert!(!f.root().join(".git/refs/heads/phase").exists());
 }
 
+// ── a name whose record the baseline holds (#3361) ────────────────────────────
+
+const AGAIN: &str = ".yidam/phases/again.yml";
+
+/// Every ref, and how many objects the repository holds.
+fn written(f: &Fixture) -> (String, String) {
+    (refs(f), git(&f.root(), &["count-objects", "-v"]))
+}
+
+/// `start again` with `more` stops with exit code 2 and says each of `says`. It writes no ref, no
+/// object and no file.
+#[track_caller]
+fn start_refuses(f: &Fixture, more: &[&str], says: &[&str]) -> String {
+    let status = |f: &Fixture| git(&f.root(), &["status", "--porcelain"]);
+    let before = (written(f), status(f));
+    let start = ["phase", "start", "again", "--type", "investigation"];
+    let r = f.outcome(&[&start, more].concat());
+    assert_eq!(r.code, 2, "{}", r.said());
+    for said in [AGAIN, "under another name", "Nothing was written"] {
+        assert!(r.stderr.contains(said), "missing {said:?}: {}", r.stderr);
+    }
+    for said in says {
+        assert!(r.stderr.contains(said), "missing {said:?}: {}", r.stderr);
+    }
+    assert_eq!((written(f), status(f)), before);
+    r.stderr
+}
+
+/// The route a person takes: a phase is settled, which deletes its branch, and its name is used
+/// again. The record the first one left stays as it is, and another name opens.
+#[test]
+fn journey_smoke_a_settled_phase_keeps_its_record_when_its_name_is_used_again() {
+    let f = corpus();
+    f.ok(&["phase", "start", "again", "--type", "investigation"]);
+    git(&f.root(), &["switch", "-q", "phase/again"]);
+    commit_on_phase(&f, &["docs/found.md"], "docs: what the phase found");
+    f.ok(&["phase", "settle", "--merge"]);
+    assert!(!refs(&f).contains("phase/again"), "{}", refs(&f));
+    let held = git(&f.root(), &["show", &format!("main:{AGAIN}")]);
+
+    let stderr = start_refuses(&f, &[], &["main already holds the record of a phase named"]);
+    assert!(!stderr.contains("Caused by"), "{stderr}");
+    f.ok(&["phase", "start", "again-2", "--type", "investigation"]);
+    for at in ["main", "phase/again-2"] {
+        assert_eq!(git(&f.root(), &["show", &format!("{at}:{AGAIN}")]), held);
+    }
+}
+
+/// Whatever the file holds, `start` does not write over it, and it says why it could not read it.
+#[test]
+fn start_refuses_a_record_it_cannot_write_back() {
+    let record = |f: &Fixture| {
+        f.ok(&["phase", "start", "again", "--type", "investigation"]);
+        let text = git(&f.root(), &["show", &format!("phase/again:{AGAIN}")]);
+        git(&f.root(), &["branch", "-q", "-D", "phase/again"]);
+        text + "\n"
+    };
+    type Edit = fn(String) -> Vec<u8>;
+    let cases: [(Edit, &[&str]); 5] = [
+        (
+            |_| b"format_version: 99\nphase: again\nfrom_a_later_yidam: kept\n".to_vec(),
+            &["again.yml is in format 99", "reads format 1", "install "],
+        ),
+        (
+            |ours| (ours + "owner: someone\n").into_bytes(),
+            &["does not know", "`owner`", "install "],
+        ),
+        (
+            |ours| ours.replace("input:\n", "input:\n  seed: 7\n").into_bytes(),
+            &["does not know", "`input.seed`", "install "],
+        ),
+        (
+            |_| b"format_version: 1\nphase: again\n".to_vec(),
+            &["again.yml does not parse"],
+        ),
+        (
+            |_| b"format_version: 1\nphase: \xff\n".to_vec(),
+            &["again.yml is not UTF-8"],
+        ),
+    ];
+    for (edit, says) in cases {
+        let f = corpus();
+        let text = edit(record(&f));
+        std::fs::create_dir_all(f.root().join(".yidam/phases")).unwrap();
+        std::fs::write(f.root().join(AGAIN), text).unwrap();
+        crate::intersect::pin_release(&f.root(), crate::intersect::LATER);
+        commit_all(&f, "scaffold: a record from elsewhere");
+        start_refuses(&f, &[], says);
+    }
+}
+
+/// A link, a directory and a blob this clone lacks are each something, and not an absent record.
+#[test]
+fn start_reads_no_other_thing_as_an_absent_record() {
+    // The index takes a link where the file system may not hold one.
+    let f = corpus();
+    put(&f, "target", "elsewhere.yml");
+    let blob = git(&f.root(), &["hash-object", "-w", "target"]);
+    std::fs::remove_file(f.root().join("target")).unwrap();
+    let entry = format!("120000,{blob},{AGAIN}");
+    git(&f.root(), &["update-index", "--add", "--cacheinfo", &entry]);
+    git(&f.root(), &["commit", "-q", "-m", "scaffold: a link"]);
+    start_refuses(&f, &[], &["again.yml is a symbolic link"]);
+
+    let f = corpus();
+    put(&f, &format!("{AGAIN}/inside.yml"), "x: 1\n");
+    commit_all(&f, "scaffold: a directory");
+    start_refuses(&f, &[], &["again.yml is a directory"]);
+
+    let f = corpus();
+    put(&f, AGAIN, "x: 1\n");
+    commit_all(&f, "scaffold: a record");
+    let blob = sha(&f, &format!("HEAD:{AGAIN}"));
+    let (dir, rest) = blob.split_at(2);
+    let object = f.root().join(".git/objects").join(dir).join(rest);
+    std::fs::rename(&object, f.dir.path().join("kept")).unwrap();
+    start_refuses(&f, &[], &["git could not read", "again.yml"]);
+}
+
+/// The commit is what is read. A record only in the working tree is on no baseline, and one
+/// deleted only there still is.
+#[test]
+fn start_asks_the_commit_for_a_record_and_not_the_working_tree() {
+    let f = corpus();
+    put(&f, AGAIN, "mid-edit\n");
+    f.ok(&["phase", "start", "again", "--type", "investigation"]);
+    git(&f.root(), &["branch", "-q", "-D", "phase/again"]);
+
+    commit_all(&f, "scaffold: a record");
+    std::fs::remove_file(f.root().join(AGAIN)).unwrap();
+    start_refuses(&f, &[], &[]);
+}
+
+/// A phase abandoned with its branch leaves no record on the baseline, so its name is free.
+#[test]
+fn the_name_of_an_abandoned_phase_is_free_again() {
+    let f = corpus();
+    open_and_switch(&f);
+    commit_on_phase(&f, &["docs/found.md"], "docs: half an idea");
+    git(&f.root(), &["switch", "-q", "main"]);
+    git(&f.root(), &["branch", "-q", "-D", "phase/outcome-axis"]);
+    f.ok(&["phase", "start", "outcome-axis", "--type", "Synthesis"]);
+    assert_eq!(f.record("outcome-axis")["type"], "Synthesis");
+}
+
+/// The record is read at the baseline the phase opens from: an elector's position can hold one
+/// that `main` does not.
+#[test]
+fn start_reads_the_record_at_the_position_it_opens_from() {
+    let f = collective();
+    git(&f.root(), &["switch", "-q", "ma/clerk"]);
+    f.ok(&["phase", "start", "again", "--type", "investigation"]);
+    git(&f.root(), &["switch", "-q", "phase/again"]);
+    commit_on_phase(&f, &["docs/q.md"], "docs: what the clerk found");
+    f.ok(&["phase", "settle", "--merge"]);
+
+    let held = "ma/clerk already holds the record";
+    start_refuses(&f, &[], &[held]);
+    git(&f.root(), &["switch", "-q", "--detach", "ma/clerk"]);
+    start_refuses(&f, &["--from", "ma/clerk"], &[held]);
+
+    git(&f.root(), &["switch", "-q", "main"]);
+    f.ok(&["phase", "start", "again", "--type", "investigation"]);
+}
+
+/// A phase belongs to the corpus at the top of the repository. A record of the same name in a
+/// corpus below it is another corpus's, and is not read for it from either directory.
+#[test]
+fn a_record_in_a_corpus_below_the_top_does_not_take_the_name() {
+    let f = corpus();
+    put(&f, "sub/.yidam/corpus/seed.yml", "class: concept\n");
+    put(&f, &format!("sub/{AGAIN}"), "x: 1\n");
+    commit_all(&f, "scaffold: a corpus below this one");
+    let from_sub = || {
+        let args = ["phase", "start", "again", "--type", "investigation"];
+        common::run(&f.root().join("sub"), &args)
+    };
+    from_sub().ok();
+    git(&f.root(), &["branch", "-q", "-D", "phase/again"]);
+
+    put(&f, AGAIN, "x: 1\n");
+    commit_all(&f, "scaffold: a record at the top");
+    let before = written(&f);
+    let r = from_sub();
+    assert_eq!(r.code, 2, "{}", r.said());
+    assert!(r.stderr.contains("main already holds"), "{}", r.stderr);
+    assert_eq!(written(&f), before);
+}
+
 // ── the type, and the kuten it is validated against ───────────────────────────
 
 /// RFC-0028 §3 puts the enforcing consumer here: *"#473's `phase start`, validating a declared
@@ -1566,6 +1755,7 @@ fn every_phase_report_carries_the_envelope_and_its_documented_fields() {
     for key in [
         "baseline",
         "commits",
+        "baseline_ahead",
         "outputs",
         "remaining",
         "ready",
@@ -1853,6 +2043,150 @@ fn settle_merge_refuses_a_baseline_that_moved_on() {
     assert!(stderr.contains("has moved on"), "{stderr}");
     assert!(stderr.contains("Nothing was merged"), "{stderr}");
     assert_eq!(refs(&f), before, "a refusal moved a ref");
+}
+
+// ── a baseline that has moved on, without `--merge` (#3314) ───────────────────
+
+const MOVED: &str = "main has moved on since phase/outcome-axis branched from it, so this merge \
+                     would combine two trees rather than record one";
+
+/// Commit `files` on `main`, one commit each, and come back to the phase.
+fn move_main(f: &Fixture, files: &[&str]) {
+    git(&f.root(), &["switch", "-q", "main"]);
+    for file in files {
+        commit_on_phase(f, &[file], "docs: written on the baseline meanwhile");
+    }
+    git(&f.root(), &["switch", "-q", "phase/outcome-axis"]);
+}
+
+/// The warning is in the text and the count in the JSON. Neither `ready`, `not_ready` nor the
+/// exit code follows it, no ref moves, and `--merge` refuses in the same words.
+#[track_caller]
+fn warns_of(f: &Fixture, ahead: usize, ready: bool) -> String {
+    let before = refs(f);
+    let report = f.json(&["phase", "settle"]);
+    assert_eq!(report["baseline_ahead"], ahead, "{report}");
+    assert_eq!(report["ready"], ready, "{report}");
+    assert_eq!(reasons(&report).is_empty(), ready, "{report}");
+    let text = f.ok(&["phase", "settle"]);
+    for said in [
+        &format!("Warning: {MOVED}"),
+        &format!("It has {ahead} commit(s) that the phase lacks"),
+        "`git merge main` on phase/outcome-axis",
+        "then run `yidam phase settle` again",
+    ] {
+        assert_eq!(text.matches(said).count(), 1, "{said:?} in: {text}");
+    }
+    assert_eq!(text.contains("Ready."), ready, "{text}");
+    assert_eq!(refs(f), before);
+    text
+}
+
+#[track_caller]
+fn warns_of_nothing(f: &Fixture) -> String {
+    let report = f.json(&["phase", "settle"]);
+    assert_eq!(report["baseline_ahead"], 0, "{report}");
+    let text = f.ok(&["phase", "settle"]);
+    assert!(
+        !text.contains("moved on") && !text.contains("Warning"),
+        "{text}"
+    );
+    text
+}
+
+/// Plain `settle` says that the baseline moved, and what it says to do clears it.
+#[test]
+fn settle_warns_of_a_baseline_that_moved_on_and_is_ready_all_the_same() {
+    let f = with_current_block();
+    assert!(warns_of_nothing(&f).contains("or `--merge` writes it:"));
+
+    move_main(&f, &["docs/a.md", "docs/b.md"]);
+    let text = warns_of(&f, 2, true);
+    assert!(
+        text.contains("`--merge` refuses until the phase holds main:")
+            && text.contains("git merge --no-ff"),
+        "{text}"
+    );
+    assert!(refuses_to_merge(&f, "main").contains(MOVED));
+
+    git(&f.root(), &["merge", "-q", "--no-edit", "main"]);
+    warns_of_nothing(&f);
+    f.ok(&["phase", "settle", "--merge"]);
+}
+
+/// With a refresh staged git would refuse the merge that the warning asks for, so it says to
+/// commit that first. Done in that order, the next `settle` has nothing to warn of.
+#[test]
+fn the_warning_has_the_staged_refresh_committed_first() {
+    let f = with_current_block();
+    stale_again(&f, "status");
+    move_main(&f, &["docs/a.md"]);
+    let text = warns_of(&f, 1, true);
+    let first = text.find("Commit the refreshed blocks").expect(&text);
+    assert!(first < text.find("`git merge main`").unwrap(), "{text}");
+    assert!(!common::git::succeeded(
+        &f.root(),
+        &["merge", "-q", "--no-edit", "main"]
+    ));
+
+    run_as_printed(&f, &text, "");
+    git(&f.root(), &["merge", "-q", "--no-edit", "main"]);
+    warns_of_nothing(&f);
+}
+
+/// The warning stands beside each other thing `settle` can say.
+#[test]
+fn the_warning_reads_beside_what_else_settle_says() {
+    // Nothing printed to run, because something else is staged beside a refresh.
+    let f = with_current_block();
+    stale_again(&f, "status");
+    move_main(&f, &["docs/a.md"]);
+    f.ok(&["phase", "settle"]);
+    put_and_add(&f, "notes.md", "Mine.\n");
+    let text = warns_of(&f, 1, true);
+    assert!(
+        text.contains("notes.md") && !text.contains("git merge --no-ff"),
+        "{text}"
+    );
+
+    // Not ready.
+    let f = corpus();
+    open_and_switch(&f);
+    move_main(&f, &["docs/a.md"]);
+    let text = warns_of(&f, 1, false);
+    assert!(text.contains("Not ready to settle."), "{text}");
+
+    // The baseline checked out in another worktree, which is where the merge is written.
+    let f = with_current_block();
+    move_main(&f, &["docs/a.md"]);
+    let other = f.dir.path().join("other");
+    git(
+        &f.root(),
+        &["worktree", "add", "-q", other.to_str().unwrap(), "main"],
+    );
+    let text = warns_of(&f, 1, true);
+    assert!(
+        text.contains("is checked out at") && text.contains("git -C"),
+        "{text}"
+    );
+}
+
+/// A branch the baseline already holds has nothing to merge, so no merge is warned of. The count
+/// is still a fact.
+#[test]
+fn a_phase_the_baseline_already_holds_is_counted_and_not_warned_of() {
+    let f = corpus();
+    open_and_switch(&f);
+    git(&f.root(), &["branch", "-f", "main", "HEAD"]);
+    move_main(&f, &["docs/a.md"]);
+    let report = f.json(&["phase", "settle"]);
+    assert_eq!(report["baseline_ahead"], 1, "{report}");
+    assert!(
+        reasons(&report).contains(&"no-commits".to_string()),
+        "{report}"
+    );
+    let text = f.ok(&["phase", "settle"]);
+    assert!(!text.contains("Warning"), "{text}");
 }
 
 /// A checkout that is not the commit — the one `phase run` leaves — is not refreshed by
