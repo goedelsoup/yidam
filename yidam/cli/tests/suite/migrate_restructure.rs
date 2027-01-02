@@ -4,6 +4,7 @@
 //! corpus, with the gate run on the result.
 
 use crate::migrate::Corpus;
+use crate::migrate_reclass::alias_findings;
 
 const REACH: &str = ".yidam/corpus/reach.ont.yml";
 const LOWER: &str = ".yidam/corpus/reach/lower-canyon.yml";
@@ -361,6 +362,29 @@ fn an_existing_class_holds_the_entries_to_what_it_declares() {
     assert_eq!(c.read(".yidam/corpus/rating.ont.yml"), RATING);
     let node = c.read(".yidam/corpus/rating/lower-canyon-c-0.yml");
     assert!(node.contains("  value: \"-0.00920\"\n"), "{node}");
+}
+
+/// #3182: a class drafted under a name that is a class's alias left `alias-collides` failing. It is
+/// refused whichever class has the alias, the one that holds the list included. A class that exists
+/// gets no new name.
+#[test]
+fn a_promotion_to_a_name_a_class_has_as_an_alias_is_refused() {
+    for class in ["gage", "reach"] {
+        let c = listed(LOWER_LIST, TAILWATER_LIST);
+        let file = format!(".yidam/corpus/{class}.ont.yml");
+        let text = c.read(&file) + "aliases: [meter, Rating]\n";
+        write(&c, &file, &text);
+        c.git(&["commit", "-qam", "revise: another name for it"]);
+        assert!(alias_findings(&c).is_empty());
+        let why = format!("`rating` is an alias of class `{class}`: {file} declares `Rating`");
+        refused(&c, &PROMOTE, &why);
+
+        write(&c, ".yidam/corpus/rating.ont.yml", RATING);
+        c.git(&["add", "-A"]);
+        c.git(&["commit", "-qm", "migrate: a rating is a class"]);
+        let (ok, out) = c.run(&PROMOTE);
+        assert!(ok, "{out}");
+    }
 }
 
 /// The case `urban-environment-health` had: one list, declared on two classes.

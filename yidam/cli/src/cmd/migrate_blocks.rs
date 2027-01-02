@@ -271,6 +271,50 @@ impl Doc {
         Some(written)
     }
 
+    /// Take out the entries of `aliases:` at the positions `gone`, given in order, and give each
+    /// as the file had it. A list left empty goes with its key.
+    pub fn take_aliases(&mut self, gone: &[usize]) -> Result<Vec<String>, String> {
+        let mut removed = vec![];
+        // The last first, so that each position and each line is still the one it was.
+        for &i in gone.iter().rev() {
+            removed.push(match self.take_flow_item("aliases", i) {
+                Some(item) => item,
+                None => self.take_item("aliases", i)?.text(),
+            });
+        }
+        removed.reverse();
+        Ok(removed)
+    }
+
+    /// Take a top-level key out whole, in whatever form its value is written, with the comment
+    /// lines directly above it. Gives the value it had, or `None` where the file has no such key.
+    ///
+    /// For a copy, which reports no edits, so none is kept of this.
+    pub fn drop_key(&mut self, key: &str) -> Option<Value> {
+        let value = self.want.shift_remove(key)?;
+        // A key the scan does not find is left in the lines, and `written` then refuses the file.
+        let at = self.header(key)?;
+        let mut end = block_end(&self.lines, at, 0);
+        // A list in brackets may close them at the margin.
+        if matches!(self.lines.get(end), Some((l, _)) if l.starts_with([']', '}'])) {
+            end += 1;
+        }
+        let mut from = at;
+        while from > 0 && self.lines[from - 1].0.starts_with('#') {
+            from -= 1;
+        }
+        // Comments that open the file are about the file.
+        if from == 0 {
+            from = at;
+        }
+        cut(&mut self.lines, from, end);
+        while from == self.lines.len() && self.lines.pop_if(|(l, _)| l.trim().is_empty()).is_some()
+        {
+            from -= 1;
+        }
+        Some(value)
+    }
+
     /// Take a key out of an instance's `properties:`. `None` where it holds none.
     pub fn take_property(&mut self, key: &str) -> Result<Option<Taken>, String> {
         if self.property(key).is_none() {
@@ -574,17 +618,9 @@ pub(super) struct Unaliased {
 /// in order. A list left empty goes with its key.
 pub(super) fn without_aliases(file: &str, text: &str, gone: &[usize]) -> Result<Unaliased, String> {
     let mut doc = Doc::of(file.to_string(), text.to_string())?;
-    let mut removed = vec![];
-    // The last first, so that each position and each line is still the one it was.
-    for &i in gone.iter().rev() {
-        removed.push(match doc.take_flow_item("aliases", i) {
-            Some(item) => item,
-            None => doc.take_item("aliases", i)?.text(),
-        });
-    }
+    let removed = doc.take_aliases(gone)?;
     let text = doc.written()?;
     doc.edits.reverse();
-    removed.reverse();
     Ok(Unaliased {
         text,
         edits: doc.edits,
@@ -729,6 +765,51 @@ fn settled(mut doc: Mapping) -> Mapping {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A key goes whole, in every form its value has, with the comments that are its own.
+    #[test]
+    fn a_key_is_dropped_however_its_value_is_written() {
+        for (text, left) in [
+            (
+                "class: a\naliases: [b, c] # d\nlabel: A\n",
+                "class: a\nlabel: A\n",
+            ),
+            (
+                "class: a\naliases: [b,\n  c]\nlabel: A\n",
+                "class: a\nlabel: A\n",
+            ),
+            (
+                "class: a\naliases: [\n  b,\n] # d\nlabel: A\n",
+                "class: a\nlabel: A\n",
+            ),
+            (
+                "class: a\naliases:\n- b\n# of it\n- name: c\n\nlabel: A\n",
+                "class: a\n\nlabel: A\n",
+            ),
+            (
+                "class: a\n\n# before 1990\naliases:\n  - b\n\nlabel: A\n",
+                "class: a\n\nlabel: A\n",
+            ),
+            ("# a\naliases: [b]\nclass: a\n", "# a\nclass: a\n"),
+            (
+                "class: a\r\naliases:\r\n  - b\r\nlabel: A\r\n",
+                "class: a\r\nlabel: A\r\n",
+            ),
+            ("class: a\n\naliases: [b]\n", "class: a\n"),
+            ("class: a\naliases: 7", "class: a\n"),
+            ("class: a\n\"aliases\": ~\n", "class: a\n"),
+            ("class: a\nlabel: A\n", "class: a\nlabel: A\n"),
+        ] {
+            let mut doc = Doc::of("f.yml".into(), text.into()).unwrap();
+            assert_eq!(doc.drop_key("aliases").is_some(), text != left, "{text}");
+            assert_eq!(doc.written().as_deref(), Ok(left), "{text}");
+        }
+        // Another key reads what this one holds, so the file is refused and not broken.
+        let text = "class: a\naliases: &x [b]\nedges: *x\n";
+        let mut doc = Doc::of("f.yml".into(), text.into()).unwrap();
+        doc.drop_key("aliases");
+        assert!(doc.written().is_err());
+    }
 
     /// An alias comes out of the list in each way one is written, and the rest of the file stays
     /// as it was. A list left empty goes with its key (#3166).

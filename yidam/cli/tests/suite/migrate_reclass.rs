@@ -153,6 +153,166 @@ fn a_merge_undoes_a_split() {
     assert!(c.gate_is_clean(), "{}", c.run(&["lint", "--warn"]).1);
 }
 
+/// Add `text` to the end of a class file.
+fn with_text(c: &Corpus, file: &str, text: &str) {
+    let was = c.read(file);
+    std::fs::write(c.path().join(file), format!("{was}{text}")).expect("writing a class");
+    commit(c);
+}
+
+/// The file of every finding of the two checks that read a class's `aliases:`.
+pub(crate) fn alias_findings(c: &Corpus) -> Vec<String> {
+    let (_, out) = c.run(&["lint", "--format", "json"]);
+    let report = crate::migrate_references::json(&out);
+    let checks = report["checks"].as_array().expect("checks").iter();
+    checks
+        .filter(|check| {
+            check["id"]
+                .as_str()
+                .is_some_and(|id| id.starts_with("alias-"))
+        })
+        .flat_map(|check| check["violations"].as_array().expect("violations"))
+        .map(|v| v["node"].as_str().expect("a node").to_string())
+        .collect()
+}
+
+/// `lint` passes, and no check says anything of an alias.
+#[track_caller]
+fn aliases_are_sound(c: &Corpus) {
+    let (ok, out) = c.run(&["lint", "--warn"]);
+    assert!(ok, "{out}");
+    assert_eq!(alias_findings(c), Vec::<String>::new(), "{out}");
+}
+
+/// #3182: the new class took a copy of `aliases:`, so each name was two classes' and `lint` failed.
+/// The class that was there keeps them, and gives up the one that is the new class's name.
+#[test]
+fn journey_smoke_a_split_leaves_the_aliases_where_they_were() {
+    let plain = Corpus::new();
+    split(&plain);
+    let (reach, canyon) = (plain.read(REACH), plain.read(CANYON));
+    let dropped = "`canyon` was an alias of `reach` and is now a class of its own, so `reach` no \
+                   longer declares it.";
+    let without = "`canyon` is written without `aliases:`. `reach` keeps the ones it declares.";
+    for (list, left, removed) in [
+        // No alias here is the new name. Any alias at all was enough.
+        ("aliases: [segment]\n", "aliases: [segment]\n", None),
+        (
+            "aliases: [segment,\n  stretch]\n",
+            "aliases: [segment,\n  stretch]\n",
+            None,
+        ),
+        (
+            "aliases: [\n  segment,\n]\n",
+            "aliases: [\n  segment,\n]\n",
+            None,
+        ),
+        (
+            "aliases: [canyon, segment] # by hand\n",
+            "aliases: [segment] # by hand\n",
+            Some("canyon"),
+        ),
+        (
+            "aliases:\n  - segment\n  # as the survey has it\n  - name: Canyon.\n    kind: former\n",
+            "aliases:\n  - segment\n",
+            Some("# as the survey has it\n- name: Canyon.\n  kind: former"),
+        ),
+        ("aliases: [CANYON]\n", "", Some("CANYON")),
+        ("aliases:\n  - canyon\n", "", Some("- canyon")),
+    ] {
+        let c = Corpus::new();
+        let before = c.read(REACH);
+        with_text(&c, REACH, list);
+        assert!(c.gate_is_clean(), "{list}");
+
+        let args = ["split", "reach", "canyon", "lower-canyon"];
+        let dry = [&["migrate", "--format", "json", "--dry-run"], &args[..]].concat();
+        let json: serde_json::Value = serde_json::from_str(&runs(&c, &dry)).expect("a report");
+        let held = removed.map(|r| serde_json::json!([r]));
+        assert_eq!(json["removed"].get(REACH), held.as_ref(), "{json}");
+        assert!(!c.dirty(), "a dry run wrote");
+
+        let out = split(&c);
+        assert_eq!(out.contains(dropped), removed.is_some(), "{out}");
+        assert_eq!(out.contains(without), !left.is_empty(), "{out}");
+        assert_eq!(c.read(REACH), format!("{reach}{left}"), "{list}");
+        assert_eq!(c.read(CANYON), canyon, "{list}");
+        aliases_are_sound(&c);
+        let record = c.read(".yidam/migrations/split-canyon-out-of-reach.yml");
+        assert_eq!(
+            record.contains("removed:"),
+            removed.is_some(),
+            "{list}{record}"
+        );
+
+        commit(&c);
+        runs(&c, &["migrate", "merge", "canyon", "reach"]);
+        assert_eq!(c.read(REACH), format!("{before}{left}"), "{list}");
+        aliases_are_sound(&c);
+    }
+}
+
+/// An entry that is no alias is a finding before the split. It stays one finding, on one class.
+#[test]
+fn a_split_does_not_copy_an_alias_that_is_not_valid() {
+    for list in ["aliases:\n  - canyon\n  - 7\n  - Reach\n", "aliases: 7\n"] {
+        let c = Corpus::new();
+        with_text(&c, REACH, list);
+        let before = alias_findings(&c);
+        assert!(!before.is_empty(), "{list}");
+        split(&c);
+        let after = alias_findings(&c);
+        assert_eq!(after.len(), before.len(), "{after:?}");
+        assert!(
+            after.iter().all(|f| f.contains("reach.ont.yml")),
+            "{after:?}"
+        );
+        assert!(!c.read(CANYON).contains("aliases"), "{}", c.read(CANYON));
+    }
+}
+
+#[test]
+fn a_split_keeps_the_line_endings_of_a_class_file_it_takes_an_alias_from() {
+    let c = Corpus::new();
+    let text = c.read(REACH) + "aliases:\n  - canyon\n  - segment\n";
+    std::fs::write(c.path().join(REACH), text.replace('\n', "\r\n")).expect("writing a class");
+    commit(&c);
+    split(&c);
+    let reach = c.read(REACH);
+    assert!(reach.ends_with("aliases:\r\n  - segment\r\n"), "{reach:?}");
+    for text in [reach, c.read(CANYON)] {
+        assert_eq!(text.matches('\n').count(), text.matches("\r\n").count());
+    }
+    aliases_are_sound(&c);
+}
+
+/// A name a third class goes by is refused, as a class rename refuses it, and nothing is written.
+/// So is an alias of the class itself that is in a form this cannot edit.
+#[test]
+fn a_split_is_refused_over_an_alias_it_cannot_settle() {
+    for (file, list, why) in [
+        (
+            GAGE,
+            "aliases: [meter, Canyon]\n",
+            "`canyon` is an alias of class `gage`: .yidam/corpus/gage.ont.yml declares `Canyon` at \
+             `aliases[1]`",
+        ),
+        (
+            REACH,
+            "aliases: [canyon,\n  segment]\n",
+            "reach.ont.yml: `aliases:` is written",
+        ),
+    ] {
+        let c = Corpus::new();
+        with_text(&c, file, list);
+        assert!(c.gate_is_clean(), "{list}");
+        for how in [&["migrate", "--dry-run"][..], &["migrate"]] {
+            let args = [how, &["split", "reach", "canyon", "lower-canyon"]].concat();
+            refused(&c, &args, why);
+        }
+    }
+}
+
 /// A split and a merge each move nodes, so each carries the ids into the question set (#2670).
 #[test]
 fn a_split_and_a_merge_follow_their_nodes_into_the_question_set() {

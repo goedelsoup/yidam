@@ -3,7 +3,8 @@
 //!
 //! A split and a merge both move instances from one class to another, which is most of what a
 //! class rename does. What each adds is deciding which declarations hold afterwards. A split
-//! copies every one, and leaves narrowing them to `remove-property` and `remove-edge`. A merge
+//! copies every one but `aliases:`, and leaves narrowing them to `remove-property` and
+//! `remove-edge`. A name belongs to one class, so the class that was there keeps its own. A merge
 //! keeps `<into>`'s, and is refused where an instance would be left holding something `<into>`
 //! does not declare.
 
@@ -19,6 +20,7 @@ use super::migrate::{
 use super::migrate_blocks::Docs;
 use super::migrate_move::{mentions, resolved, text_of};
 use super::migrate_op::{Counted, Kind, Migration, Site};
+use super::migrate_promote::read_class;
 use super::migrate_remove::take_items;
 use super::rename::{relative_target, Left, Unhandled};
 use super::rename_filters::Change;
@@ -205,6 +207,34 @@ fn left_behind(root: &Path, corpus: &Path, class: &str, report: &mut MigrateRepo
         }));
 }
 
+/// Take `new` out of the aliases of the class it is split from, which would otherwise go on
+/// declaring another class's name (#3182).
+fn give_up_name(
+    corpus: &Path,
+    (class, new): (&str, &str),
+    file: &str,
+    docs: &mut Docs,
+    report: &mut MigrateReport,
+) {
+    let gone: Vec<usize> = read_class(corpus, class)
+        .aliases_that_are(new)
+        .into_iter()
+        .map(|(at, _)| at)
+        .collect();
+    if gone.is_empty() {
+        return;
+    }
+    let Some(removed) = docs.edit(file, report, |d| d.take_aliases(&gone)) else {
+        return;
+    };
+    let held = report.removed.entry(file.to_string()).or_default();
+    held.extend(removed);
+    report.unaliased.push(format!(
+        "`{new}` was an alias of `{class}` and is now a class of its own, so `{class}` no longer \
+         declares it."
+    ));
+}
+
 pub(super) fn plan_split(root: &Path, corpus: &Path, op: &Split, report: &mut MigrateReport) {
     let (class, new) = (op.class.as_str(), op.new.as_str());
     if !check_class(corpus, class, report) {
@@ -216,6 +246,7 @@ pub(super) fn plan_split(root: &Path, corpus: &Path, op: &Split, report: &mut Mi
         ));
     } else {
         super::migrate::check_new_name("class", new, report);
+        super::migrate::check_no_alias(corpus, new, Some(class), report);
         if ont_path(corpus, new).exists() || corpus.join(new).exists() {
             report.blocked.push(format!(
                 "`{new}` already exists — a split writes a new class"
@@ -255,6 +286,12 @@ pub(super) fn plan_split(root: &Path, corpus: &Path, op: &Split, report: &mut Mi
     if !report.blocked.is_empty() {
         return;
     }
+    if let Some(file) = classes.get(class) {
+        give_up_name(corpus, (class, new), file, &mut docs, report);
+    }
+    if !report.blocked.is_empty() {
+        return;
+    }
     // Every edge at the class is declared at the new one too: the instances that moved keep
     // each link they had, and each link at them.
     for file in classes.values() {
@@ -276,7 +313,17 @@ pub(super) fn plan_split(root: &Path, corpus: &Path, op: &Split, report: &mut Mi
     if let Some(file) = classes.get(class) {
         let copy = rel(root, &ont_path(corpus, new));
         docs.copy(file, &copy);
-        docs.edit(&copy, report, |d| d.set_class(new));
+        let aliases = docs.edit(&copy, report, |d| {
+            d.set_class(new)?;
+            Ok(d.drop_key("aliases"))
+        });
+        // A list with nothing in it was no name, and there is nothing to say of it.
+        let named = |v: Value| !v.is_null() && v.as_sequence().is_none_or(|s| !s.is_empty());
+        if aliases.flatten().is_some_and(named) {
+            report.unaliased.push(format!(
+                "`{new}` is written without `aliases:`. `{class}` keeps the ones it declares."
+            ));
+        }
         report.created.push(copy);
     }
     move_instances(&mut docs, &instances, &moving, (class, new), false, report);

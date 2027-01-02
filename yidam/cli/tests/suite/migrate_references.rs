@@ -93,7 +93,7 @@ fn findings(c: &Corpus) -> BTreeMap<String, usize> {
 }
 
 /// The report at the start of `out`, which may have a line of `lint`'s after it.
-fn json(out: &str) -> Value {
+pub(crate) fn json(out: &str) -> Value {
     let mut read = serde_json::Deserializer::from_str(out).into_iter::<Value>();
     read.next()
         .unwrap()

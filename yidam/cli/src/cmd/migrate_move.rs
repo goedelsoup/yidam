@@ -188,18 +188,22 @@ impl<'a> Ends<'a> {
             0 => Err(format!(
                 "is linked with no `{}`{by} — name one with --assign {}=<{}>",
                 self.to,
-                stem(owner),
+                operand(self.from, owner),
                 self.to
             )),
             1 => Ok(linked.and_then(BTreeSet::first).map_or("", String::as_str)),
             n => {
-                let names: Vec<&str> = linked.into_iter().flatten().map(|d| stem(d)).collect();
+                let names: Vec<&str> = linked
+                    .into_iter()
+                    .flatten()
+                    .map(|d| operand(self.to, d))
+                    .collect();
                 Err(format!(
                     "is linked with {n} instances of `{}`{by} ({}) — name one with --assign \
                      {}=<{}>",
                     self.to,
                     names.join(", "),
-                    stem(owner),
+                    operand(self.from, owner),
                     self.to
                 ))
             }
@@ -212,7 +216,7 @@ impl<'a> Ends<'a> {
             if !owners.contains(owner.as_str()) {
                 report.blocked.push(format!(
                     "--assign names `{}`, a `{}` that holds no `{what}`",
-                    stem(owner),
+                    operand(self.from, owner),
                     self.from
                 ));
             }
@@ -225,16 +229,29 @@ pub(super) fn resolved(id: &str, target: &str) -> String {
     slash(&resolve_target(Path::new(id), target))
 }
 
-pub(super) fn stem(id: &str) -> &str {
-    let name = id.rsplit('/').next().unwrap_or(id);
-    name.strip_suffix(".yml").unwrap_or(name)
+/// The corpus id an operand is read as: `birmingham`, `scene/birmingham` and
+/// `scene/birmingham.yml` are each `scene/birmingham.yml`.
+fn read_as(class: &str, name: &str) -> String {
+    let name = name.strip_prefix(&format!("{class}/")).unwrap_or(name);
+    format!("{class}/{}.yml", name.strip_suffix(".yml").unwrap_or(name))
 }
 
-/// The instance an operand names: `birmingham`, `scene/birmingham` or `scene/birmingham.yml`.
+/// The instance an operand names, where the class has it.
 fn named(class: &str, name: &str, files: &BTreeMap<String, String>) -> Option<String> {
-    let name = name.strip_prefix(&format!("{class}/")).unwrap_or(name);
-    let id = format!("{class}/{}.yml", name.strip_suffix(".yml").unwrap_or(name));
+    let id = read_as(class, name);
     files.contains_key(&id).then_some(id)
+}
+
+/// The shortest operand that [`read_as`] takes for the instance `id`, which is how a message
+/// names one (#3052). That is its path below the class, as `up/tailwater`, and the whole id where
+/// that path starts with the class's own name.
+fn operand<'a>(class: &str, id: &'a str) -> &'a str {
+    let bare = |name: &'a str| name.strip_suffix(".yml").unwrap_or(name);
+    let below = id.strip_prefix(class).and_then(|b| b.strip_prefix('/'));
+    [bare(below.unwrap_or(id)), bare(id)]
+        .into_iter()
+        .find(|name| read_as(class, name) == id)
+        .unwrap_or(id)
 }
 
 /// Both classes exist and are two.
@@ -376,8 +393,8 @@ pub(super) fn plan_property(
                 Some(_) if *there == taken.value => dropped(file, taken.text(), report),
                 Some(first) => report.blocked.push(format!(
                     "{into}: `{}` and `{}` both send it a `{property}`, and the two differ",
-                    stem(first),
-                    stem(id)
+                    operand(&op.from, first),
+                    operand(&op.from, id)
                 )),
                 None => report.blocked.push(format!(
                     "{into}: already holds a `{property}`, which `{}` does not declare",
@@ -745,5 +762,26 @@ impl<'a> Migration<'a> for &'a MoveEdge {
     }
     fn render(report: &MigrateReport) -> String {
         render_edits(report, "queries")
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// What a message calls an instance is read back as that instance (#3052).
+    #[test]
+    fn an_operand_names_the_instance_it_was_made_from() {
+        for (id, name) in [
+            ("reach/tailwater.yml", "tailwater"),
+            ("reach/up/tailwater.yml", "up/tailwater"),
+            ("reach/reach/tailwater.yml", "reach/reach/tailwater"),
+            ("reach/reach.yml", "reach"),
+            ("reach/reaches/a.yml", "reaches/a"),
+            ("reach/a.yml.yml", "reach/a.yml.yml"),
+        ] {
+            assert_eq!(operand("reach", id), name);
+            assert_eq!(read_as("reach", name), id);
+        }
     }
 }

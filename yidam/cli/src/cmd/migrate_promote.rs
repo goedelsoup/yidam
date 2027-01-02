@@ -139,6 +139,7 @@ pub(super) fn plan(root: &Path, corpus: &Path, op: &Promote, report: &mut Migrat
     if !ont_path(corpus, &op.to).is_file() {
         if yidam_core::uri::is_slug(&op.to) {
             super::migrate::check_new_name("class", &op.to, report);
+            super::migrate::check_no_alias(corpus, &op.to, None, report);
         }
         for (_, property) in &op.map {
             super::migrate::check_new_name("property", property, report);
@@ -238,7 +239,7 @@ pub(super) fn source_class(
     Some(class)
 }
 
-fn read_class(corpus: &Path, name: &str) -> Class {
+pub(super) fn read_class(corpus: &Path, name: &str) -> Class {
     let path = ont_path(corpus, name);
     let text = std::fs::read_to_string(&path).unwrap_or_default();
     Class::parse(path.to_string_lossy().into_owned(), text)
