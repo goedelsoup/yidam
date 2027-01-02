@@ -995,6 +995,153 @@ fn a_staged_run_is_refused_where_a_link_leads_to_the_corpus() {
     assert!(r.stdout.contains("Checked 4 instances"), "{}", r.stderr);
 }
 
+/// Each gate is refused with every one of `says`. Then run, in `dir`, the first git command that the
+/// refusal names, and each gate passes (#2995).
+#[track_caller]
+fn the_step_helps(root: &Path, dir: &Path, args: &[&str], says: &[&str]) {
+    each_is_refused(root, args, says, 1);
+    let said = run(root, &[&staged(GATES[0]), args].concat()).stderr;
+    let (_, step) = said.split_once("`git ").expect(&said);
+    let (step, _) = step.split_once('`').unwrap();
+    let step: Vec<&str> = step.split(' ').collect();
+    git(
+        dir,
+        &[&["-c", "protocol.file.allow=always"], &step[..]].concat(),
+    );
+    for gate in GATES {
+        let r = run(root, &[&staged(gate), args].concat());
+        assert_eq!(
+            r.code, 0,
+            "{gate:?} after {step:?}: {}{}",
+            r.stdout, r.stderr
+        );
+    }
+}
+
+/// A corpus that git ignores is staged only with `-f`. One that is deleted has nothing to stage, and
+/// is restored from `HEAD`, whether or not an ignored file is left where it was (#2995).
+#[test]
+fn journey_smoke_a_staged_run_names_a_step_for_a_corpus_ignored_or_deleted() {
+    let tmp = clean();
+    let root = tmp.path();
+    let deleted = ["is staged for deletion", "`git commit --no-verify`"];
+    git(root, &["rm", "-r", "-q", ".yidam"]);
+    the_step_helps(root, root, &[], &deleted);
+    std::fs::write(root.join(".git/info/exclude"), ".yidam/cache/\n").unwrap();
+    git(root, &["rm", "-r", "-q", ".yidam"]);
+    std::fs::create_dir_all(root.join(".yidam/cache")).unwrap();
+    std::fs::write(root.join(".yidam/cache/x"), "x\n").unwrap();
+    the_step_helps(root, root, &[], &deleted);
+
+    std::fs::write(root.join(".git/info/exclude"), ".yidam\n").unwrap();
+    // Its files are still here, so it is not deleted, though `HEAD` has it and the index does not.
+    for commit in [false, true] {
+        git(root, &["rm", "-r", "-q", "--cached", ".yidam"]);
+        if commit {
+            git(root, &["commit", "-q", "-m", "retire: the corpus"]);
+        }
+        the_step_helps(root, root, &[], &["is not staged", "git ignores it"]);
+    }
+    std::fs::remove_dir_all(root.join(".yidam")).unwrap();
+    git(root, &["rm", "-r", "-q", "--cached", ".yidam"]);
+    std::fs::create_dir(root.join(".yidam")).unwrap();
+    each_is_refused(root, &[], &["There is no file in .yidam to stage"], 1);
+}
+
+/// The directory that `--root` names can go with its corpus (#2995).
+#[test]
+fn a_staged_run_says_that_a_corpus_below_the_top_level_is_deleted() {
+    let tmp = nested();
+    let root = tmp.path();
+    git(root, &["rm", "-r", "-q", "sub"]);
+    assert!(!root.join("sub").exists());
+    let says = ["is staged for deletion", "--worktree sub/.yidam`"];
+    each_is_refused(root, &["--root", "sub"], &says, 1);
+    git(
+        root,
+        &[
+            "restore",
+            "--source=HEAD",
+            "--staged",
+            "--worktree",
+            "sub/.yidam",
+        ],
+    );
+    let r = run(root, &["graph-check", "--staged", "--root", "sub"]);
+    assert_eq!(r.code, 0, "{}{}", r.stdout, r.stderr);
+}
+
+/// A link whose end is here and not in the index stays in the commit, so what it leads to is what has
+/// to be staged. The gates passed on a `.yidam/corpus` like that (#2995).
+#[cfg(unix)]
+#[test]
+fn a_staged_run_says_to_stage_what_the_corpus_link_leads_to() {
+    for (link, text) in [(".yidam", "kb/held"), (".yidam/corpus", "../kb/held")] {
+        let tmp = clean();
+        let root = tmp.path();
+        let held = root.join("kb/held");
+        std::fs::create_dir(root.join("kb")).unwrap();
+        let link_at = root.join(link);
+        std::fs::rename(&link_at, &held).unwrap();
+        relink(text, &link_at);
+        git(root, &["rm", "-r", "-q", "--cached", ".yidam"]);
+        git(root, &["add", ".yidam"]);
+        let what = format!("is not staged whole: {link} is a link to kb/held, and the index");
+        the_step_helps(root, root, &[], &[&what, "`git add kb/held`"]);
+        git(root, &["rm", "-r", "-q", "--cached", "kb"]);
+        std::fs::write(root.join(".git/info/exclude"), "kb/\n").unwrap();
+        the_step_helps(root, root, &[], &[&what, "`git add -f kb/held`"]);
+        git(root, &["rm", "-r", "-q", "--cached", "kb"]);
+        common::git::init(&root.join("kb"), "fixture@yidam.test", "Fixture");
+        let other = "kb/held is in another git repository";
+        each_is_refused(root, &[], &[&what, other], 1);
+    }
+}
+
+/// Two names in a submodule that differ in case are one file on some disks, and git then fails with
+/// nothing missing. The corpus beside them was refused (#2995).
+#[test]
+fn a_staged_run_reads_a_submodule_with_two_names_that_differ_in_case() {
+    let (tmp, _origin) = with_a_submodule_at(".yidam");
+    let root = tmp.path();
+    let held = root.join(".yidam");
+    for name in ["docs/Read", "docs/read"] {
+        let text = tmp.path().join(".git/text");
+        std::fs::write(&text, name).unwrap();
+        let blob = common::git::out(&held, &["hash-object", "-w", text.to_str().unwrap()]);
+        let file = format!("100644,{blob},{name}");
+        git(&held, &["update-index", "--add", "--cacheinfo", &file]);
+    }
+    git(&held, &["commit", "-q", "-m", "observe: two names"]);
+    git(root, &["add", ".yidam"]);
+    let r = run(root, &["graph-check", "--staged"]);
+    assert_eq!(r.code, 0, "{}{}", r.stdout, r.stderr);
+    assert_eq!(r.stderr, "");
+}
+
+/// git does not check a submodule out again where its `.git` leads nowhere, so the refusal says to
+/// move it first (#2995).
+#[test]
+fn a_staged_run_says_to_move_a_submodule_whose_git_file_leads_nowhere() {
+    let (tmp, origin) = with_a_submodule_at(".yidam");
+    let root = tmp.path();
+    let held = root.join(".yidam");
+    std::fs::write(held.join(".git"), "gitdir: ../nowhere\n").unwrap();
+    let says = [
+        UNREAD_CORPUS,
+        "The .git in .yidam leads nowhere. Move .yidam out",
+    ];
+    each_is_refused(root, &[], &says, 1);
+    std::fs::rename(&held, origin.path().join("aside")).unwrap();
+    let update = ["submodule", "--quiet", "update", "--init", ".yidam"];
+    git(
+        root,
+        &[&["-c", "protocol.file.allow=always"], &update[..]].concat(),
+    );
+    let r = run(root, &["graph-check", "--staged"]);
+    assert_eq!(r.code, 0, "{}{}", r.stdout, r.stderr);
+}
+
 /// What is said of a corpus with a link that leads out of the commit.
 #[cfg(unix)]
 const LEADS_OUT: &str = "is not all in the commit, for a link leads out of it:";

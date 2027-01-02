@@ -155,11 +155,8 @@ pub(crate) fn to_stage(
     // Every path is from the top of the repository, and git reads one from where it is run.
     let same = |a: &Path, b: &Path| a.canonicalize().ok() == b.canonicalize().ok();
     let here = std::env::current_dir().is_ok_and(|cwd| same(&cwd, root));
-    let platform = match cfg!(windows) {
-        true => Platform::Windows,
-        false => Platform::Posix,
-    };
-    let (command, by_hand) = command(paths.iter().map(|p| pathspec(p, here)), platform);
+    let words = paths.iter().map(|p| pathspec(p, here));
+    let (command, by_hand) = command(words, Platform::HERE);
     ToStage {
         paths: paths.into_iter().collect(),
         command,
@@ -199,6 +196,20 @@ enum Platform {
     Posix,
     /// `cmd`, PowerShell and Git Bash, any of which may be the one it is pasted into (#2888).
     Windows,
+}
+
+impl Platform {
+    const HERE: Self = match cfg!(windows) {
+        true => Self::Windows,
+        false => Self::Posix,
+    };
+}
+
+/// `path`, from the top of the repository, as one argument of a git command that a person runs
+/// there. Unquoted where no one quoting works in every shell.
+pub(crate) fn git_argument(path: &str) -> String {
+    let spec = pathspec(path, true);
+    quoted(&spec, Platform::HERE).unwrap_or(spec)
 }
 
 /// The `git add` that stages `words`, and the words it leaves out because [`quoted`] has no
