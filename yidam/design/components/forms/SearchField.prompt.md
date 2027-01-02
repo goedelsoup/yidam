@@ -10,3 +10,7 @@ With `onSearch`, the field owns a search form. Place it outside other forms. Ent
 submit button send a trimmed, nonempty query. Busy searches keep the input editable.
 Clear the previous selection on edit and ignore responses for superseded queries.
 Use `hideLabel` only where surrounding text makes the purpose clear.
+
+Set `clearLabel="Clear search"` for a keyboard-accessible clear button while the field has
+text. Clearing calls `onChange('')` and focuses the field, even during a request. It never
+submits. Pass an object ref as `inputRef` to return from a result or a recovery action.

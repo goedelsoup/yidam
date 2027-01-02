@@ -12,6 +12,7 @@ export interface NodeCardProps {
   title: string;
   /** Short prose excerpt (clamped to 3 lines) */
   excerpt?: string;
+  match?: string;
   outgoing?: number;
   incoming?: number;
   lineCount?: number;
