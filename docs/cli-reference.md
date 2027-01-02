@@ -254,7 +254,7 @@ commit in the index. Where it cannot be read whole and a REGEN block reads what 
 `lint --staged` takes no `--commits`, `--bless` or `--init-baseline`.
 
 **`--fix` makes only the edits that leave no choice** ([#2539](https://github.com/rigpai/yidam/issues/2539)).
-None of them changes what the corpus claims. Six checks attach one:
+None of them changes what the corpus claims. Eleven checks attach one:
 
 | Check | The edit | When |
 |---|---|---|
@@ -262,12 +262,24 @@ None of them changes what the corpus claims. Six checks attach one:
 | `property-type` | Adds or removes the quotes | The other spelling says the same thing and has the declared type |
 | `broken-prose-link` | Spells the path from the file | The path resolves from the repository root, and its first directory is not beside the file |
 | `catalog-pin-abbreviated` | Writes all 40 digits | The abbreviation names one commit |
+| `dangling-edge`, `broken-prose-link`, `local-citation-unresolved`, `reference-unresolved`, `question-cite-unresolved`, `goal-node-missing` | Writes the node's present name | Exactly one node has the missing path in its `moved-from:` |
 
 A finding outside its *when* has no repair, and stays for a person. So does one in a REGEN block, a
 declared authorship region, a projected corpus or a domain article. A sangha resolution or position
 is a record, so a finding there has none either. `--fix` runs until no
 repair is left, so a second run changes nothing. It skips a file that changed while it ran,
 and a repair that overlaps another, and names each.
+
+**A reference to a renamed node says where the node is now**
+([#3254](https://github.com/rigpai/yidam/issues/3254)). One branch can rename a node while another
+links to its old name. Each branch passes, and the merge does not. The finding then ends with
+`the node is now at` and the path, and `--fix` writes that name as `rename` would. Nothing resolves
+through the old name, so the gate fails until the reference is rewritten.
+
+- **Two nodes that were at the path** give no answer. The finding names neither.
+- **Only the last move is followed.** A second rename replaces the `moved-from:` of the first.
+- **A record that must stay as written** says where the node went, and is not edited.
+- **Where the list already holds the new name**, the finding says so and has no repair.
 
 **It never writes the baseline.** Repairing a baselined finding leaves its entry stale, and a stale
 entry fails the gate. `--fix` lists those entries. Remove them, or run `lint --bless`, which also

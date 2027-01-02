@@ -21,7 +21,9 @@ pub const DANGLING_EDGE: CheckSpec = CheckSpec {
 /// reads unsaved buffers as nodes, so a link to a node somebody has typed and not yet saved
 /// resolves to a path that does not exist. On disk the two arms agree — a node came from the
 /// walk — so nothing about a `lint` run changes.
-pub fn dangling_edge(nodes: &[Node], edges: &Edges) -> Check {
+/// Where the target is the path one node left, the finding names that node and carries the edit
+/// (#3254). The edge dangles until the edit is made.
+pub(crate) fn dangling_edge(nodes: &[Node], edges: &Edges, moves: &Moves) -> Check {
     let mut violations = Vec::new();
     for (i, n) in nodes.iter().enumerate() {
         // The resolved edges, in the order the file wrote them, with the targetless links
@@ -37,10 +39,17 @@ pub fn dangling_edge(nodes: &[Node], edges: &Edges) -> Check {
                 continue;
             };
             if edge.to.is_none() && !edge.resolved.exists() {
-                violations.push(Violation::new(
-                    &n.rel,
-                    format!("target does not exist: {target}"),
-                ));
+                let went = moves.of_link(&n.rel, target);
+                let words = format!("target does not exist: {target}");
+                let fix = went.as_ref().and_then(|went| {
+                    let place = [Step::Key("links"), Step::At(index), Step::Key("target")];
+                    let to = went.target_from(&n.rel);
+                    moves::scalar_edit((&n.rel, &n.text, 1), &place, (target, &to))
+                });
+                violations.push(
+                    moves::finding(&n.rel, words, went.as_ref())
+                        .fixed_by(fix.into_iter().collect()),
+                );
             }
         }
     }
@@ -510,6 +519,10 @@ pub fn edge_qualifier_value(nodes: &[Node], edges: &Edges, classes: &[Class]) ->
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn dangling(nodes: &[Node]) -> Check {
+        dangling_edge(nodes, &edges_of(nodes), &Moves::over(nodes))
+    }
     use crate::cmd::lint::testkit::*;
 
     /// **The collision this field exists to resolve.** One corpus, one undeclared
@@ -661,7 +674,7 @@ mod tests {
             "class: gage\nproperties:\n  parameter: \"00060\"\n  claim_tag: open\nlinks:\n  - target: ../concept/gone.yml\n    relationship: sourcs-from\n",
         );
         assert!(unlicensed_edge(&nodes, &edges_of(&nodes), &classes).passed());
-        assert_eq!(dangling_edge(&nodes, &edges_of(&nodes)).violations.len(), 1);
+        assert_eq!(dangling(&nodes).violations.len(), 1);
     }
 
     /// The finding no existing check could produce. `dangling-edge` catches an edge to
@@ -742,7 +755,7 @@ mod tests {
                 "class: a\n",
             ));
         }
-        dangling_edge(&nodes, &edges_of(&nodes)).violations.len()
+        dangling(&nodes).violations.len()
     }
 
     /// `\` is a separator on every platform, so `b\x.yml` is `a/b/x.yml` and nothing else.

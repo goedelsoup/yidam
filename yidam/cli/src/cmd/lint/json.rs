@@ -410,7 +410,9 @@ pub fn build(root: &Path, all: &[Check], baseline: &Baseline, d: &Diff) -> LintR
                         span: span_for(
                             root,
                             &v.node,
-                            &v.detail,
+                            // Not the whole detail: a finding can go on to say where the node
+                            // it misses is now, and no line of this file holds that.
+                            v.about(),
                             v.span_scope.unwrap_or(check.span_scope),
                         ),
                         fix: v.fix.iter().map(fix_out).collect(),

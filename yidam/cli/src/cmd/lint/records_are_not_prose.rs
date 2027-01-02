@@ -8,6 +8,7 @@
 //! since #2374 `cmd/diff.rs`, `cmd/lsp.rs` and `cmd/rename.rs`.
 
 use super::checks;
+use super::moves::Moves;
 use super::testkit::node;
 use crate::claims;
 use crate::findings::fixture::{carrying, LOADED};
@@ -104,7 +105,8 @@ fn the_prose_link_reader_reads_no_link_from_a_record() {
         "{:?}",
         links.iter().map(|l| &l.target).collect::<Vec<_>>()
     );
-    let broken = checks::broken_prose_link_with_rows(&links, Path::new("/repo"), &[]);
+    let broken =
+        checks::broken_prose_link_with_rows(&links, (Path::new("/repo"), &Moves::over(&[])), &[]);
     assert_eq!(broken.violations.len(), 0);
     // The lines are still there, blank, so every line number after the block is the file's.
     let lines = crate::prose_link::prose_lines(&carried);

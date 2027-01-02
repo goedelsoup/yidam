@@ -118,6 +118,7 @@ pub(crate) struct Input<'a> {
     question_checks: OnceLock<super::questions::Checks>,
     declared_tables: OnceLock<Vec<super::tables::Table>>,
     table_checks: OnceLock<super::tables::Checks>,
+    moves: OnceLock<super::moves::Moves<'a>>,
 }
 
 impl<'a> Input<'a> {
@@ -183,6 +184,7 @@ impl<'a> Input<'a> {
             question_checks: OnceLock::new(),
             declared_tables: OnceLock::new(),
             table_checks: OnceLock::new(),
+            moves: OnceLock::new(),
         }
     }
 
@@ -230,6 +232,12 @@ impl<'a> Input<'a> {
 
     pub(crate) fn edges(&self) -> &'a Edges {
         self.corpus.edges()
+    }
+
+    /// Where each renamed node went, for a finding about the path it left (#3254).
+    pub(crate) fn moves(&self) -> &super::moves::Moves<'a> {
+        self.moves
+            .get_or_init(|| super::moves::Moves::over(self.nodes()))
     }
 
     // ── derived ─────────────────────────────────────────────────────────────────
@@ -814,8 +822,9 @@ impl<'a> Input<'a> {
     /// arm every corpus can actually use, and the external four have never had a subject in
     /// any measured corpus.
     pub(crate) fn local_citation_checks(&self) -> &local_citations::Checks {
-        self.local_citation_checks
-            .get_or_init(|| local_citations::checks(self.nodes(), self.claim_fields()))
+        self.local_citation_checks.get_or_init(|| {
+            local_citations::checks(self.nodes(), self.claim_fields(), self.moves())
+        })
     }
 
     /// `.yidam/asks/`, read once for both of its checks (#1467).
@@ -843,6 +852,7 @@ impl<'a> Input<'a> {
                 nodes: self.nodes(),
                 edges: self.edges(),
                 fields: self.claim_fields(),
+                moves: self.moves(),
             })
         })
     }

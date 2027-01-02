@@ -29,6 +29,7 @@ pub(crate) mod line_citations;
 pub(crate) mod lineage;
 pub(crate) mod local_citations;
 pub(crate) mod model;
+pub(crate) mod moves;
 pub(crate) mod not_read;
 pub(crate) mod pins;
 pub(crate) mod prose_commits;
@@ -380,7 +381,7 @@ const ROSTER: &[Entry] = &[
     Entry {
         spec: &checks::DANGLING_EDGE,
         asked: Asked::Always,
-        run: |i| checks::dangling_edge(i.nodes(), i.edges()),
+        run: |i| checks::dangling_edge(i.nodes(), i.edges(), i.moves()),
     },
     Entry {
         spec: &checks::EDGE_LEAVES_THE_CORPUS,
@@ -669,7 +670,7 @@ const ROSTER: &[Entry] = &[
     Entry {
         spec: &checks::REFERENCE_UNRESOLVED,
         asked: Asked::Always,
-        run: |i| checks::reference_unresolved(i.nodes()),
+        run: |i| checks::reference_unresolved(i.nodes(), i.moves()),
     },
     Entry {
         spec: &checks::MISSING_LABEL,
@@ -972,7 +973,8 @@ const ROSTER: &[Entry] = &[
         spec: &checks::BROKEN_PROSE_LINK,
         asked: Asked::Always,
         run: |i| {
-            checks::broken_prose_link_with_rows(i.prose_links(), i.root(), i.declared_tables())
+            let at = (i.root(), i.moves());
+            checks::broken_prose_link_with_rows(i.prose_links(), at, i.declared_tables())
         },
     },
     Entry {

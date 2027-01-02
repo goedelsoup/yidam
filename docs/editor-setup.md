@@ -45,7 +45,7 @@ has it. `--features vector-read` adds nothing to the LSP.
   is read from the buffer. The candidates come from the graph as of the last save.
 - **Quick fixes** for the findings `yidam lint --fix` repairs, with the same edits. They are computed over
   the buffer, and your editor applies them. [The reference](cli-reference.md#checks-and-gates) lists
-  the six checks and what is never repaired. A fix is offered on its diagnostic's line and on the line it
+  the checks and what is never repaired. A fix is offered on its diagnostic's line and on the line it
   edits. Fixing a finding the baseline accepts leaves a stale entry, and a stale entry fails the gate.
   The VS Code extension offers the same fixes from its last lint of the saved files. It offers none on a line
   that has changed since. The web editor does not show these.

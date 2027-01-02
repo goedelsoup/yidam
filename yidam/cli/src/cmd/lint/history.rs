@@ -1162,8 +1162,9 @@ pub fn class_question_age(root: &Path) -> HashMap<(String, String), Age> {
 /// The node a path's content says it continues, resolved as a `target:` is.
 ///
 /// `yidam rename` writes it. Read from `extra` rather than a field of its own, because
-/// nothing but this fold reads it. A revision that did not parse declares nothing.
-fn moved_from(path: &str, inst: &crate::parse::CorpusInstance) -> Option<String> {
+/// nothing but this fold and [`super::moves`] reads it here. A revision that did not parse
+/// declares nothing.
+pub(super) fn moved_from(path: &str, inst: &crate::parse::CorpusInstance) -> Option<String> {
     let from = inst.extra.get("moved-from")?.as_str()?;
     Some(crate::paths::slash(&resolve_target(Path::new(path), from)))
 }

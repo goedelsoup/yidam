@@ -20,8 +20,9 @@
 //! the reader refuses it. A negative goal expects no node, and has nothing to hold.
 
 use super::input::Input;
-use super::model::{Check, CheckSpec, Severity, Violation};
-use crate::cmd::bench::{questions::question_line, read_goals, GoalSet, GOALS_FILE};
+use super::model::{Check, CheckSpec, FixEdit, Severity, Violation};
+use super::moves::{self, Step, Went};
+use crate::cmd::bench::{questions::question_line, read_goals, Goal, GoalSet, GOALS_FILE};
 use crate::cmd::rename_questions::GOALS;
 use crate::corpus::id::{NodeId, CORPUS_DIR};
 
@@ -81,27 +82,60 @@ fn missing(i: &Input, text: &str, set: &GoalSet) -> Vec<Violation> {
     let expected = set
         .goals
         .iter()
-        .flat_map(|g| g.expect.iter().map(move |id| (g, id)));
+        .enumerate()
+        .flat_map(|(at, g)| (0..g.expect.len()).map(move |nth| (at, g, nth)));
     let paired = written.len() == expected.clone().count();
     expected
         .enumerate()
-        .filter_map(|(n, (goal, id))| {
+        .filter_map(|(n, (at, goal, nth))| {
+            let id = &goal.expect[nth];
             let why = gone(i, id)?;
             let line = written
                 .get(n)
                 .filter(|c| paired && c.id == *id)
                 .map(|c| c.line)
                 .or_else(|| question_line(text, &goal.id));
-            Some(Violation::new(
-                place(line),
-                format!(
-                    "goal `{}` expects `{}`, and {why} — correct the id, or remove the goal",
-                    goal.id,
-                    id.trim()
-                ),
-            ))
+            let words = format!(
+                "goal `{}` expects `{}`, and {why} — correct the id, or remove the goal",
+                goal.id,
+                id.trim()
+            );
+            let went = i.moves().of_id(NodeId::typed(id, CORPUS_DIR).as_str());
+            let fix = went
+                .as_ref()
+                .and_then(|went| respelled((text, line.unwrap_or(1)), (at, goal, nth), went));
+            Some(
+                moves::finding(place(line), words, went.as_ref())
+                    .fixed_by(fix.into_iter().collect()),
+            )
         })
         .collect()
+}
+
+/// The edit that gives a node's present id where a goal expects it by its old one, in the form the
+/// entry has: `.yml` or not, and whatever path is before the id.
+///
+/// `None` where the goal already expects the node by its present id. It would then expect one
+/// node twice, and which entry to take out is the author's to say.
+fn respelled(
+    (text, near): (&str, usize),
+    (at, goal, nth): (usize, &Goal, usize),
+    went: &Went,
+) -> Option<FixEdit> {
+    let now = went.id();
+    let twice = |id: &String| NodeId::typed(id, CORPUS_DIR).as_str() == now;
+    if goal.expect.iter().any(twice) {
+        return None;
+    }
+    let written = goal.expect[nth].as_str();
+    let to = Went::respelled(written, &went.old_id(), &now)?;
+    let place = [
+        Step::Key("goals"),
+        Step::At(at),
+        Step::Key("expect"),
+        Step::At(nth),
+    ];
+    moves::scalar_edit((GOALS.file, text, near), &place, (written, &to))
 }
 
 /// Why the node `written` names is not there, or `None` where it is or where nobody can tell.

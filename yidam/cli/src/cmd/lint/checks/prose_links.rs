@@ -16,7 +16,7 @@ pub(crate) use crate::prose_link::{line_links, prose_lines, prose_links, ProseLi
 
 #[cfg(test)]
 fn broken_prose_link(links: &[ProseLink]) -> Check {
-    broken_prose_link_with_rows(links, Path::new(""), &[])
+    broken_prose_link_with_rows(links, (Path::new(""), &Moves::over(&[])), &[])
 }
 
 pub const BROKEN_PROSE_LINK: CheckSpec = CheckSpec {
@@ -35,20 +35,29 @@ pub const BROKEN_PROSE_LINK: CheckSpec = CheckSpec {
 /// [`broken_prose_link`], with each `#row=` fragment resolved against the table its entry
 /// declares (RFC-0059 §2.5). `tables` is [`super::super::tables::declared`]'s reading, and `root` is
 /// what each declaring entry's path is relative to.
+///
+/// Where the target is the path one node left, the finding names that node and carries the edit
+/// (#3254).
 pub(crate) fn broken_prose_link_with_rows(
     links: &[ProseLink],
-    root: &Path,
+    (root, moves): (&Path, &Moves),
     tables: &[super::super::tables::Table],
 ) -> Check {
     let mut violations: Vec<Violation> = links
         .iter()
         .filter(|l| !l.resolved.exists())
         .map(|l| {
-            Violation::new(
-                format!("{}:{}", l.file, l.line),
-                format!("`{}` does not resolve from this file's directory", l.target),
-            )
-            .fixed_by(from_the_root(l, root).into_iter().collect())
+            let went = moves.of_link(&l.file, &l.target);
+            let words = format!("`{}` does not resolve from this file's directory", l.target);
+            let moved = went.as_ref().and_then(|went| moves.link_edit(l, went));
+            let fix = match (&went, from_the_root(l, root)) {
+                (Some(_), None) => moved,
+                (None, root) => root,
+                // The author meant one of two files, and the tree does not say which.
+                (Some(_), Some(_)) => None,
+            };
+            moves::finding(format!("{}:{}", l.file, l.line), words, went.as_ref())
+                .fixed_by(fix.into_iter().collect())
         })
         .collect();
     for l in links.iter().filter(|l| l.resolved.exists()) {

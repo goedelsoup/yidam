@@ -130,6 +130,7 @@ mod library_surface;
 mod link_qualifiers;
 mod lint_annotations;
 mod lint_fix;
+mod lint_fix_moves;
 // Runs a workflow step written in POSIX shell.
 #[cfg(unix)]
 mod lint_install_retry;

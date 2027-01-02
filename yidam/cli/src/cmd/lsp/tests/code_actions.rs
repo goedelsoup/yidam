@@ -224,6 +224,65 @@ fn a_quick_fix_leaves_what_lint_fix_leaves() {
     }
 }
 
+/// A reference to a renamed node is offered the same edit `lint --fix` makes, at the line that
+/// makes it, for each check that can say where the node went (#3254).
+#[test]
+fn a_reference_to_a_renamed_node_is_offered_its_new_name() {
+    let moved = format!("{}moved-from: ../gauge/outlet.yml\n", node("  code: ok\n"));
+    let edge = |id: &str| {
+        let head = node("  code: \"../gauge/outlet.yml\"\n");
+        format!("{head}links:\n  - {{relationship: é𝒜, target: ../gauge/{id}.yml}}\n")
+    };
+    let goal = |id: &str| {
+        format!(
+            "version: 1\ncorpus: c\ngoals:\n  - id: g\n    question: Q?\n    \
+             anchored: gauge\n    flat: gauges\n    expect:\n      - gauge/{id}\n"
+        )
+    };
+    let question = |id: &str| {
+        format!(
+            "version: 1\ncorpus: c\nquestions:\n  - {{id: q, question: Q?, kind: lookup, \
+             cites: [gauge/{id}]}}\n"
+        )
+    };
+    let cites = |id: &str| format!("{}cites:\n  - node: gauge/{id}\n", node("  code: ok\n"));
+    let refers = |id: &str| format!("{}references:\n  - node/gauge/{id}\n", node("  code: ok\n"));
+    let link = |id: &str| format!("é𝒜 [o](../corpus/gauge/{id}.yml#label)\n");
+    // The line of each finding, counted from 0. A bench finding is on the line of its entry.
+    type Text<'a> = &'a dyn Fn(&str) -> String;
+    let cases: [(&str, &str, Text, usize); 6] = [
+        ("dangling-edge", NODE, &edge, 6),
+        ("broken-prose-link", ".yidam/notes/a.md", &link, 0),
+        ("local-citation-unresolved", NODE, &cites, 6),
+        ("reference-unresolved", NODE, &refers, 6),
+        (
+            "question-cite-unresolved",
+            ".yidam/bench/questions.yml",
+            &question,
+            3,
+        ),
+        ("goal-node-missing", ".yidam/bench/goals.yml", &goal, 8),
+    ];
+    for (check, rel, text, line) in cases {
+        let before = text("outlet");
+        let tmp = repo(&[(".yidam/corpus/gauge/mouth.yml", &moved), (rel, &before)]);
+        let mut editor = Editor::new(tmp.path());
+        editor.open(rel, &before);
+        let shown = editor.published(rel);
+        let shown = shown.iter().find(|d| d["code"] == check).unwrap();
+        assert_eq!(shown["range"]["start"]["line"], line, "{check}: {shown}");
+        let said = shown["message"].as_str().unwrap();
+        assert!(
+            said.contains("; the node is now at `.yidam/corpus/gauge/mouth.yml`\n\n"),
+            "{said}"
+        );
+        let actions = editor.at(rel, line);
+        assert_eq!(actions.len(), 1, "{check}: {actions:#?}");
+        let offered = applied(&before, &actions[0], &editor.uri(rel));
+        assert_eq!(offered, text("mouth"), "{check}");
+    }
+}
+
 /// `catalog-pin-abbreviated` needs a commit to name, so it stands apart from the others.
 #[test]
 fn an_abbreviated_pin_is_offered_in_full() {
