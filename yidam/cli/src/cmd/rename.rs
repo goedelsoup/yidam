@@ -71,6 +71,12 @@
 //! [`super::rename_questions`]. Those edits are counted apart from the inbound links. A set that
 //! cannot be read is left alone and named in the report.
 //!
+//! # The lint baseline
+//!
+//! An entry of `.yidam/lint-baseline.yml` names its node by path, and follows it (#3462). So a
+//! violation the corpus accepted is still accepted after the move, with its `since:` and its
+//! `note:`. That is [`super::rename_baseline`], for a node, for a catalog entry and for `migrate`.
+//!
 //! # Catalog entries
 //!
 //! A catalog entry is renamed the same way (#1159). The edges into it are every corpus
@@ -99,6 +105,7 @@ use anyhow::Result;
 use std::fmt::Write as _;
 use std::path::Path;
 
+use super::rename_baseline;
 use super::rename_class;
 use super::rename_questions;
 use super::rename_refs as refs;
@@ -151,6 +158,8 @@ pub(crate) enum What {
     Class,
     /// A catalog entry's own `name:`.
     Name,
+    /// An entry of the lint baseline: its `node:`, or a name in its words.
+    Baseline,
 }
 
 /// A reference this command will not touch, and the caller should know about.
@@ -182,7 +191,7 @@ pub(crate) enum Left {
     Class,
     /// A catalog entry's `name:` that is not its old file name.
     Name,
-    /// A bench set, or a goal in one.
+    /// A bench set or the lint baseline, which could not be read, or a goal in a set.
     Set,
 }
 
@@ -260,19 +269,22 @@ impl RenameReport {
     /// What [`Self::inbound`] counts, as the summary and the commit subject both say it: a number
     /// for each kind of reference, and none for a kind there is none of. An edge is always said.
     fn counted(&self) -> String {
-        if self.catalog {
-            return format!("{} citation(s)", self.inbound().count());
-        }
         let of = |what| self.inbound().filter(|e| e.place.what == what).count();
-        let mut each = vec![format!("{} inbound link(s)", of(What::Edge))];
+        let baseline = of(What::Baseline);
+        let mut each = vec![match self.catalog {
+            true => format!("{} citation(s)", self.inbound().count() - baseline),
+            false => format!("{} inbound link(s)", of(What::Edge)),
+        }];
         for (what, name) in [
             (What::Prose, "prose link(s)"),
             (What::Cite, "local citation(s)"),
             (What::Reference, "`references:` entry(s)"),
             (What::Question, "question citation(s)"),
             (What::Goal, "expected answer(s)"),
+            (What::Baseline, "name(s) in the lint baseline"),
         ] {
-            if of(what) > 0 {
+            // A catalog rename counts every kind of citation as one.
+            if of(what) > 0 && (!self.catalog || what == What::Baseline) {
                 each.push(format!("{} {name}", of(what)));
             }
         }
@@ -830,13 +842,31 @@ fn prose(root: &Path, file: (&Path, &Path), called: &refs::Called, report: &mut 
         let text = std::fs::read_to_string(&source.path).unwrap_or_default();
         (source, text)
     });
-    for page in refs::follow(&moved, pages, &|rel| report.named(called, rel)) {
+    let mut pages = refs::follow(&moved, pages, &|rel| report.named(called, rel));
+    // Last, since its words quote what the command changes in every other file.
+    pages.sort_by_key(|page| page.source.rel == rename_baseline::FILE);
+    let files = [(called.rel.to_string(), called.now.to_string())];
+    let files = files.into_iter().collect();
+    for page in pages {
         let refs::Page {
             source,
             text,
-            edits,
-            refused,
+            mut edits,
+            mut refused,
         } = page;
+        if source.rel == rename_baseline::FILE && source.standing == refs::Standing::Ours {
+            let change = rename_baseline::Change {
+                files: &files,
+                edits: report.edits.iter().collect(),
+                line: &|_, line| line,
+            };
+            match rename_baseline::follow(root, &change) {
+                rename_questions::Outcome::Untouched => {}
+                rename_questions::Outcome::Unreadable(left) => report.unhandled.push(left),
+                rename_questions::Outcome::Edited { edits: made, .. } => edits.extend(made),
+                rename_questions::Outcome::Refused(why) => refused.extend(why),
+            }
+        }
         let file = report.named(called, &source.rel);
         let mut lines = std::collections::BTreeSet::new();
         match source.standing {
@@ -1099,10 +1129,7 @@ fn plan_catalog(root: &Path, corpus: &Path, from: String, new: &str) -> RenameRe
         from: from.clone(),
         to: to.clone(),
     });
-    report.commit_subject = format!(
-        "migrate: {from} → {to} ({} citation(s) rewritten)",
-        report.inbound().count()
-    );
+    report.commit_subject = format!("migrate: {from} → {to} ({} rewritten)", report.counted());
     report
 }
 
@@ -1170,7 +1197,7 @@ pub(crate) fn locate(text: &str, e: &Edit, free: impl Fn(usize) -> bool) -> Opti
             .filter(|c| c.line == e.line)
             .map(|c| (c.start, c.end))
             .collect(),
-        What::Cite | What::Reference | What::Name => vec![],
+        What::Cite | What::Reference | What::Name | What::Baseline => vec![],
     };
     let held = |&(start, end): &(usize, usize)| {
         line.get(start..end) == Some(e.from.as_str()) && free(start)

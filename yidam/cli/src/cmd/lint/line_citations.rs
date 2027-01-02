@@ -974,6 +974,7 @@ pub fn dead_line_citation(citations: &[LineCitation]) -> Check {
             c.dead_reason().map(|why| {
                 Violation::new(format!("{}:{}", c.file, c.line), why + &c.moved_clause())
                     .concerning(c.about())
+                    .always_saying(format!("`{}`", c.anchor()))
                     .fixed_by(c.fix.clone())
             })
         })
@@ -1028,6 +1029,7 @@ pub fn slid_line_citation(citations: &[LineCitation]) -> Check {
                 ),
             )
             .concerning(c.about())
+            .always_saying(format!("the quoted words beside `{}`", c.anchor()))
             .fixed_by(c.fix.clone())
         })
         .collect();
@@ -1077,6 +1079,11 @@ pub fn citation_label_not_cited(citations: &[LineCitation]) -> Check {
                 ),
             )
             .concerning(format!("{} {}", c.label, c.anchor()))
+            .always_saying(format!(
+                "the label {} names something the lines `{}` cites",
+                c.label,
+                c.anchor()
+            ))
             .fixed_by(c.fix.clone())
         })
         .collect();

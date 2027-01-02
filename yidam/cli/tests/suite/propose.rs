@@ -2708,3 +2708,29 @@ fn accept_refuses_where_git_cannot_count_the_commits_a_limit_counts() {
     assert!(run.stderr.contains(said), "{}", run.said());
     assert_eq!(git(root, &["rev-parse", "HEAD"]), before);
 }
+
+/// A question stands when its finding only changed its end: the node it could not find turned up
+/// under another name, and `lint` says so (#3468).
+#[test]
+fn a_question_stands_when_its_finding_says_where_the_node_went() {
+    let dir = one_dangling(false);
+    let root = dir.path();
+    assert!(propose(root, &[]).success());
+    assert!(propose(root, &["accept", &drafts(root)[0]]).success());
+    node(root, "concept", "home", "It was `gone-a`. [verified]", &[]);
+    append(
+        root,
+        ".yidam/corpus/concept/home.yml",
+        "moved-from: ./gone-a.yml\n",
+    );
+    let edge = "  - target: ./gone-a.yml\n    relationship: refines\n";
+    let path = root.join(CITED);
+    let text = std::fs::read_to_string(&path).unwrap();
+    let both = format!("{edge}{}", edge.replace("gone-a", "gone-b"));
+    assert!(text.contains(edge), "{text}");
+    std::fs::write(&path, text.replace(edge, &both)).unwrap();
+    commit(root, "establish: the node, under its new name");
+    let said = common::run(root, &["lint"]).said();
+    assert!(said.contains("gone-a.yml; the node is now at"), "{said}");
+    assert_quoted(root, &[]);
+}

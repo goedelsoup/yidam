@@ -32,7 +32,7 @@ use std::path::Path;
 use anyhow::{bail, Context, Result};
 
 use super::baseline::{self, Baseline, Entry, RELATIVE};
-use super::model::{Check, Undecided};
+use super::model::{Check, Subject, Undecided, Violation};
 use super::unread;
 use crate::conflict;
 use crate::git::Git;
@@ -152,6 +152,10 @@ impl Pair {
 
     fn says(&self, detail: &str) -> bool {
         self.words().any(|w| w == detail)
+    }
+
+    fn is_about(&self, subject: &Subject) -> bool {
+        self.words().any(|w| subject.is_of(w))
     }
 
     fn words(&self) -> impl Iterator<Item = &str> {
@@ -288,7 +292,7 @@ impl Merged {
 /// run has no news about.
 ///
 /// A finding takes the entry that [`baseline::pair`] would give it from the merged file: one that
-/// quotes it, and else the oldest on its node.
+/// quotes it, then one that is about it and ends another way, and else the oldest on its node.
 pub(super) fn merge(
     sides: &Sides,
     checks: &[Check],
@@ -310,8 +314,8 @@ pub(super) fn merge(
         let ours = recorded(&sides.ours, sides.staged.as_ref().map(|s| &s.0), id);
         let theirs = recorded(&sides.theirs, sides.staged.as_ref().map(|s| &s.1), id);
         // How many times each side says a node trips this check. Past the larger of the two,
-        // an occurrence is accepted only by an entry that quotes its message: anything else
-        // could be one the merge introduced.
+        // an occurrence is accepted only by an entry that quotes its message or is about the same
+        // thing: anything else could be one the merge introduced.
         let count = |side: &[Entry], node: &str| side.iter().filter(|e| e.node == node).count();
         let nodes: BTreeSet<&str> = ours.iter().chain(&theirs).map(|e| &*e.node).collect();
         let most: BTreeMap<String, usize> = nodes
@@ -323,27 +327,29 @@ pub(super) fn merge(
         baseline::oldest_first(&mut waiting, |p| {
             baseline::age(&p.merged(None, &older), corpus_commits)
         });
-        // With the message its violation has now, or none where it was not decided.
-        let mut kept: Vec<(Pair, Option<&str>)> = Vec::new();
-        let mut unmatched: Vec<(&str, &str)> = Vec::new();
-        for v in checks
-            .iter()
-            .filter(|c| c.id == id)
+        // With its violation, or none where it was not decided.
+        let mut kept: Vec<(Pair, Option<&Violation>)> = Vec::new();
+        let ran = checks.iter().filter(|c| c.id == id);
+        let mut unmatched: Vec<&Violation> = ran
             .flat_map(|c| c.violations.iter().filter(|v| c.gates(v)))
-        {
-            match waiting
-                .iter()
-                .position(|p| p.node() == v.node && p.says(&v.detail))
-            {
-                Some(i) => kept.push((waiting.remove(i), Some(&v.detail))),
-                None => unmatched.push((&v.node, &v.detail)),
-            }
+            .collect();
+        // Each finding takes its own entry before any takes one about it that ends another way.
+        for same in [
+            (|p, v| p.says(&v.detail)) as fn(&Pair, &Violation) -> bool,
+            |p, v| p.is_about(&v.subject()),
+        ] {
+            unmatched.retain(|&v| {
+                let own = |p: &Pair| p.node() == v.node && same(p, v);
+                let at = waiting.iter().position(own);
+                kept.extend(at.map(|i| (waiting.remove(i), Some(v))));
+                at.is_none()
+            });
         }
         // In [`baseline::pair`]'s order, and for its reasons.
         let ran = checks.iter().filter(|c| c.id == id);
         let mut undecided: Vec<&Undecided> = ran.flat_map(|c| &c.undecided).collect();
         let mut keep = |waiting: &mut Vec<Pair>,
-                        kept: &mut Vec<(Pair, Option<&str>)>,
+                        kept: &mut Vec<(Pair, Option<&Violation>)>,
                         is: &dyn Fn(&Undecided, &Pair) -> bool| {
             undecided.retain(|u| {
                 let at = waiting.iter().position(|p| p.node() == u.node && is(u, p));
@@ -356,13 +362,13 @@ pub(super) fn merge(
                 p.words().any(|w| u.is_about(w, phrase))
             });
         }
-        for (node, detail) in unmatched {
-            let have = kept.iter().filter(|(p, _)| p.node() == node).count();
-            if have >= most.get(node).copied().unwrap_or_default() {
+        for v in unmatched {
+            let have = kept.iter().filter(|(p, _)| p.node() == v.node).count();
+            if have >= most.get(&v.node).copied().unwrap_or_default() {
                 continue;
             }
-            if let Some(i) = waiting.iter().position(|p| p.node() == node) {
-                kept.push((waiting.remove(i), Some(detail)));
+            if let Some(i) = waiting.iter().position(|p| p.node() == v.node) {
+                kept.push((waiting.remove(i), Some(v)));
             }
         }
         keep(&mut waiting, &mut kept, &|_, p| {
@@ -371,29 +377,35 @@ pub(super) fn merge(
         // A side that removed the entry of one that is undecided here could decide it, so it
         // stays removed, as in [`carry`].
         let mut base = sides.base.as_ref().map(|b| b.entries(id).to_vec());
-        kept.retain(|(pair, detail)| {
+        kept.retain(|(pair, found)| {
             let one_sided = pair.ours.is_none() || pair.theirs.is_none();
             let mut was_there = || {
                 let base = pair.either().zip(base.as_mut());
                 base.is_some_and(|(e, base)| take(base, e, false).is_some())
             };
-            let removed = detail.is_none() && one_sided && was_there();
+            let removed = found.is_none() && one_sided && was_there();
             if removed {
                 out.drop_entry(id, pair);
             }
             !removed
         });
-        // One violation the sides word differently: the other side's entry is still about it.
-        for mut left in waiting {
-            let absorbed = kept
-                .iter_mut()
-                .any(|(p, _)| p.node() == left.node() && p.absorb(&mut left));
-            if !absorbed {
-                out.drop_entry(id, &left);
-            }
+        // One violation the sides word differently: the other side's entry is still about it. An
+        // entry goes to the finding it is about before it goes to another on its node.
+        for about in [true, false] {
+            waiting.retain_mut(|left| {
+                let absorbed = kept.iter_mut().any(|(p, found)| {
+                    let own = || found.is_some_and(|v| left.is_about(&v.subject()));
+                    p.node() == left.node() && (!about || own()) && p.absorb(left)
+                });
+                !absorbed
+            });
         }
-        for (pair, detail) in &kept {
-            out.keep(id, pair, pair.merged(*detail, &older));
+        for left in &waiting {
+            out.drop_entry(id, left);
+        }
+        for (pair, found) in &kept {
+            let detail = found.map(|v| v.detail.as_str());
+            out.keep(id, pair, pair.merged(detail, &older));
         }
     }
     for entries in out.violations.values_mut() {

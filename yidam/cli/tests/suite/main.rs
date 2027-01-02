@@ -129,6 +129,7 @@ mod kuten_cluster;
 mod library_surface;
 mod link_qualifiers;
 mod lint_annotations;
+mod lint_baseline_pairing;
 mod lint_fix;
 mod lint_fix_moves;
 // Runs a workflow step written in POSIX shell.
@@ -179,6 +180,7 @@ mod regen_resolve;
 mod relative_root_links;
 mod release_script;
 mod released_extension;
+mod rename_baseline;
 mod rename_references;
 mod repo_detection;
 mod report_commands_read;

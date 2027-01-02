@@ -162,6 +162,9 @@ impl Went<'_> {
     }
 }
 
+/// What a finding goes on to say of a node that moved, before the path.
+pub(super) const NOW_AT: &str = "; the node is now at `";
+
 /// A finding that `words` describe, and where the node it misses is now.
 ///
 /// It is still about `words` alone. A baseline, or a question `propose` opened, holds what the
@@ -170,7 +173,7 @@ pub(crate) fn finding(node: impl Into<String>, words: String, went: Option<&Went
     match went {
         None => Violation::new(node, words),
         Some(went) => {
-            let said = format!("{words}; the node is now at `{}`", went.now.rel);
+            let said = format!("{words}{NOW_AT}{}`", went.now.rel);
             Violation::new(node, said).concerning(words)
         }
     }

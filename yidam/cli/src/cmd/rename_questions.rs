@@ -381,7 +381,7 @@ fn queries(text: &str) -> Vec<(String, String)> {
 ///
 /// A plain one has to read as its own bytes. An anchor, a tag or a comment after a tab is on the
 /// line with the scalar and is not in what it reads as, so an edit would delete it.
-fn decoded(quote: &str, written: &str) -> Option<String> {
+pub(super) fn decoded(quote: &str, written: &str) -> Option<String> {
     match yidam_core::yaml::from_str::<Value>(&format!("{quote}{written}{quote}")) {
         Ok(Value::String(text)) if !quote.is_empty() || text == written => Some(text),
         _ => None,
@@ -390,7 +390,7 @@ fn decoded(quote: &str, written: &str) -> Option<String> {
 
 /// `text` as it is written inside `quote`, or none where that quote cannot hold it. A plain scalar
 /// that cannot stay plain gets quotes of its own.
-fn encoded(quote: &str, text: &str) -> Option<String> {
+pub(super) fn encoded(quote: &str, text: &str) -> Option<String> {
     let inside = match quote {
         "\"" => {
             let all = quoted(text);
@@ -754,7 +754,11 @@ pub(crate) fn render_unread(left: &[&Unhandled], what: &str) -> String {
     let mut before = "";
     for u in left {
         if u.file != before {
-            let name = set_at(&u.file).map_or("set", |s| s.name);
+            let (name, what) = match set_at(&u.file) {
+                Some(set) => (set.name, what),
+                None if u.file == super::rename_baseline::FILE => ("lint baseline", "entries"),
+                None => ("set", what),
+            };
             let _ = writeln!(
                 out,
                 "\nThe {name} cannot be read, so its {what} were NOT rewritten — repair it and \

@@ -311,3 +311,22 @@ fn a_reworded_finding_takes_the_entry_the_gate_gives_it() {
         }
     }
 }
+
+/// A finding whose end changed keeps its own entry, and one the merge introduced on its node is not
+/// accepted by it (#3468).
+#[test]
+fn an_entry_stays_with_the_finding_it_is_about() {
+    let held = entry("n", "no x", "1", "why");
+    let now = format!("no x{}y`", crate::cmd::lint::moves::NOW_AT);
+    let mut found = [check("c", &[("n", "introduced"), ("n", &now)])];
+    found[0].violations[1].about = Some("no x".into());
+    for s in [
+        sides(std::slice::from_ref(&held), &[]),
+        sides(&[], std::slice::from_ref(&held)),
+        sides(std::slice::from_ref(&held), std::slice::from_ref(&held)),
+    ] {
+        let mut m = merge(&s, &found, &commits(), &[], |a, b| a < b);
+        let kept = m.violations.remove("c").unwrap_or_default();
+        assert_eq!(kept, [entry("n", &now, "1", "why")]);
+    }
+}
