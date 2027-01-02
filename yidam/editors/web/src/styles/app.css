@@ -194,35 +194,68 @@ table.corpus {
 
 .node-link:is(:hover, :focus-visible) > :first-child { text-decoration-color: currentColor; }
 
+/* The first line is already underlined, including paths on nodes without a label. */
+.nodes .ds-match {
+  background: var(--surface-accent);
+  color: var(--text-accent);
+  text-decoration-style: solid;
+}
+
+.node-link > :first-child .ds-match { text-decoration: none; }
+
+/* A system palette can give the link and its match the same colours. */
+@media (forced-colors: active) {
+  .nodes .ds-match { outline: var(--border-thin) solid currentColor; }
+}
+
 /* Keep the filter compact on wider screens and fill the column on phones. */
 .node-filter {
   max-width: 22rem;
   margin-bottom: var(--space-1-5);
 }
 
+.node-recovery { margin-top: var(--space-2); }
+
 @media (width < 42rem) {
-  body.ds-page { padding-top: var(--space-3); }
+  body.ds-page { padding-top: var(--space-2); }
 
   .shell-header .ds-masthead {
-    gap: var(--space-1);
-    padding-bottom: var(--space-2);
-    margin-bottom: var(--space-2);
+    container-type: inline-size;
+    gap: var(--space-1) var(--space-3);
+    padding-bottom: var(--space-1);
+    margin-bottom: 0;
   }
 
   .shell-header > .shell-provenance { display: none; }
   .shell-context {
     display: block;
+    flex: 1;
+    min-width: 0;
+    text-align: end;
     color: var(--text-secondary);
-    font-size: var(--text-sm);
+    font-size: var(--reference-size);
   }
   .shell-context summary {
-    padding-block: var(--space-1);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    padding-block: var(--space-2);
     cursor: pointer;
   }
-  .shell-context .shell-provenance { margin-top: var(--space-1); }
-  main { margin-top: var(--space-4); }
+  /* Let the full path use the space below both the logo and the disclosure. */
+  .shell-context .shell-provenance {
+    margin-inline-start: calc(100% - 100cqi);
+    text-align: start;
+    padding-bottom: var(--space-2);
+  }
+  .shell-header .ds-masthead > a { align-self: start; padding-top: var(--space-1); }
+  main { margin-top: var(--space-3); }
   main .ds-title { margin-bottom: var(--space-2); }
-  .nodes tbody tr:first-child { padding-top: var(--space-3); }
+  .nodes tbody tr:first-child { padding-top: var(--space-2); }
+  .node-filter { max-width: none; margin-bottom: var(--space-1); }
+  /* The shared input sets its type size inline. Keep the field at reading size on phones. */
+  .node-filter input { font-size: var(--text-base) !important; }
+  .shell-header nav a { padding-block: var(--space-1-5); }
 
   .shell-header nav {
     flex-basis: 100%;
@@ -265,7 +298,6 @@ table.corpus {
 }
 
 @media (width < 30rem) {
-  .node-filter { max-width: none; }
   .shell-header nav {
     display: grid;
     grid-template-columns: auto auto auto;

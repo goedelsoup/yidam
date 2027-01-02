@@ -35,9 +35,9 @@
  * here is a `var(--…)` or a class from `app.css`, and that is held wherever it is written.
  */
 
-import React, { useMemo, useState, useSyncExternalStore } from 'react'
+import React, { useId, useMemo, useState, useSyncExternalStore } from 'react'
 
-import { SearchField, SearchResults } from '../../../../design/index.js'
+import { Button, SearchField, SearchResults } from '../../../../design/index.js'
 import { filterNodes } from '../lib/filter.ts'
 import { nodeHref } from '../lib/graph.ts'
 
@@ -46,26 +46,25 @@ const subscribe = () => () => {}
 
 export function NodeTable({ nodes }) {
   const ready = useSyncExternalStore(subscribe, () => true, () => false)
+  const filterId = useId()
   const [query, setQuery] = useState('')
 
-  const { rows, parts } = useMemo(() => filterNodes(nodes, query), [nodes, query])
+  const { rows, message, parts } = useMemo(() => filterNodes(nodes, query), [nodes, query])
   function highlight(text) {
     return parts(text).map((part, i) => i % 2 ? <mark className="ds-match" key={i}>{part}</mark> : part)
   }
 
-  const total = `${nodes.length} ${nodes.length === 1 ? 'node' : 'nodes'}`
-  const term = query.trim()
-  const message = !term
-    ? total
-    : rows.length
-      ? `${rows.length} of ${total}`
-      : `No matches for “${term}” in ${total}.`
+  function clearFilter() {
+    setQuery('')
+    document.getElementById(filterId)?.focus()
+  }
 
   return (
     <>
       {ready && (
         <div className="node-filter">
           <SearchField
+            id={filterId}
             label="Filter nodes"
             value={query}
             onChange={setQuery}
@@ -114,6 +113,11 @@ export function NodeTable({ nodes }) {
           </tbody>
         </table>
       </SearchResults>
+      {rows.length === 0 && nodes.length > 0 && (
+        <div className="node-recovery">
+          <Button size="sm" variant="ghost" onClick={clearFilter}>Clear filter</Button>
+        </div>
+      )}
     </>
   )
 }

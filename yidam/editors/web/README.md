@@ -172,7 +172,8 @@ ever shipped to a browser. Phase 2's forms are written against those components.
 the island. Its `SearchField` uses the shared `Input`. The field appears after hydration, and
 `SearchResults` announces the count. Without JavaScript the whole table is still available.
 Run `mise run edit-dev` to try the filter. Check that the gold focus ring appears, the table
-narrows as you type and clearing the field restores every row.
+narrows as you type and clearing the field restores every row. When nothing matches,
+**Clear filter** restores the rows and returns focus to the field.
 
 [`test/hydration.mjs`](test/hydration.mjs) holds the half a browserless CI job can hold: that
 the island is still *shipped*, and that `Input`'s own code is in the chunk the browser

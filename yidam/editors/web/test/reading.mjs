@@ -30,6 +30,13 @@ test('punctuation is literal, repeats keep their case and clearing restores the 
   assert.deepEqual(filterNodes(nodes, '').parts('A.B'), ['A.B'])
 })
 
+test('the count distinguishes an empty filter result from a cleared filter', () => {
+  assert.equal(filterNodes(nodes, 'flow').message, '1 of 3 nodes')
+  assert.equal(filterNodes(nodes, 'unmatched'.repeat(100)).message, 'No matches in 3 nodes.')
+  assert.equal(filterNodes(nodes, '   ').message, '3 nodes')
+  assert.equal(filterNodes(nodes.slice(0, 1), '').message, '1 node')
+})
+
 test('standing counts preserve zero, distinguish missing counts and keep unknown report fields', () => {
   const { counts, groups } = statusRows({
     format_version: '1', yidam: {}, claims_verified: 0, claims_open: 7, edge_claims_open: 2, extra: true,
