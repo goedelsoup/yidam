@@ -11,6 +11,7 @@ export { EvidenceQuote } from './components/core/EvidenceQuote.jsx';
 export { EvidenceRefusal } from './components/core/EvidenceRefusal.jsx';
 export { EvidenceSource } from './components/core/EvidenceSource.jsx';
 export { FactList } from './components/core/FactList.jsx';
+export { MatchText } from './components/core/MatchText.jsx';
 export { PassagePicker } from './components/core/PassagePicker.jsx';
 export { SearchResults } from './components/core/SearchResults.jsx';
 export { StandingMarker } from './components/core/StandingMarker.jsx';

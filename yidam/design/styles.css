@@ -80,6 +80,12 @@ button[data-ds-button][aria-pressed="true"]:is(:enabled, :disabled) {
   text-underline-offset: 0.12em;
 }
 
+/* Let links supply their own underline and allow local link styles to override it. */
+:where(a[href]) .ds-match { text-decoration: none; }
+@media (forced-colors: active) {
+  .ds-match { outline: 1px solid Highlight; }
+}
+
 [data-ds-card] { border-color: var(--border-ui); }
 [data-ds-card="interactive"]:is(:hover, :active) { border-color: var(--border-strong); }
 
@@ -315,6 +321,28 @@ button[data-ds-button][aria-pressed="true"]:is(:enabled, :disabled) {
   white-space: pre-wrap;
   color: var(--text-primary);
   font: var(--text-base)/var(--leading-relaxed) var(--font-serif);
+}
+
+/* Leave the browser's cancel control in place unless a named button replaces it. */
+.ds-clearable::-webkit-search-cancel-button { appearance: none; }
+.ds-search-clear {
+  pointer-events: auto;
+  display: grid;
+  place-items: center;
+  width: var(--space-6);
+  height: var(--space-6);
+  margin-right: -6px;
+  padding: 0;
+  border: none;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--text-secondary);
+  cursor: pointer;
+}
+.ds-search-clear:hover { background: var(--action-ghost-bg-hover); }
+.ds-search-clear:focus-visible { outline: 2px solid var(--border-focus); }
+@media (max-width: 40rem), (pointer: coarse) {
+  .ds-search-input { font-size: max(16px, var(--text-base)) !important; }
 }
 
 /* Let the submit button wrap rather than squeeze the search field. */

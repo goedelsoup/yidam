@@ -3,7 +3,7 @@ import React, { useId, useState } from 'react';
 export function Input({
   label, value, onChange, placeholder, error, helper,
   disabled = false, size = 'md', prefix, suffix,
-  type = 'text', id, style: styleProp,
+  type = 'text', id, inputRef, style: styleProp,
   onFocus, onBlur, 'aria-describedby': describedBy, 'aria-invalid': invalid, ...rest
 }) {
   const [focused, setFocused] = useState(false);
@@ -31,7 +31,7 @@ export function Input({
           </span>
         )}
         <input
-          id={inputId} type={type} value={value} onChange={onChange}
+          ref={inputRef} id={inputId} type={type} value={value} onChange={onChange}
           placeholder={placeholder} disabled={disabled}
           aria-describedby={[describedBy, hintId].filter(Boolean).join(' ') || undefined}
           aria-invalid={error ? true : invalid}

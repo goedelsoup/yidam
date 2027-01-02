@@ -19,3 +19,6 @@ Summary card for a single corpus node. Title uses `--font-display`, excerpt uses
   isOpenQuestion
 />
 ```
+
+Pass the filter as `match` to mark literal occurrences in the path, title and excerpt.
+Keep claim markers independent of the search.
