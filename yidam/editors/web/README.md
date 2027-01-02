@@ -169,22 +169,19 @@ build time with no `client:*` directive on any page, so React produced HTML and 
 ever shipped to a browser. Phase 2's forms are written against those components.
 
 **They survive client bundling.** [`src/islands/NodeTable.jsx`](src/islands/NodeTable.jsx) is
-the island — the browse table, filtered in the browser through the design system's `Input`,
-chosen because it is from the forms group Phase 2 needs and because it is *stateful*, so a page
-where hydration silently failed would look identical until you focused the field. Verified by
-running it: `mise run edit-dev`, driven with headless Chrome over the DevTools protocol. The
-island hydrated, `onChange` reached React and narrowed the table, the `useState` focus ring
-resolved `--border-focus` and `--shadow-focus-gold` in the client bundle, and the console
-was clean.
+the island. Its `SearchField` uses the shared `Input`. The field appears after hydration, and
+`SearchResults` announces the count. Without JavaScript the whole table is still available.
+Run `mise run edit-dev` to try the filter. Check that the gold focus ring appears, the table
+narrows as you type and clearing the field restores every row.
 
 [`test/hydration.mjs`](test/hydration.mjs) holds the half a browserless CI job can hold: that
 the island is still *shipped*, and that `Input`'s own code is in the chunk the browser
 downloads. Hydration working is a fact about React and Vite that does not silently change; an
 island ceasing to exist is one word deleted from `browse.astro`.
 
-Filtering is an affordance, not a verdict. Every row was resolved by the binary before the
-component saw it, and substring-matching a list decides what is on a screen rather than
-anything about the corpus.
+Browse highlights literal matches in each label, path and class. The CLI supplies the rows and
+resolves the edges. Status shows the CLI’s standing counts for text and edges separately.
+Written tags in descriptions remain part of the prose.
 
 ## Working on it
 

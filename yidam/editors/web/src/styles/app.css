@@ -81,7 +81,8 @@ code {
   font-size: var(--reference-size);
 }
 
-.shell-provenance code { font-size: inherit; }
+.shell-context { display: none; }
+.shell-provenance code, .shell-context code { font-size: inherit; }
 
 .shell-unavailable {
   margin: var(--stack-gap) 0 0;
@@ -109,16 +110,42 @@ main h3 code {
   color: var(--text-secondary);
 }
 
+.status-overview {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 24rem), 1fr));
+  gap: var(--section-gap);
+}
+.status-overview section + section { margin-top: 0; }
+
+.claim-counts {
+  border-collapse: collapse;
+  width: 100%;
+  font-variant-numeric: tabular-nums;
+}
+.claim-counts :is(th, td) {
+  padding-block: var(--space-2);
+  text-align: end;
+  border-bottom: var(--border-thin) solid var(--border-ui);
+}
+.claim-counts th:first-child { text-align: start; }
+.claim-counts thead th {
+  font: var(--weight-medium) var(--text-sm)/var(--leading-normal) var(--font-ui);
+  color: var(--text-secondary);
+  border-bottom-color: var(--border-ui-strong);
+}
+
 .status-grid {
   display: grid;
-  grid-template-columns: fit-content(38%) minmax(0, 1fr);
-  gap: var(--space-2) var(--space-6);
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.5fr);
+  gap: var(--space-2) var(--space-3);
+  font-size: var(--text-sm);
   margin: 0;
   font-variant-numeric: tabular-nums;
 }
 
 .status-grid dt { color: var(--text-secondary); }
-.status-grid dd { margin: 0; }
+.status-grid dd { margin: 0; text-align: end; }
+.status-grid code { font-size: var(--reference-size); }
 
 table.corpus {
   width: 100%;
@@ -170,7 +197,7 @@ table.corpus {
 /* Keep the filter compact on wider screens and fill the column on phones. */
 .node-filter {
   max-width: 22rem;
-  margin-bottom: var(--stack-gap);
+  margin-bottom: var(--space-1-5);
 }
 
 @media (width < 42rem) {
@@ -182,10 +209,19 @@ table.corpus {
     margin-bottom: var(--space-2);
   }
 
-  .shell-provenance { row-gap: 0; }
+  .shell-header > .shell-provenance { display: none; }
+  .shell-context {
+    display: block;
+    color: var(--text-secondary);
+    font-size: var(--text-sm);
+  }
+  .shell-context summary {
+    padding-block: var(--space-1);
+    cursor: pointer;
+  }
+  .shell-context .shell-provenance { margin-top: var(--space-1); }
   main { margin-top: var(--space-4); }
   main .ds-title { margin-bottom: var(--space-2); }
-  .node-filter { margin-bottom: 0; }
   .nodes tbody tr:first-child { padding-top: var(--space-3); }
 
   .shell-header nav {
@@ -237,14 +273,6 @@ table.corpus {
     column-gap: var(--space-2);
   }
   .shell-header nav a { justify-self: start; }
-  .status-grid { grid-template-columns: minmax(0, 1fr); gap: 0; }
-  .status-grid dt { font-size: var(--text-sm); }
-  .status-grid dd + dt { margin-top: var(--node-gap); }
-}
-
-.node-label {
-  color: var(--text-secondary);
-  font-size: var(--text-sm);
 }
 
 /* Traversal is the point of a node page, so a link into the corpus reads as one. Underlined
@@ -257,18 +285,33 @@ main a {
 }
 
 .node-id {
-  margin: 0 0 var(--stack-gap);
+  gap: var(--space-1) var(--space-5);
+  margin-bottom: var(--stack-gap);
   color: var(--text-secondary);
+  font-size: var(--text-sm);
 }
+.node-id code { color: var(--text-primary); }
 
 .node-description {
-  margin-block: var(--stack-gap);
   max-width: var(--node-measure);
-  font: var(--text-lg)/var(--leading-relaxed) var(--font-serif);
+  margin-block: var(--stack-gap) var(--section-gap);
+  font-size: var(--text-lg);
 }
 
-.node-description p { margin: 0; }
-.node-description p + p { margin-top: var(--node-gap); }
+.node-description :is(p, blockquote, pre) { margin-block: 0; }
+.node-description :is(p, blockquote, pre) + :is(p, blockquote, pre) { margin-top: var(--node-gap); }
+.node-description pre {
+  padding: var(--node-gap);
+  border-radius: var(--radius-md);
+  background: var(--surface-overlay);
+  white-space: pre-wrap;
+}
+.node-description hr { margin-block: var(--stack-gap); }
+.node-description + section {
+  padding-top: var(--stack-gap);
+  border-top: var(--border-thin) solid var(--border-ui);
+}
+section > .edges li + li { margin-top: var(--space-2); }
 
 /* An absence, said out loud. A node with no inbound edges and a page that renders nothing
  * where they would be are indistinguishable, which is the shape of the mistake this surface

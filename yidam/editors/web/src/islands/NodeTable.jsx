@@ -13,10 +13,8 @@
  * the question for a build nobody runs again; this one is answered by `mise run ci-editor-web`
  * every time, and `test/hydration.mjs` is what reads the answer.
  *
- * `Input` rather than a cheaper component on purpose. It is from the forms group — the exact
- * group Phase 2 needs — and it is *stateful*: `useState` for the focus ring means a page where
- * hydration silently failed looks identical until you focus the field, which is the failure
- * mode a build-output check alone would miss.
+ * `SearchField` still exercises the shared `Input` and its stateful focus ring.
+ * The filter appears only once the island can handle input.
  *
  * # Why filtering is an affordance and not a verdict
  *
@@ -37,49 +35,45 @@
  * here is a `var(--…)` or a class from `app.css`, and that is held wherever it is written.
  */
 
-import React, { useMemo, useState } from 'react'
+import React, { useMemo, useState, useSyncExternalStore } from 'react'
 
-import { Input } from '../../../../design/index.js'
+import { SearchField, SearchResults } from '../../../../design/index.js'
+import { filterNodes } from '../lib/filter.ts'
 import { nodeHref } from '../lib/graph.ts'
 
-/** What the filter reads. Stated here rather than left for a reader to infer from misses. */
-function haystack(node) {
-  return [node.node, node.label ?? '', node.class ?? ''].join(' ').toLowerCase()
-}
+// The static table needs no controls until React can respond to input.
+const subscribe = () => () => {}
 
 export function NodeTable({ nodes }) {
+  const ready = useSyncExternalStore(subscribe, () => true, () => false)
   const [query, setQuery] = useState('')
 
-  const needle = query.trim().toLowerCase()
-  const shown = useMemo(
-    () => (needle === '' ? nodes : nodes.filter((node) => haystack(node).includes(needle))),
-    [nodes, needle],
-  )
+  const { rows, parts } = useMemo(() => filterNodes(nodes, query), [nodes, query])
+  function highlight(text) {
+    return parts(text).map((part, i) => i % 2 ? <mark className="ds-match" key={i}>{part}</mark> : part)
+  }
+
+  const total = `${nodes.length} ${nodes.length === 1 ? 'node' : 'nodes'}`
+  const term = query.trim()
+  const message = !term
+    ? total
+    : rows.length
+      ? `${rows.length} of ${total}`
+      : `No matches for “${term}” in ${total}.`
 
   return (
     <>
-      <div className="node-filter">
-        <Input
-          label="Filter"
-          value={query}
-          onChange={(event) => setQuery(event.target.value)}
-          placeholder="node, label or class"
-          // The count is the helper text, so a filter that is hiding rows says so in the
-          // place a person is already looking. An empty table and a filtered-to-nothing
-          // table are the same picture otherwise — the mistake this surface keeps finding.
-          helper={
-            needle === ''
-              ? `${nodes.length} ${nodes.length === 1 ? 'node' : 'nodes'}`
-              : `${shown.length} of ${nodes.length}`
-          }
-        />
-      </div>
-
-      {shown.length === 0 ? (
-        <p className="node-empty">
-          No node matches <code>{query.trim()}</code>. The corpus has {nodes.length}.
-        </p>
-      ) : (
+      {ready && (
+        <div className="node-filter">
+          <SearchField
+            label="Filter nodes"
+            value={query}
+            onChange={setQuery}
+            placeholder="Path, label or class"
+          />
+        </div>
+      )}
+      <SearchResults state={rows.length ? 'ready' : 'empty'} message={message}>
         <table className="corpus nodes" aria-label="Corpus nodes">
           <thead>
             <tr>
@@ -89,15 +83,15 @@ export function NodeTable({ nodes }) {
             </tr>
           </thead>
           <tbody>
-            {shown.map((node) => (
+            {rows.map((node) => (
               <tr key={node.node}>
                 <td>
                   <a className="node-link" href={nodeHref(node.node)}>
-                    {node.label && <span className="node-title">{node.label}</span>}
-                    <code>{node.node}</code>
+                    {node.label && <span className="node-title">{highlight(node.label)}</span>}
+                    <code>{highlight(node.node)}</code>
                   </a>
                 </td>
-                <td data-label="Class">{node.class ?? '—'}</td>
+                <td data-label="Class"><span>{node.class ? highlight(node.class) : '—'}</span></td>
                 <td data-label="Edges">
                   {node.links?.length ? (
                     <ul className="edges">
@@ -119,7 +113,7 @@ export function NodeTable({ nodes }) {
             ))}
           </tbody>
         </table>
-      )}
+      </SearchResults>
     </>
   )
 }

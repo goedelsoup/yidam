@@ -5,6 +5,8 @@
  * `yidam status` is the report `mise run status` prints, and this page is that report with
  * the terminal taken out. Nothing is computed here: every number below came off an envelope.
  */
+import { StandingMarker } from '../../../../design/index.js'
+import { statusRows } from '../lib/status.ts'
 import Shell from '../layouts/Shell.astro'
 import { session } from '../lib/session.ts'
 import { spawnReport } from '../lib/cli.ts'
@@ -16,20 +18,54 @@ const result =
     : await spawnReport<Record<string, unknown>>({ command: binary.command, root }, 'status')
 
 const report = result && result.ok ? result.report : null
-const rows = report ? Object.entries(report).filter(([k]) => k !== 'yidam' && k !== 'format_version') : []
+const { counts, groups } = statusRows(report ?? {})
+const hasText = counts.some((row) => row.text !== undefined)
+const hasEdges = counts.some((row) => row.edges !== undefined)
 ---
 
 <Shell title="Status">
   {
     report ? (
-      <dl class="status-grid">
-        {rows.map(([key, value]) => (
-          <>
-            <dt>{key.replace(/_/g, ' ')}</dt>
-            <dd>{typeof value === 'object' ? JSON.stringify(value) : String(value)}</dd>
-          </>
+      <div class="status-overview">
+        {counts.length > 0 && (
+          <section>
+            <h2 class="ds-heading" id="claims">Claims</h2>
+            <table class="claim-counts" aria-labelledby="claims">
+              <thead>
+                <tr>
+                  <th scope="col">Standing</th>
+                  {hasText && <th scope="col">In text</th>}
+                  {hasEdges && <th scope="col">On edges</th>}
+                </tr>
+              </thead>
+              <tbody>
+                {counts.map(({ standing, text, edges }) => (
+                  <tr>
+                    <th scope="row"><StandingMarker standing={standing} /></th>
+                    {hasText && <td>{text ?? '—'}</td>}
+                    {hasEdges && <td>{edges ?? '—'}</td>}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </section>
+        )}
+        {groups.map(({ title, rows }) => (
+          <section>
+            <h2 class="ds-heading">{title}</h2>
+            <dl class="status-grid">
+              {rows.map(([key, value]) => (
+                <>
+                  <dt>{key.replace(/_/g, ' ')}</dt>
+                  <dd>{key === 'root' && typeof value === 'string'
+                    ? <code>{value}</code>
+                    : typeof value === 'object' ? JSON.stringify(value) : String(value)}</dd>
+                </>
+              ))}
+            </dl>
+          </section>
         ))}
-      </dl>
+      </div>
     ) : (
       <p>
         No status to show. The header says which yidam was found and why — that string is the
