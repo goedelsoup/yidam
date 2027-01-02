@@ -143,6 +143,7 @@ mod mcpb_bundle;
 mod migrate;
 mod migrate_move;
 mod migrate_reclass;
+mod migrate_references;
 mod migrate_remove;
 mod migrate_report;
 mod migrate_restructure;

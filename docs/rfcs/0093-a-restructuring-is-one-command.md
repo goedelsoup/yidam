@@ -244,6 +244,11 @@ leaves no commit to count.
 writes `moved-from:` so that ages carry. A merge is that, into a class that already exists. A split
 is that, for some of the instances. What is new is deciding which declarations hold afterwards.
 
+**Inbound links were not all of it (#3461).** As built, all three left a Markdown link, a `cites:`
+entry and a `references:` entry on the old path, and `lint` reported each one. They now follow every
+reference that [`rename` does](0014-node-rename.md), and name the lines they leave. A merge does not
+follow a link to the class file it deletes, because `<into>` is not what the link was about.
+
 **The refusals are where the risk is, and they are cheap to state.** A split names its instances
 and never infers them. A merge is refused where the two classes declare one property with two
 types, where an instance carries a property `<into>` does not declare, or where two filenames

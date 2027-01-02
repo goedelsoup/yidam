@@ -70,6 +70,7 @@ pub(crate) mod migrate_move;
 mod migrate_op;
 pub(crate) mod migrate_promote;
 pub(crate) mod migrate_reclass;
+pub(crate) mod migrate_refs;
 pub(crate) mod migrate_remove;
 pub(crate) mod migrate_restructure;
 pub(crate) mod migrate_scaffold;
