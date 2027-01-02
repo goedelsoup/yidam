@@ -1,3 +1,5 @@
+import { Ref } from 'react';
+
 export interface Passage {
   /** Unique within this list, including for passages from the same node. */
   id: string;
@@ -12,6 +14,7 @@ export interface PassagePickerProps {
   passages: readonly Passage[];
   /** Literal text to highlight without altering the selected passage. */
   match?: string;
+  selectedRef?: Ref<HTMLInputElement>;
   selectedId: string | null;
   onSelect: (passage: Passage) => void;
 }

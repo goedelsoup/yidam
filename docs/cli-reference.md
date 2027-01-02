@@ -3191,6 +3191,12 @@ declares. `--from <branch>` names the baseline where the checkout is on none, as
 There is no default list, and inventing one would put a phase-type roster in this binary
 ([RFC-0028 §3](rfcs/0028-kuten-layer.md)).
 
+**A phase name is used once on a baseline.** Settling a phase deletes its branch and leaves its
+record on the baseline. Settling a second phase of that name would replace the record. So `start` refuses
+a name whose record is in the commit it opens from, and makes no branch. Choose another name. It refuses
+whatever the file holds. Where this yidam cannot read the record, or does not know a key in it, the
+message says so. An abandoned phase leaves no record on the baseline, so its name is free again.
+
 The record is committed rather than written to the working tree, and that is what makes it
 useful. `yidam phases` reads remote-tracking refs. A record living only on disk would answer
 for the one branch you are standing on. The commit's verb is `scaffold:` — operational, so the
@@ -3279,10 +3285,17 @@ it back. A block is compared as git stores it, so `core.autocrlf` makes none sta
 **A ready phase can still hold files that `--merge` refuses.** `settle` lists each file here that is
 staged or edited and is not a refresh, and says how it differs. While one is staged beside a
 refreshed block, it prints no commands. The `regen:` commit would take that file. In `--format json`
-the files are `merge_refuses`. An empty list does not promise a merge. `--merge` also refuses a
-baseline that has moved on, or one checked out in another worktree. Where the phase is not ready,
+the files are `merge_refuses`. An empty list does not promise a merge. `--merge` also refuses where
+`baseline_ahead` is above 0, or where the baseline is checked out in another worktree. Where the phase is not ready,
 `not_ready` gives each reason. Both lists hold a word in `reason` and a sentence in `because`. Match
 on the word: the sentence can change.
+
+**A baseline that has moved on is a warning.** The baseline can gain commits after the phase
+branched from it. The merge then combines two trees. A check that passed on the phase does not show
+that the merged tree passes it. One side can delete a node that the other links to. `settle` warns,
+and `baseline_ahead` in `--format json` counts the commits that the phase lacks. It is 0 where the
+baseline has not moved. The warning changes neither `ready` nor the exit code. To check what you will
+merge, bring the baseline into the phase with `git merge <baseline>`, then settle again.
 
 `settle` also asks one question of the template. Did the phase add files outside the laid-out
 directories, and cite no issue on the template's tracker? Then it drafts a `from:derived-repo`

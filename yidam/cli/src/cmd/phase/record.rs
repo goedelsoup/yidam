@@ -241,8 +241,42 @@ fn text(root: &Path, file: &str) -> Result<Option<String>> {
     if !out.status.success() {
         return Ok(None);
     }
-    let text = String::from_utf8(out.stdout).context("the phase record is not UTF-8")?;
+    let text = String::from_utf8(out.stdout).with_context(|| format!("{file} is not UTF-8"))?;
     Ok(Some(text))
+}
+
+/// What `commit` holds where a phase named `slug` keeps its record (#3361): `None` for nothing,
+/// `Some(Ok)` for a record this binary reads and knows every key of, and `Some(Err)` for anything
+/// else, with what it is.
+///
+/// Absence is asked of the tree and not read off a failure. `git show` fails for a blob this clone
+/// lacks too, and it prints a link's target and a directory's listing as if each were a record.
+pub(crate) fn held(root: &Path, commit: &str, slug: &str) -> Result<Option<Result<()>>> {
+    let entry = crate::git::Git::new(root)
+        .args(["ls-tree", commit])
+        .paths([path(slug)])
+        .run()?;
+    // `<mode> <type> <object>\t<path>`, or nothing.
+    let mut fields = entry.split_whitespace();
+    let (Some(mode), Some(kind)) = (fields.next(), fields.next()) else {
+        return Ok(None);
+    };
+    let file = named(commit, slug);
+    let other = match (mode, kind) {
+        ("120000", _) => "a symbolic link",
+        (_, "blob") => return Ok(Some(whole(root, commit, slug))),
+        (_, "tree") => "a directory",
+        _ => "a submodule",
+    };
+    Ok(Some(Err(anyhow::anyhow!("{file} is {other}, not a file"))))
+}
+
+/// Whether the record a commit is known to hold can be read, and holds no key unknown here.
+fn whole(root: &Path, commit: &str, slug: &str) -> Result<()> {
+    if read(root, commit, slug)?.is_none() {
+        anyhow::bail!("git could not read {}", named(commit, slug));
+    }
+    refuse_unknown_keys(root, commit, slug)
 }
 
 /// Refuse to rewrite the record at `git_ref` where it holds a key this binary does not know

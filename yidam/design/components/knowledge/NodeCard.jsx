@@ -1,8 +1,9 @@
 import React from 'react';
+import { MatchText } from '../../index.js';
 import { ClaimMarker } from './ClaimMarker.jsx';
 
 export function NodeCard({
-  path, title, excerpt, outgoing = 0, incoming = 0,
+  path, title, excerpt, match, outgoing = 0, incoming = 0,
   lineCount, lastModified, markers = [],
   isOpenQuestion = false, onClick, style: styleProp,
 }) {
@@ -33,10 +34,10 @@ export function NodeCard({
             marginBottom: 'var(--node-heading-gap)',
           }}>
             {isOpenQuestion && <span style={{ color: 'var(--status-open-fg)', fontWeight: 'var(--weight-medium)' }}>? </span>}
-            {path}
+            {path && <MatchText text={path} query={match} />}
           </div>
         )}
-        <div className="ds-heading" style={{ fontSize: 'var(--node-title-size)' }}>{title}</div>
+        <div className="ds-heading" style={{ fontSize: 'var(--node-title-size)' }}><MatchText text={title} query={match} /></div>
       </div>
 
       {excerpt && (
@@ -47,7 +48,7 @@ export function NodeCard({
           display: '-webkit-box', WebkitLineClamp: 3,
           WebkitBoxOrient: 'vertical', overflow: 'hidden',
         }}>
-          {excerpt}
+          <MatchText text={excerpt} query={match} />
         </div>
       )}
 

@@ -12379,6 +12379,14 @@
       "minimum": 0,
       "description": "`phase settle` only. How many commits are on the phase's branch and not on the baseline."
     },
+    "baseline_ahead": {
+      "x-commands": [
+        "phase settle"
+      ],
+      "type": "integer",
+      "minimum": 0,
+      "description": "`phase settle` only. How many commits are on the baseline and not on the phase's branch. Above 0 the baseline has moved on: the merge combines two trees, so what was checked here is not the merged tree, and `--merge` refuses. It does not change `ready`. NOT required: a CLI released before this field does not emit it."
+    },
     "outputs": {
       "x-commands": [
         "phase settle"
@@ -12461,7 +12469,7 @@
           }
         }
       },
-      "description": "`phase settle` only. Files staged or changed here that are neither the commit's nor a refresh in `regen.staged`. `--merge` refuses while there is one, so this can hold files when `ready` is true. `[]` when there are none, which does not promise that `--merge` succeeds: it also refuses a baseline that has moved on, and one checked out in another worktree. NOT required: a CLI released before this field does not emit it."
+      "description": "`phase settle` only. Files staged or changed here that are neither the commit's nor a refresh in `regen.staged`. `--merge` refuses while there is one, so this can hold files when `ready` is true. `[]` when there are none, which does not promise that `--merge` succeeds: it also refuses where `baseline_ahead` is above 0, and where the baseline is checked out in another worktree. NOT required: a CLI released before this field does not emit it."
     },
     "regen": {
       "x-commands": [

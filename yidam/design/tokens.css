@@ -27,3 +27,10 @@
 @import "./tokens/motion.css";
 @import "./tokens/semantic.css";
 @import "./styles.css";
+
+/* Keep matched words distinct from the standing markers on a node. */
+[data-ds-card] .ds-match {
+  background: var(--surface-accent);
+  color: var(--text-accent);
+  text-decoration-style: solid;
+}

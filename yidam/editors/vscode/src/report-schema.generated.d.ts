@@ -4786,6 +4786,10 @@ export interface YidamReportEnvelope {
    */
   commits?: number;
   /**
+   * `phase settle` only. How many commits are on the baseline and not on the phase's branch. Above 0 the baseline has moved on: the merge combines two trees, so what was checked here is not the merged tree, and `--merge` refuses. It does not change `ready`. NOT required: a CLI released before this field does not emit it.
+   */
+  baseline_ahead?: number;
+  /**
    * `phase settle` only. Repository-relative paths the phase changed against the baseline. Its own record is not one, and neither is a file whose only change is inside its REGEN blocks: `regen.staged` lists what this run refreshed.
    */
   outputs?: string[];
@@ -4816,7 +4820,7 @@ export interface YidamReportEnvelope {
     because: string;
   }[];
   /**
-   * `phase settle` only. Files staged or changed here that are neither the commit's nor a refresh in `regen.staged`. `--merge` refuses while there is one, so this can hold files when `ready` is true. `[]` when there are none, which does not promise that `--merge` succeeds: it also refuses a baseline that has moved on, and one checked out in another worktree. NOT required: a CLI released before this field does not emit it.
+   * `phase settle` only. Files staged or changed here that are neither the commit's nor a refresh in `regen.staged`. `--merge` refuses while there is one, so this can hold files when `ready` is true. `[]` when there are none, which does not promise that `--merge` succeeds: it also refuses where `baseline_ahead` is above 0, and where the baseline is checked out in another worktree. NOT required: a CLI released before this field does not emit it.
    */
   merge_refuses?: {
     /**

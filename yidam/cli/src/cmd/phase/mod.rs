@@ -407,6 +407,21 @@ pub fn start(name: &str, kind: &str, from: Option<&str>, format: Format) -> Resu
         .inspect_err(|_| at.note(&short_parent))?;
 
     let from = baseline_for(&root, from, slug, kind)?;
+    // Settling deletes the branch and leaves the record on the baseline, so a free branch name is
+    // not a free record (#3361).
+    if let Some(read) = record::held(&root, &parent, slug)? {
+        let taken = format!(
+            "{from} already holds the record of a phase named `{slug}`, at {}. Settling another \
+             phase of that name would replace it.\n  \
+             Open this one under another name: `yidam phase start <name> --type {kind}`. Nothing \
+             was written.",
+            record::path(slug)
+        );
+        return Err(match read {
+            Ok(()) => anyhow::anyhow!(taken),
+            Err(why) => why.context(taken),
+        });
+    }
     let still_on = current_branch(&root);
 
     let input = Input {
@@ -1160,6 +1175,10 @@ struct SettleReport {
     /// Commits unique to the branch. `PHASES.md`: *a phase that never produces commits is an
     /// open inquiry thread, not a settled phase.*
     commits: usize,
+    /// Commits on the baseline that the phase lacks, from [`baseline_ahead`]. Where it is not 0 the
+    /// merge combines two trees and nothing here has checked the result. A warning and never a
+    /// refusal: `ready` does not read it (#3314).
+    baseline_ahead: usize,
     /// Repository-relative paths the phase changed against the baseline, without its own record
     /// and without a file whose only change is a refreshed REGEN block: [`start`] writes the one
     /// and `settle` the other, so neither says that the phase did anything (#2852).
@@ -1640,6 +1659,8 @@ fn settle(named: Option<&str>, merge: Option<Option<String>>, format: Format) ->
     .ok()
     .and_then(|s| s.trim().parse::<usize>().ok())
     .unwrap_or(0);
+    let tip = branch_tip(&root, &baseline).unwrap_or_else(|| baseline.clone());
+    let baseline_ahead = baseline_ahead(&root, &tip)?;
     let outputs = outputs(&root, &baseline, &branch, &slug)?;
 
     let regen = settle_regen(&root)?;
@@ -1699,6 +1720,7 @@ fn settle(named: Option<&str>, merge: Option<Option<String>>, format: Format) ->
         branch,
         baseline,
         commits,
+        baseline_ahead,
         outputs,
         ran,
         remaining,
@@ -1722,6 +1744,53 @@ fn settle(named: Option<&str>, merge: Option<Option<String>>, format: Format) ->
         report.merged = Some(write_merge(&root, &report, summary.as_deref())?);
     }
     crate::report::finish(&root, format, report, |r| println!("{}", render_settle(r)))
+}
+
+/// How many commits `baseline` has that HEAD lacks: 0 exactly where it is an ancestor of HEAD.
+///
+/// [`settle`] warns where it is not 0 and [`write_merge`] refuses there. Both ask here, so the two
+/// cannot disagree. Ancestry is asked first and on its own, because a count over commits whose
+/// dates are out of order can include one that HEAD does hold.
+fn baseline_ahead(root: &Path, baseline: &str) -> Result<usize> {
+    let ancestor = crate::git::Git::new(root)
+        .args(["merge-base", "--is-ancestor"])
+        .rev(baseline)
+        .rev("HEAD")
+        .succeeded();
+    if ancestor {
+        return Ok(0);
+    }
+    let count = crate::git::Git::new(root)
+        .args(["rev-list", "--count"])
+        .revs([baseline, "^HEAD"])
+        .run()?;
+    count
+        .parse()
+        .with_context(|| format!("git counted `{count}` commits on {baseline}"))
+}
+
+/// What a baseline that has moved on means for the merge, as `settle` and its `--merge` say it.
+fn moved_on(r: &SettleReport) -> String {
+    format!(
+        "{} has moved on since {} branched from it, so this merge would combine two trees \
+         rather than record one",
+        r.baseline, r.branch
+    )
+}
+
+/// How to bring the baseline in, up to the full stop. git merges nothing over a staged change, and
+/// `settle` may have staged a refresh.
+fn catch_up(r: &SettleReport) -> String {
+    let staged = match r.regen.staged.is_empty() {
+        true => "",
+        false => {
+            "Commit the refreshed blocks, because git merges nothing over a staged change.\n  "
+        }
+    };
+    format!(
+        "{staged}Bring the baseline into the phase first (`git merge {}` on {})",
+        r.baseline, r.branch
+    )
 }
 
 /// The paths `branch` changed since `baseline` that are the phase's own (#2852).
@@ -1861,21 +1930,12 @@ fn write_merge(root: &Path, r: &SettleReport, summary: Option<&str>) -> Result<M
 
     let base_ref = format!("refs/heads/{}", r.baseline);
     let base_old = git(root, None, &["rev-parse", "--verify", &base_ref], None)?;
-    if !crate::git::Git::new(root)
-        .args(["merge-base", "--is-ancestor"])
-        .rev(&base_old)
-        .rev("HEAD")
-        .succeeded()
-    {
+    if baseline_ahead(root, &base_old)? > 0 {
         bail!(
-            "{} has moved on since {} branched from it, so this merge would combine two trees \
-             rather than record one — and resolving them is not this tool's to do.\n  \
-             Bring the baseline into the phase first (`git merge {}` on {}), run \
-             `yidam phase settle` again, then `--merge`. Nothing was merged.",
-            r.baseline,
-            r.branch,
-            r.baseline,
-            r.branch
+            "{} — and resolving them is not this tool's to do.\n  \
+             {}, run `yidam phase settle` again, then `--merge`. Nothing was merged.",
+            moved_on(r),
+            catch_up(r)
         );
     }
     if let Some(at) = &r.baseline_at {
@@ -2461,6 +2521,24 @@ fn render_merge_refuses(files: &[MergeRefuses]) -> String {
     out
 }
 
+/// The warning over a baseline that has moved on, or nothing (#3314).
+///
+/// A branch with no commit of its own has nothing to merge, so there it is not said.
+fn render_moved_on(r: &SettleReport) -> String {
+    if r.baseline_ahead == 0 || r.commits == 0 {
+        return String::new();
+    }
+    format!(
+        "Warning: {}.\n  \
+         It has {} commit(s) that the phase lacks. A check that passes here does not show that\n  \
+         the merged tree passes it.\n  \
+         {}, then run `yidam phase settle` again.\n\n",
+        moved_on(r),
+        r.baseline_ahead,
+        catch_up(r)
+    )
+}
+
 fn render_settle(r: &SettleReport) -> String {
     let mut out = format!("{} — {} phase\n\n", r.branch, r.r#type);
     let _ = writeln!(
@@ -2502,6 +2580,7 @@ fn render_settle(r: &SettleReport) -> String {
         );
     }
     out.push('\n');
+    out.push_str(&render_moved_on(r));
 
     if !r.ready {
         out.push_str("Not ready to settle.\n");
@@ -2536,6 +2615,12 @@ fn render_settle(r: &SettleReport) -> String {
     }
 
     let who_writes = match &r.baseline_at {
+        None if r.baseline_ahead > 0 => {
+            format!(
+                "it. `--merge` refuses until the phase holds {}:",
+                r.baseline
+            )
+        }
         None => "it, or `--merge` writes it:".to_string(),
         Some(at) => format!(
             "it. {} is checked out at {}, so it is written there and\n`--merge` refuses:",

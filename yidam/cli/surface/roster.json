@@ -2253,6 +2253,7 @@
     {"name":"phase run: revision_skew.recorded","tier":"stable"},
     {"name":"phase run: type","tier":"stable"},
     {"name":"phase settle: baseline","tier":"stable"},
+    {"name":"phase settle: baseline_ahead","tier":"stable"},
     {"name":"phase settle: branch","tier":"stable"},
     {"name":"phase settle: commits","tier":"stable"},
     {"name":"phase settle: merge_refuses","tier":"stable"},
