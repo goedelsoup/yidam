@@ -24,7 +24,7 @@ use super::migrate::{
 use super::migrate_blocks::{column, key_of, key_token};
 use super::migrate_op::{Counted, Kind, Migration, Site};
 use super::migrate_restructure::{block_end, cut, drop_if_empty, reads_as, token, FileChange};
-use super::rename::{join_lines, split_lines, Edit};
+use super::rename::{join_lines, split_lines, Edit, Spot};
 use super::rename_filters::Change;
 use crate::corpus::{Class, ClassProperty};
 use crate::slug::{slug, Cap};
@@ -356,6 +356,7 @@ fn replace(
         return;
     }
     report.edits.push(Edit {
+        place: Spot::default(),
         file: file.clone(),
         line,
         from,

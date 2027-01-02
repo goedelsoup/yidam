@@ -20,7 +20,7 @@ use super::migrate_blocks::Docs;
 use super::migrate_move::{mentions, resolved, text_of};
 use super::migrate_op::{Counted, Kind, Migration, Site};
 use super::migrate_remove::take_items;
-use super::rename::{relative_target, Unhandled};
+use super::rename::{relative_target, Left, Unhandled};
 use super::rename_filters::Change;
 use crate::walk::{walk_corpus_instances, walk_ont_files};
 
@@ -198,6 +198,7 @@ fn left_behind(root: &Path, corpus: &Path, class: &str, report: &mut MigrateRepo
     report
         .unhandled
         .extend(left.into_iter().map(|file| Unhandled {
+            why: Left::Mention,
             file,
             line: 1,
             text: format!("still in the directory of `{class}`, which is gone"),

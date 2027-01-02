@@ -57,6 +57,16 @@
       "file": ".yidam/catalog/stage-discharge.md",
       "line": 17,
       "text": "Its prose names low-flow.yml without linking it. That is the reference `rename` reports and"
+    },
+    {
+      "file": ".yidam/corpus/concept.ont.yml",
+      "line": 12,
+      "text": "# `concept/low-flow.yml` is the instance that omits it, and it is the node that already"
+    },
+    {
+      "file": ".yidam/lint-baseline.yml",
+      "line": 9,
+      "text": "- node: .yidam/corpus/concept/low-flow.yml"
     }
   ],
   "blocked": [],

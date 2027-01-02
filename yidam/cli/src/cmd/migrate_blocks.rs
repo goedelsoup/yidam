@@ -13,7 +13,7 @@ use yidam_core::yaml::{Mapping, Value};
 
 use super::migrate::{file_eol, opens_block, rel, settle_ends, MigrateReport};
 use super::migrate_restructure::{block_end, cut, drop_if_empty, FileChange};
-use super::rename::{join_lines, split_lines, Edit};
+use super::rename::{join_lines, split_lines, Edit, Spot};
 use crate::yaml_text::unquoted;
 
 /// The blocks a restructuring edits. Absent, null and empty mean the same thing for each.
@@ -201,6 +201,7 @@ impl Doc {
         let (from, end) = self.span(at);
         let lines = self.dedented(at, from, end);
         self.edits.push(Edit {
+            place: Spot::default(),
             file: self.file.clone(),
             line: at + 1,
             from: self.lines[at].0.trim().to_string(),
@@ -249,6 +250,7 @@ impl Doc {
         items.remove(i);
         let written = list[from..till].to_string();
         self.edits.push(Edit {
+            place: Spot::default(),
             file: self.file.clone(),
             line: at + 1,
             from: written.clone(),
@@ -324,6 +326,7 @@ impl Doc {
         }));
         let own = item.lines.iter().position(|l| !is_comment(l)).unwrap_or(0);
         self.edits.push(Edit {
+            place: Spot::default(),
             file: self.file.clone(),
             line: at + usize::from(apart) + own + 1,
             from: String::new(),
@@ -443,6 +446,7 @@ impl Doc {
         };
         self.lines[n].0.replace_range(from..till, to);
         self.edits.push(Edit {
+            place: Spot::default(),
             file: self.file.clone(),
             line: n + 1,
             from: value,
@@ -496,6 +500,7 @@ impl Doc {
         };
         self.want.insert(key.into(), to.into());
         Ok(Edit {
+            place: Spot::default(),
             file: self.file.clone(),
             line: n + 1,
             from,
@@ -681,6 +686,7 @@ impl Docs {
             let (file, was) = match doc.to {
                 Some(to) => {
                     report.moves.push(Edit {
+                        place: Spot::default(),
                         file: doc.file.clone(),
                         line: 0,
                         from: doc.file.clone(),

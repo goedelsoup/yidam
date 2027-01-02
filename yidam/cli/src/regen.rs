@@ -211,6 +211,20 @@ pub(crate) fn outside_blocks(rel: &str, text: &str) -> String {
     out
 }
 
+/// `text`, a Markdown page, with what is inside its REGEN blocks blank and every line where it was.
+pub(crate) fn blank_blocks(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    let mut cursor = 0;
+    for span in yidam_core::markers::scan_markers(text).regen {
+        out.push_str(&text[cursor..span.body]);
+        let body = text[span.body..span.close].bytes();
+        out.extend(body.map(|b| if b == b'\n' { '\n' } else { ' ' }));
+        cursor = span.close;
+    }
+    out.push_str(&text[cursor..]);
+    out
+}
+
 const CLOSE: &str = "<!-- /REGEN -->";
 
 /// What a node file's block readers scan: code masked, and the finding records with it.

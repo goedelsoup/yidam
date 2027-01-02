@@ -32,7 +32,7 @@ cargo install --path yidam/cli --features vector-read   # + semantic `retrieve`
   the functions `yidam lint` runs.
 - **Definition, references, hover** on `target:` scalars.
 - **Rename** — `textDocument/rename` over [`yidam rename`](../../docs/rfcs/0014-node-rename.md).
-  F2 on a node, every inbound `target:` rewritten, the file moved, all in one
+  F2 on a node, every reference to it that the command rewrites, the file moved, all in one
   `WorkspaceEdit` the *client* applies — which is what keeps undo working. Refused outright,
   as an LSP error rather than an empty edit, if anything would dangle.
 - **Completion** where a link is being written: relationships on a `relationship:` line,

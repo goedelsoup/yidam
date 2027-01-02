@@ -1181,6 +1181,21 @@ fn a_question_set_that_does_not_read_is_left_alone_and_named() {
         assert!(out.contains("declares version 9"), "{out}");
         assert!(!out.contains("prose reference(s)"), "{out}");
         assert_eq!(c.read(QUESTIONS), broken);
+        if args[0] == "rename" {
+            // Under the set's own heading, each line of it that still names the node.
+            assert_eq!(
+                out.matches("question set cannot be read").count(),
+                1,
+                "{out}"
+            );
+            let (_, set) = out.split_once("question set cannot be read").unwrap();
+            let named = set.matches("  - reach/tailwater\n").count();
+            assert_eq!(
+                named,
+                broken.matches("- reach/tailwater\n").count(),
+                "{out}"
+            );
+        }
     }
 }
 

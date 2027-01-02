@@ -36,7 +36,9 @@ use yidam_core::yaml::Value;
 
 use super::bench::questions::{question_line, read_questions};
 use super::migrate_blocks::key_token;
-use super::rename::{ends_plain_key, flow_scalar, join_lines, split_lines, Edit, Unhandled};
+use super::rename::{
+    ends_plain_key, flow_scalar, join_lines, split_lines, Edit, Left, Spot, Unhandled, What,
+};
 use super::rename_filters::{Change as FilterChange, Reading};
 use crate::corpus::id::{NodeId, CORPUS_DIR};
 use crate::yaml_text::{needs_escape, one_line, quoted};
@@ -55,6 +57,8 @@ pub(crate) struct Set {
     ids: &'static [&'static str],
     /// The key of an entry whose scalar is a query.
     query: Option<&'static str>,
+    /// What a report counts an edit to it as.
+    what: What,
 }
 
 pub(crate) const QUESTIONS: Set = Set {
@@ -64,6 +68,7 @@ pub(crate) const QUESTIONS: Set = Set {
     entry: "question",
     ids: &["cites", "also"],
     query: None,
+    what: What::Question,
 };
 
 pub(crate) const GOALS: Set = Set {
@@ -73,9 +78,22 @@ pub(crate) const GOALS: Set = Set {
     entry: "goal",
     ids: &["expect"],
     query: Some("anchored"),
+    what: What::Goal,
 };
 
 pub(crate) const SETS: [&Set; 2] = [&QUESTIONS, &GOALS];
+
+/// Every scalar written under one of `keys` in `text`, found as [`Set::citations`] finds an id.
+///
+/// For a list of a node's that names other nodes, as `cites:` does (#3253).
+pub(crate) fn scalars(text: &str, keys: &'static [&'static str]) -> Vec<Citation> {
+    Set {
+        ids: keys,
+        query: None,
+        ..QUESTIONS
+    }
+    .citations(text)
+}
 
 /// The set `file` is, where it is one.
 pub(crate) fn set_at(file: &str) -> Option<&'static Set> {
@@ -158,6 +176,7 @@ pub(crate) fn respell(root: &Path, set: &Set, change: &Change) -> Outcome {
     let path = root.join(set.file);
     let unreadable = |line: Option<usize>, why: &str| {
         Outcome::Unreadable(Unhandled {
+            why: Left::Set,
             file: set.file.to_string(),
             line: line.unwrap_or(1),
             text: why.to_string(),
@@ -186,6 +205,10 @@ pub(crate) fn respell(root: &Path, set: &Set, change: &Change) -> Outcome {
         .filter_map(|c| {
             let to = change.of(set, c.query, &c.id)?;
             Some(Edit {
+                place: Spot {
+                    at: Some((c.start, c.end)),
+                    what: set.what,
+                },
                 file: set.file.to_string(),
                 line: c.line,
                 to,
@@ -228,6 +251,7 @@ pub(crate) fn refilter(root: &Path, changes: &[FilterChange]) -> Refiltered {
     let mut out = Refiltered::default();
     let unread = |line: Option<usize>, text: String| {
         Some(Unhandled {
+            why: Left::Set,
             file: GOALS.file.to_string(),
             line: line.unwrap_or(1),
             text,
@@ -263,6 +287,7 @@ pub(crate) fn refilter(root: &Path, changes: &[FilterChange]) -> Refiltered {
         let to = decoded(quote, &c.id).and_then(|q| encoded(quote, rewritten(&q)?));
         if let Some(to) = to {
             out.edits.push(Edit {
+                place: Spot::default(),
                 file: GOALS.file.to_string(),
                 line: c.line,
                 from: c.id,
@@ -307,6 +332,7 @@ pub(crate) fn refilter(root: &Path, changes: &[FilterChange]) -> Refiltered {
             _ => continue,
         };
         out.left.push(Unhandled {
+            why: Left::Set,
             file: GOALS.file.to_string(),
             line: question_line(&was, id).unwrap_or(1),
             text: format!("goal `{id}`: {why}"),
@@ -701,7 +727,7 @@ fn rewrite(value: &mut Value, rule: &dyn Fn(&str) -> Option<String>) {
 /// `unhandled` as the two lists a report prints: the sets that were left alone, which are named
 /// apart because they are not prose, and everything else.
 pub(crate) fn apart(unhandled: &[Unhandled]) -> (Vec<&Unhandled>, Vec<&Unhandled>) {
-    unhandled.iter().partition(|u| set_at(&u.file).is_some())
+    unhandled.iter().partition(|u| u.why == Left::Set)
 }
 
 /// What a report prints for the goals [`refilter`] named, or nothing.
@@ -720,18 +746,25 @@ pub(crate) fn render_left(left: &[&Unhandled]) -> String {
     out
 }
 
-/// What a report prints for the sets that were left alone, or nothing. `what` is what in them may
-/// now be wrong: their ids, or their queries.
+/// What a report prints for the sets that were left alone, or nothing: each once, with why and then
+/// the lines of it that may now be wrong. `what` is what they hold: their ids, or their queries.
 pub(crate) fn render_unread(left: &[&Unhandled], what: &str) -> String {
-    let line = |u: &&Unhandled| {
-        let name = set_at(&u.file).map_or("set", |s| s.name);
-        format!(
-            "\nThe {name} cannot be read, so its {what} were NOT rewritten — repair it and \
-             check them by hand:\n  {}:{}  {}\n",
-            u.file, u.line, u.text
-        )
-    };
-    left.iter().map(line).collect()
+    use std::fmt::Write as _;
+    let mut out = String::new();
+    let mut before = "";
+    for u in left {
+        if u.file != before {
+            let name = set_at(&u.file).map_or("set", |s| s.name);
+            let _ = writeln!(
+                out,
+                "\nThe {name} cannot be read, so its {what} were NOT rewritten — repair it and \
+                 check them by hand:"
+            );
+        }
+        let _ = writeln!(out, "  {}:{}  {}", u.file, u.line, u.text);
+        before = &u.file;
+    }
+    out
 }
 
 #[cfg(test)]
@@ -854,6 +887,7 @@ questions:
     fn an_edit_is_placed_once_or_handed_back() {
         let line = "questions: [{id: a, cites: [old/a, old/b], also: [[old/a, old/c]]}]\n";
         let edit = |from: &str, to: &str| Edit {
+            place: Spot::default(),
             file: QUESTIONS.file.into(),
             line: 1,
             from: from.into(),

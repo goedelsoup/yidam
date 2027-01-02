@@ -24,7 +24,7 @@ Keep one concept per file. Two to ten sentences usually suffice. If the class de
 `max_lines:`, the limit applies to prose fields. There is no default limit.
 
 - Choose a stable, descriptive filename in kebab case. Moving the file alone breaks incoming edges.
-  [`yidam rename`](cli-reference.md#the-corpus-and-its-history) updates those edges and leaves the changes unstaged.
+  [`yidam rename`](cli-reference.md#the-corpus-and-its-history) updates those edges, and the links and citations that name the node. It leaves the changes unstaged.
 - Add an outgoing link unless the class declares `outgoing: optional`.
 - For a question node, start the quoted label with `?`, as in `label: "? Which gage moved?"`.
   For an unresolved claim within a node, use [`[open]`](vocabulary.md#claim-confidence-markers).

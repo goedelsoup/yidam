@@ -1097,6 +1097,19 @@ mod tests {
         assert!(claim_property_undeclared(&nodes, &classes).passed());
     }
 
+    /// The `tag:` of a `cites:` entry is the standing of the claim it quotes (RFC-0034), and the
+    /// local-citation checks hold it there (#3271).
+    #[test]
+    fn a_citations_tag_is_not_this_checks_finding() {
+        let (_d, classes) = loaded_class("concept", "class: concept\ndescription: An idea.\n");
+        let nodes = vec![node(
+            ".yidam/corpus/concept/a.yml",
+            "class: concept\nlabel: A\ncites:\n  - node: concept/b\n    tag: verified\n    span: So.\n  - package: sibling\n    node: concept/c\n    commit: abc1234\n    tag: \"[open]\"\n    span: So.\n",
+        )];
+        let c = claim_property_undeclared(&nodes, &classes);
+        assert!(c.passed(), "{:?}", c.violations);
+    }
+
     /// A carried finding's `standing: open` was written by the tool, not the corpus.
     ///
     /// `yidam propose` writes `yidam.findings[].standing: open` into a node, and the

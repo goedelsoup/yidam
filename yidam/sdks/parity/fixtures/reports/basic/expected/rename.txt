@@ -8,7 +8,9 @@ Would rename concept/low-flow.yml → concept/base-flow.yml
 The moved node records where it came from, so its ages carry:
   .yidam/corpus/concept/base-flow.yml:10  moved-from: ../concept/low-flow.yml
 
-1 prose reference(s) NOT rewritten — check these by hand:
+3 prose reference(s) NOT rewritten — check these by hand:
   .yidam/catalog/stage-discharge.md:17  Its prose names low-flow.yml without linking it. That is the reference `rename` reports and
+  .yidam/corpus/concept.ont.yml:12  # `concept/low-flow.yml` is the instance that omits it, and it is the node that already
+  .yidam/lint-baseline.yml:9  - node: .yidam/corpus/concept/low-flow.yml
 
 commit: migrate: concept/low-flow.yml → concept/base-flow.yml (4 inbound link(s) rewritten)

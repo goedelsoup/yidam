@@ -613,8 +613,10 @@ fn a_catalog_rename_repairs_the_target_edges_into_the_entry() {
 
     let (stdout, stderr, code) = ex.run(&["rename", "catalog/edgar-filings", "sec-filings"]);
     assert_eq!(code, 0, "rename failed\n{stdout}\n{stderr}");
+    // The README's picture of the tree names the file, and is no link.
     assert!(
-        !stdout.contains("NOT rewritten"),
+        stdout.contains("\n1 prose reference(s) NOT rewritten")
+            && stdout.contains("\n  README.md:45  catalog/edgar-filings.md\n"),
         "an edge is not prose to be checked by hand: {stdout}"
     );
     let moved =
